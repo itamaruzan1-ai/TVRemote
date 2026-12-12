@@ -124,6 +124,11 @@ struct SettingsView: View {
                     } label: {
                         Label("ADB – פתיחת אפליקציות מהאינטרנט", systemImage: "cable.connector")
                     }
+                    NavigationLink {
+                        MaintenanceView()
+                    } label: {
+                        Label("תחזוקת הסטרימר (ניקוי, הפעלה מחדש)", systemImage: "wrench.and.screwdriver")
+                    }
                 } header: {
                     Text("אינטגרציות")
                 }

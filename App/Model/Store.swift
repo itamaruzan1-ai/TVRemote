@@ -91,6 +91,14 @@ final class Store: ObservableObject {
     @Published var traktAccess: String { didSet { d.set(traktAccess, forKey: "traktAccess") } }
     @Published var traktRefresh: String { didSet { d.set(traktRefresh, forKey: "traktRefresh") } }
     @Published var tmdbKey: String { didSet { d.set(tmdbKey, forKey: "tmdbKey") } }
+    @Published var boostBeforeLaunch: Bool { didSet { d.set(boostBeforeLaunch, forKey: "boostBeforeLaunch") } }
+    @Published var autoClean: Bool { didSet { d.set(autoClean, forKey: "autoClean") } }
+    @Published var autoCleanHours: Int { didSet { d.set(autoCleanHours, forKey: "autoCleanHours") } }
+    @Published var fastAnimations: Bool { didSet { d.set(fastAnimations, forKey: "fastAnimations") } }
+    var lastAutoClean: Date? {
+        get { d.object(forKey: "lastAutoClean") as? Date }
+        set { d.set(newValue, forKey: "lastAutoClean") }
+    }
 
     /// Swipe distance (points) for one step.
     var swipeThreshold: CGFloat { CGFloat(56 - swipeSensitivity * 36) }
@@ -126,6 +134,10 @@ final class Store: ObservableObject {
         traktAccess = ud.string(forKey: "traktAccess") ?? ""
         traktRefresh = ud.string(forKey: "traktRefresh") ?? ""
         tmdbKey = ud.string(forKey: "tmdbKey") ?? ""
+        boostBeforeLaunch = ud.bool(forKey: "boostBeforeLaunch")
+        autoClean = ud.bool(forKey: "autoClean")
+        autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6
+        fastAnimations = ud.bool(forKey: "fastAnimations")
 
         // Fill in packages for the built-in shortcuts (older versions didn't store them).
         for i in shortcuts.indices where shortcuts[i].package == nil {

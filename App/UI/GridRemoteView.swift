@@ -215,6 +215,10 @@ struct WidgetContent: View {
             AppWidget(appID: item.appID)
         case .keyboard:
             KeyTile(symbol: "keyboard", action: openKeyboard)
+        case .boost:
+            BoostTile()
+        case .screenshot:
+            ScreenshotTile()
         case .power:
             KeyTile(symbol: "power", tint: Color(red: 1, green: 0.35, blue: 0.35)) { remote.press(.power) }
         default:
@@ -293,6 +297,59 @@ struct AppWidget: View {
                 RoundedRectangle(cornerRadius: 16).fill(Theme.button)
                     .overlay(Image(systemName: "questionmark").foregroundStyle(.secondary))
             }
+        }
+    }
+}
+
+/// One-tap RAM/cache cleanup (needs ADB).
+struct BoostTile: View {
+    @ObservedObject private var m = Maintenance.shared
+    @State private var flash: String?
+
+    var body: some View {
+        ZStack {
+            KeyTile(symbol: m.busy ? "hourglass" : "sparkles", tint: Color(red: 0.55, green: 0.8, blue: 1)) {
+                guard Store.shared.useADB else { flash = "הפעל ADB"; clear(); return }
+                Task {
+                    await m.clean()
+                    flash = m.lastResult.map { $0.replacingOccurrences(of: "שוחררו ", with: "+") }
+                    clear()
+                }
+            }
+            if let f = flash {
+                Text(f)
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.green.opacity(0.85)))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .offset(y: -6)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func clear() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { flash = nil }
+    }
+}
+
+struct ScreenshotTile: View {
+    @State private var shot: UIImage?
+    @State private var show = false
+
+    var body: some View {
+        KeyTile(symbol: "camera.viewfinder") {
+            guard Store.shared.useADB else { return }
+            Task {
+                shot = await Maintenance.shared.screenshot()
+                show = shot != nil
+            }
+        }
+        .sheet(isPresented: $show) {
+            if let shot { ScreenshotView(image: shot) }
         }
     }
 }

@@ -30,8 +30,8 @@ final class ADB: ObservableObject {
     private final class Stream {
         var output = Data()
         var remoteID: UInt32 = 0
-        var done: ((String?) -> Void)?
-        init(done: @escaping (String?) -> Void) { self.done = done }
+        var done: ((Data?) -> Void)?
+        init(done: @escaping (Data?) -> Void) { self.done = done }
     }
 
     // MARK: protocol constants
@@ -164,7 +164,7 @@ final class ADB: ObservableObject {
         case .clse:
             if let s = streams.removeValue(forKey: a1) {
                 send(.clse, a1, a0, Data())
-                s.done?(String(data: s.output, encoding: .utf8) ?? "")
+                s.done?(s.output)
                 s.done = nil
             }
         default:
@@ -186,8 +186,14 @@ final class ADB: ObservableObject {
 
     /// Runs a shell command on the streamer and returns its output (nil on failure).
     func shell(_ command: String, host h: String, timeout: Double = 10) async -> String? {
+        guard let d = await service("shell:\(command)", host: h, timeout: timeout) else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// Opens any ADB service ("shell:…", "exec:…", "reboot:") and collects its output.
+    func service(_ dest: String, host h: String, timeout: Double = 10) async -> Data? {
         guard await ensureReady(host: h) else { return nil }
-        return await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+        return await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
             queue.async {
                 var resumed = false
                 let id = self.nextID
@@ -196,10 +202,10 @@ final class ADB: ObservableObject {
                     if !resumed { resumed = true; cont.resume(returning: out) }
                 }
                 self.streams[id] = s
-                self.send(.open, id, 0, Data("shell:\(command)\0".utf8))
+                self.send(.open, id, 0, Data((dest + "\0").utf8))
                 self.queue.asyncAfter(deadline: .now() + timeout) {
                     if let s = self.streams.removeValue(forKey: id) {
-                        s.done?(String(data: s.output, encoding: .utf8))
+                        s.done?(s.output)
                         s.done = nil
                     }
                 }
@@ -207,12 +213,24 @@ final class ADB: ObservableObject {
         }
     }
 
+    /// PNG screenshot of the TV screen.
+    func screenshot(host h: String) async -> Data? {
+        guard let d = await service("exec:screencap -p", host: h, timeout: 15), d.count > 100 else { return nil }
+        return d
+    }
+
+    func reboot(host h: String) async {
+        _ = await service("reboot:", host: h, timeout: 3)
+        disconnect()
+    }
+
     // MARK: helpers
 
     func launch(package pkg: String, host h: String) async -> Bool {
         let safe = pkg.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" }
         guard !safe.isEmpty else { return false }
-        let cmd = "monkey -p \(safe) -c android.intent.category.LEANBACK_LAUNCHER 1 2>&1 | grep -q 'No activities' && monkey -p \(safe) -c android.intent.category.LAUNCHER 1 2>&1; echo done"
+        let boost = Store.shared.boostBeforeLaunch ? "am kill-all; " : ""
+        let cmd = boost + "monkey -p \(safe) -c android.intent.category.LEANBACK_LAUNCHER 1 2>&1 | grep -q 'No activities' && monkey -p \(safe) -c android.intent.category.LAUNCHER 1 2>&1; echo done"
         let out = await shell(cmd, host: h)
         return out != nil
     }

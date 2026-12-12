@@ -96,6 +96,9 @@ struct RemoteView: View {
             if on { nowPlaying.start(remote: remote) } else { nowPlaying.stop() }
         }
         .animation(.easeInOut(duration: 0.3), value: nowPlaying.item)
+        .onChange(of: remote.isConnected) { _, on in
+            if on { Maintenance.shared.autoCleanIfDue() }
+        }
         .onChange(of: catchVolume) { _, on in
             if on { HardwareVolume.shared.start() } else { HardwareVolume.shared.stop() }
         }

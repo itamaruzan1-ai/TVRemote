@@ -1,0 +1,102 @@
+import Foundation
+import UIKit
+
+struct DeviceInfo: Equatable {
+    var model = ""
+    var android = ""
+    var ramTotalMB = 0
+    var ramAvailMB = 0
+    var storageTotalMB = 0
+    var storageFreeMB = 0
+    var uptime: TimeInterval = 0
+    var tempC: Double?
+
+    var ramUsedFraction: Double { ramTotalMB > 0 ? 1 - Double(ramAvailMB) / Double(ramTotalMB) : 0 }
+    var storageUsedFraction: Double { storageTotalMB > 0 ? 1 - Double(storageFreeMB) / Double(storageTotalMB) : 0 }
+}
+
+/// Streamer housekeeping over ADB: clean cache/RAM, restart, status, tweaks.
+@MainActor
+final class Maintenance: ObservableObject {
+    static let shared = Maintenance()
+
+    @Published private(set) var info: DeviceInfo?
+    @Published private(set) var busy = false
+    @Published var lastResult: String?
+
+    private var store: Store { Store.shared }
+    private var host: String? { store.defaultDevice?.host }
+
+    func refreshInfo() async {
+        guard let host else { return }
+        let cmd = """
+        echo M=$(getprop ro.product.model); echo A=$(getprop ro.build.version.release); \
+        grep -E 'MemTotal|MemAvailable' /proc/meminfo; df -k /data | tail -1 | sed 's/^/D /'; \
+        echo U=$(cut -d' ' -f1 /proc/uptime); echo T=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+        """
+        guard let out = await ADB.shared.shell(cmd, host: host) else { return }
+        var i = DeviceInfo()
+        for raw in out.split(separator: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            let parts = l.split(whereSeparator: { $0 == " " }).map(String.init)
+            if l.hasPrefix("M=") { i.model = String(l.dropFirst(2)) }
+            else if l.hasPrefix("A=") { i.android = String(l.dropFirst(2)) }
+            else if l.hasPrefix("MemTotal:"), parts.count > 1 { i.ramTotalMB = (Int(parts[1]) ?? 0) / 1024 }
+            else if l.hasPrefix("MemAvailable:"), parts.count > 1 { i.ramAvailMB = (Int(parts[1]) ?? 0) / 1024 }
+            else if l.hasPrefix("D "), parts.count >= 5 {
+                // D <fs> <total> <used> <available> ...
+                i.storageTotalMB = (Int(parts[2]) ?? 0) / 1024
+                i.storageFreeMB = (Int(parts[4]) ?? 0) / 1024
+            }
+            else if l.hasPrefix("U=") { i.uptime = Double(l.dropFirst(2)) ?? 0 }
+            else if l.hasPrefix("T="), let t = Double(l.dropFirst(2)) { i.tempC = t > 1000 ? t / 1000 : t }
+        }
+        info = i
+    }
+
+    /// Clears app caches and closes background apps (the app on screen keeps running).
+    func clean(silent: Bool = false) async {
+        guard let host, !busy else { return }
+        busy = true
+        defer { busy = false }
+        await refreshInfo()
+        let before = info?.ramAvailMB ?? 0
+        let beforeDisk = info?.storageFreeMB ?? 0
+        _ = await ADB.shared.shell("pm trim-caches 999G; am kill-all; sync; echo ok", host: host, timeout: 40)
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        await refreshInfo()
+        let ram = max(0, (info?.ramAvailMB ?? 0) - before)
+        let disk = max(0, (info?.storageFreeMB ?? 0) - beforeDisk)
+        store.lastAutoClean = Date()
+        if !silent || ram > 0 {
+            lastResult = "שוחררו \(ram) MB זיכרון ו-\(disk) MB אחסון"
+            if !silent { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+    }
+
+    func reboot() async {
+        guard let host else { return }
+        lastResult = "הסטרימר מופעל מחדש…"
+        await ADB.shared.reboot(host: host)
+    }
+
+    func screenshot() async -> UIImage? {
+        guard let host, let d = await ADB.shared.screenshot(host: host) else { return nil }
+        return UIImage(data: d)
+    }
+
+    /// Animations at 0.5x feel snappier on a weak box; off restores the defaults.
+    func applyAnimations(fast: Bool) async {
+        guard let host else { return }
+        let v = fast ? "0.5" : "1.0"
+        _ = await ADB.shared.shell("settings put global window_animation_scale \(v); settings put global transition_animation_scale \(v); settings put global animator_duration_scale \(v)", host: host)
+    }
+
+    /// Called when the remote connects: cleans automatically if it's due.
+    func autoCleanIfDue() {
+        guard store.useADB, store.autoClean else { return }
+        let due = store.lastAutoClean.map { Date().timeIntervalSince($0) > Double(store.autoCleanHours) * 3600 } ?? true
+        guard due else { return }
+        Task { await clean(silent: true) }
+    }
+}

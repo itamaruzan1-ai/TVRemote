@@ -3,7 +3,7 @@ import Foundation
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case touchpad, dpad, volume, shortcuts, app
     case back, home, playPause, mute, power, keyboard
-    case rewind, fastForward, captions, info, search, tvSettings
+    case rewind, fastForward, captions, info, search, tvSettings, boost, screenshot
 
     var id: String { rawValue }
 
@@ -26,6 +26,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .info: return "מידע"
         case .search: return "חיפוש"
         case .tvSettings: return "הגדרות טלוויזיה"
+        case .boost: return "ניקוי זיכרון"
+        case .screenshot: return "צילום מסך"
         }
     }
 
@@ -48,6 +50,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .info: return "info.circle"
         case .search: return "magnifyingglass"
         case .tvSettings: return "gearshape"
+        case .boost: return "sparkles"
+        case .screenshot: return "camera.viewfinder"
         }
     }
 
@@ -106,7 +110,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     /// Kinds offered in the "add widget" gallery (app widgets are listed separately).
     static var gallery: [WidgetKind] {
         [.touchpad, .dpad, .volume, .shortcuts, .back, .home, .playPause, .mute, .power,
-         .keyboard, .rewind, .fastForward, .captions, .info, .search, .tvSettings]
+         .keyboard, .rewind, .fastForward, .captions, .info, .search, .tvSettings, .boost, .screenshot]
     }
 }
 

@@ -9,6 +9,7 @@ struct MovieSearchView: View {
     @State private var results: [MediaMatch] = []
     @State private var loading = false
     @State private var playing: String?
+    @State private var recents: [String] = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -21,10 +22,51 @@ struct MovieSearchView: View {
                             .submitLabel(.search)
                             .onSubmit(run)
                         if loading { ProgressView() }
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                                results = []
+                                focused = true
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
                 } footer: {
                     if store.tmdbKey.isEmpty {
                         Text("בלי מפתח TMDB החיפוש עובד רק באנגלית. הוסף מפתח בהגדרות ← מתנגן עכשיו כדי לחפש בעברית.")
+                    }
+                }
+                if results.isEmpty && query.isEmpty && !recents.isEmpty {
+                    Section {
+                        ForEach(recents, id: \.self) { r in
+                            Button {
+                                query = r
+                                run()
+                            } label: {
+                                Label(r, systemImage: "clock.arrow.circlepath")
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                        .onDelete { idx in
+                            recents.remove(atOffsets: idx)
+                            saveRecents()
+                        }
+                    } header: {
+                        HStack {
+                            Text("חיפושים אחרונים")
+                            Spacer()
+                            Button("נקה") {
+                                recents = []
+                                saveRecents()
+                            }
+                            .font(.subheadline)
+                        }
+                    } footer: {
+                        Text("החלק שמאלה על חיפוש כדי למחוק אותו.")
                     }
                 }
                 ForEach(results) { m in
@@ -59,7 +101,17 @@ struct MovieSearchView: View {
         .preferredColorScheme(.dark)
     }
 
+    private func saveRecents() {
+        UserDefaults.standard.set(recents, forKey: "recentSearches")
+    }
+
     private func run() {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        recents.removeAll { $0 == q }
+        recents.insert(q, at: 0)
+        if recents.count > 20 { recents = Array(recents.prefix(20)) }
+        saveRecents()
         loading = true
         Task {
             results = await MediaLauncher.search(query)

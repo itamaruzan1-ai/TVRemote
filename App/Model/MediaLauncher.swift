@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-struct MediaMatch: Identifiable, Hashable {
+struct MediaMatch: Identifiable, Hashable, Codable {
     var id: String { "\(type):\(tmdb.map(String.init) ?? imdb ?? title)" }
     let title: String
     let year: String?
@@ -10,6 +10,7 @@ struct MediaMatch: Identifiable, Hashable {
     let imdb: String?
     let poster: URL?
     let overview: String?
+    var logo: URL? = nil
 
     /// Nuvio deep link that opens this title's page.
     var nuvioLink: String {
@@ -222,5 +223,73 @@ enum PlayButtonDetector {
         }
         // The pill is a few rows tall; text lines are thin and broken.
         return rowsWithPill >= 3
+    }
+}
+
+/// Titles you played from the search – shown as "חיפושים אחרונים" with poster and logo.
+@MainActor
+final class RecentTitles: ObservableObject {
+    static let shared = RecentTitles()
+    @Published private(set) var items: [MediaMatch] = []
+    private let key = "recentTitles"
+
+    init() {
+        if let d = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([MediaMatch].self, from: d) {
+            items = list
+        }
+    }
+
+    private func save() {
+        if let d = try? JSONEncoder().encode(items) { UserDefaults.standard.set(d, forKey: key) }
+    }
+
+    func add(_ m: MediaMatch) {
+        let existingLogo = items.first(where: { $0.id == m.id })?.logo
+        items.removeAll { $0.id == m.id }
+        var item = m
+        if item.logo == nil { item.logo = existingLogo }
+        items.insert(item, at: 0)
+        if items.count > 20 { items = Array(items.prefix(20)) }
+        save()
+        if item.logo == nil {
+            Task {
+                guard let logo = await Self.findLogo(item),
+                      let i = self.items.firstIndex(where: { $0.id == item.id }) else { return }
+                self.items[i].logo = logo
+                self.save()
+            }
+        }
+    }
+
+    func remove(at offsets: IndexSet) {
+        items.remove(atOffsets: offsets)
+        save()
+    }
+
+    func clear() {
+        items = []
+        save()
+    }
+
+    /// Title logo: TMDB (Hebrew, then English), or Stremio's logo service by IMDb id.
+    static func findLogo(_ m: MediaMatch) async -> URL? {
+        if let id = m.tmdb {
+            let kind = m.type == "series" ? "tv" : "movie"
+            if let j = await TMDB.get("/\(kind)/\(id)/images?include_image_language=he,en,null"),
+               let logos = j["logos"] as? [[String: Any]], !logos.isEmpty {
+                func pick(_ lang: String?) -> [String: Any]? {
+                    logos.first { ($0["iso_639_1"] as? String) == lang }
+                }
+                if let l = pick("he") ?? pick("en") ?? logos.first,
+                   let path = l["file_path"] as? String {
+                    return URL(string: "https://image.tmdb.org/t/p/w300\(path)")
+                }
+            }
+        }
+        if let imdb = m.imdb {
+            return URL(string: "https://images.metahub.space/logo/medium/\(imdb)/img")
+        }
+        return nil
     }
 }

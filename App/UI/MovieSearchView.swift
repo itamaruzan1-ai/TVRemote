@@ -9,7 +9,7 @@ struct MovieSearchView: View {
     @State private var results: [MediaMatch] = []
     @State private var loading = false
     @State private var playing: String?
-    @State private var recents: [String] = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
+    @ObservedObject private var recent = RecentTitles.shared
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -40,33 +40,21 @@ struct MovieSearchView: View {
                         Text("בלי מפתח TMDB החיפוש עובד רק באנגלית. הוסף מפתח בהגדרות ← מתנגן עכשיו כדי לחפש בעברית.")
                     }
                 }
-                if results.isEmpty && query.isEmpty && !recents.isEmpty {
+                if results.isEmpty && query.isEmpty && !recent.items.isEmpty {
                     Section {
-                        ForEach(recents, id: \.self) { r in
-                            Button {
-                                query = r
-                                run()
-                            } label: {
-                                Label(r, systemImage: "clock.arrow.circlepath")
-                                    .foregroundStyle(.primary)
-                            }
+                        ForEach(recent.items) { m in
+                            Button { play(m) } label: { recentRow(m) }
                         }
-                        .onDelete { idx in
-                            recents.remove(atOffsets: idx)
-                            saveRecents()
-                        }
+                        .onDelete { recent.remove(at: $0) }
                     } header: {
                         HStack {
                             Text("חיפושים אחרונים")
                             Spacer()
-                            Button("נקה") {
-                                recents = []
-                                saveRecents()
-                            }
-                            .font(.subheadline)
+                            Button("נקה") { recent.clear() }
+                                .font(.subheadline)
                         }
                     } footer: {
-                        Text("החלק שמאלה על חיפוש כדי למחוק אותו.")
+                        Text("לחיצה מפעילה שוב. החלק שמאלה כדי למחוק.")
                     }
                 }
                 ForEach(results) { m in
@@ -101,17 +89,37 @@ struct MovieSearchView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func saveRecents() {
-        UserDefaults.standard.set(recents, forKey: "recentSearches")
+    private func recentRow(_ m: MediaMatch) -> some View {
+        HStack(spacing: 14) {
+            Poster(url: m.poster)
+                .frame(width: 54, height: 81)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 6) {
+                if let logo = m.logo {
+                    AsyncImage(url: logo) { img in
+                        img.resizable().aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Text(m.title).font(.headline).foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: 170, maxHeight: 44, alignment: .leading)
+                } else {
+                    Text(m.title).font(.headline).foregroundStyle(.primary)
+                }
+                Text([m.year, m.type == "series" ? "סדרה" : "סרט"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if playing == m.id { ProgressView() } else {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
     }
 
     private func run() {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        recents.removeAll { $0 == q }
-        recents.insert(q, at: 0)
-        if recents.count > 20 { recents = Array(recents.prefix(20)) }
-        saveRecents()
         loading = true
         Task {
             results = await MediaLauncher.search(query)
@@ -122,6 +130,7 @@ struct MovieSearchView: View {
     private func play(_ m: MediaMatch) {
         playing = m.id
         MovieLibrary.shared.addFavorite(m)   // next time Siri knows it by name
+        RecentTitles.shared.add(m)
         Task {
             await MediaLauncher.play(m)
             playing = nil

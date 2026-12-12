@@ -1,12 +1,13 @@
 import SwiftUI
+import AuthenticationServices
 
 /// Trakt + TMDB setup for "now playing" (Nuvio scrobbles to Trakt).
 struct NowPlayingSettings: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var remote: RemoteSession
     @ObservedObject private var np = NowPlaying.shared
-    @State private var code: (String, String)?
     @State private var loggingIn = false
+    @Environment(\.webAuthenticationSession) private var webAuth
 
     var body: some View {
         Form {
@@ -20,14 +21,17 @@ struct NowPlayingSettings: View {
                 TextField("Client ID", text: $store.traktClientID)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .environment(\.layoutDirection, .leftToRight)
-                SecureField("Client Secret", text: $store.traktSecret)
-                    .environment(\.layoutDirection, .leftToRight)
                 if store.traktAccess.isEmpty {
                     Button {
                         loggingIn = true
+                        np.traktStatus = ""
                         Task {
-                            _ = await np.traktLogin { user, url in code = (user, url) }
-                            code = nil
+                            if let err = await Trakt.login(using: webAuth) {
+                                np.traktStatus = err
+                            } else {
+                                np.traktStatus = "מחובר ל-Trakt ✓"
+                                await MovieLibrary.shared.rebuild()
+                            }
                             loggingIn = false
                         }
                     } label: {
@@ -36,22 +40,10 @@ struct NowPlayingSettings: View {
                             if loggingIn { Spacer(); ProgressView() }
                         }
                     }
-                    .disabled(loggingIn || store.traktClientID.isEmpty || store.traktSecret.isEmpty)
+                    .disabled(loggingIn || store.traktClientID.isEmpty)
                 } else {
                     Label("מחובר ל-Trakt", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                     Button("התנתקות", role: .destructive) { np.traktLogout() }
-                }
-                if let code {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("היכנס לכתובת והקלד את הקוד:")
-                        Link(code.1, destination: URL(string: code.1) ?? URL(string: "https://trakt.tv/activate")!)
-                        Text(code.0)
-                            .font(.system(size: 30, weight: .bold, design: .monospaced))
-                            .textSelection(.enabled)
-                            .environment(\.layoutDirection, .leftToRight)
-                        Button("העתק קוד") { UIPasteboard.general.string = code.0 }
-                    }
-                    .padding(.vertical, 4)
                 }
                 if !np.traktStatus.isEmpty {
                     Text(np.traktStatus).font(.footnote).foregroundStyle(.secondary)
@@ -59,7 +51,7 @@ struct NowPlayingSettings: View {
             } header: {
                 Text("Trakt – מה מתנגן")
             } footer: {
-                Text("1. ב-trakt.tv ← Settings ← Your API Apps ← New Application. שם: TVRemote, Redirect uri: urn:ietf:wg:oauth:2.0:oob. העתק לכאן את ה-Client ID וה-Client Secret.\n2. לחץ \"התחברות ל-Trakt\" ואשר בדפדפן.\n3. ב-Nuvio בטלוויזיה: הגדרות ← אינטגרציות ← Trakt – התחבר לאותו חשבון.")
+                Text("1. באפליקציה שלך ב-developer.trakt.tv ← Settings: בשדה Redirect URI כתוב בדיוק tvremote://trakt ושמור.\n2. העתק לכאן את ה-Client ID (אין צורך ב-Secret).\n3. לחץ \"התחברות ל-Trakt\" ואשר.\n4. ב-Nuvio בטלוויזיה: הגדרות ← אינטגרציות ← Trakt – התחבר לאותו חשבון.")
             }
 
             Section {

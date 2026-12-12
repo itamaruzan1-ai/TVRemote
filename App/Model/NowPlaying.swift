@@ -87,28 +87,9 @@ final class NowPlaying: ObservableObject {
         var key: String
     }
 
-    private func traktRequest(_ path: String, method: String = "GET", body: [String: Any]? = nil, auth: Bool = true) -> URLRequest {
-        var r = URLRequest(url: URL(string: "https://api.trakt.tv" + path)!, timeoutInterval: 12)
-        r.httpMethod = method
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue("2", forHTTPHeaderField: "trakt-api-version")
-        r.setValue(store.traktClientID, forHTTPHeaderField: "trakt-api-key")
-        r.setValue("TVRemote/1.0 (iPhone)", forHTTPHeaderField: "User-Agent")
-        if auth, !store.traktAccess.isEmpty {
-            r.setValue("Bearer \(store.traktAccess)", forHTTPHeaderField: "Authorization")
-        }
-        if let body { r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
-        return r
-    }
-
-    private func traktWatching(retry: Bool = true) async -> Watching? {
-        let req = traktRequest("/users/me/watching?extended=images")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse else { return nil }
-        if http.statusCode == 401, retry, await refreshTraktToken() {
-            return await traktWatching(retry: false)
-        }
-        guard http.statusCode == 200,
+    private func traktWatching() async -> Watching? {
+        guard let (data, code) = await Trakt.get("/users/me/watching?extended=images") else { return nil }
+        guard code == 200,
               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = j["type"] as? String else { return nil }
 
@@ -134,63 +115,6 @@ final class NowPlaying: ObservableObject {
                             poster: poster(movie), key: "mv:\(ids?["trakt"] ?? 0)")
         }
         return nil
-    }
-
-    private func refreshTraktToken() async -> Bool {
-        guard !store.traktRefresh.isEmpty else { return false }
-        let req = traktRequest("/oauth/token", method: "POST", body: [
-            "refresh_token": store.traktRefresh, "client_id": store.traktClientID,
-            "client_secret": store.traktSecret, "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
-            "grant_type": "refresh_token"], auth: false)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let access = j["access_token"] as? String else { return false }
-        store.traktAccess = access
-        if let r = j["refresh_token"] as? String { store.traktRefresh = r }
-        return true
-    }
-
-    /// Device login: returns (user code, url) and keeps polling until approved.
-    func traktLogin(onCode: @escaping (String, String) -> Void) async -> Bool {
-        guard !store.traktClientID.isEmpty, !store.traktSecret.isEmpty else {
-            traktStatus = "חסרים Client ID ו-Client Secret"
-            return false
-        }
-        let req = traktRequest("/oauth/device/code", method: "POST", body: ["client_id": store.traktClientID], auth: false)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let device = j["device_code"] as? String,
-              let user = j["user_code"] as? String else {
-            traktStatus = "Trakt לא קיבל את ה-Client ID – בדוק אותו"
-            return false
-        }
-        let url = j["verification_url"] as? String ?? "https://trakt.tv/activate"
-        let interval = j["interval"] as? Double ?? 5
-        let expires = Date().addingTimeInterval(j["expires_in"] as? Double ?? 600)
-        onCode(user, url)
-        traktStatus = "ממתין לאישור ב-Trakt…"
-        while Date() < expires {
-            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-            let poll = traktRequest("/oauth/device/token", method: "POST", body: [
-                "code": device, "client_id": store.traktClientID, "client_secret": store.traktSecret], auth: false)
-            guard let (pd, pr) = try? await URLSession.shared.data(for: poll),
-                  let code = (pr as? HTTPURLResponse)?.statusCode else { continue }
-            if code == 200, let t = try? JSONSerialization.jsonObject(with: pd) as? [String: Any],
-               let access = t["access_token"] as? String {
-                store.traktAccess = access
-                store.traktRefresh = t["refresh_token"] as? String ?? ""
-                traktStatus = "מחובר ל-Trakt ✓"
-                return true
-            }
-            if code == 400 { continue }                 // still waiting
-            if code == 429 { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
-            traktStatus = code == 418 ? "ההתחברות נדחתה" : "ההתחברות נכשלה (\(code))"
-            return false
-        }
-        traktStatus = "הקוד פג תוקף, נסה שוב"
-        return false
     }
 
     func traktLogout() {
@@ -264,8 +188,7 @@ final class NowPlaying: ObservableObject {
         } else if let tid = w.traktID, !store.traktClientID.isEmpty {
             // No TMDB key: Hebrew translation from Trakt itself.
             let path = w.kind == "episode" ? "/shows/\(tid)/translations/he" : "/movies/\(tid)/translations/he"
-            if let (data, resp) = try? await URLSession.shared.data(for: traktRequest(path, auth: false)),
-               (resp as? HTTPURLResponse)?.statusCode == 200,
+            if let (data, code) = await Trakt.get(path, auth: false), code == 200,
                let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
                let t = arr.first {
                 if let ht = t["title"] as? String, !ht.isEmpty { item.originalTitle = w.title; item.title = ht }

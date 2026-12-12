@@ -85,6 +85,11 @@ enum MediaLauncher {
     /// Connects (if needed), wakes the TV, opens the title in Nuvio and presses Play.
     @discardableResult
     static func play(_ m: MediaMatch) async -> Bool {
+        await play(link: m.nuvioLink)
+    }
+
+    @discardableResult
+    static func play(link: String) async -> Bool {
         let remote = RemoteSession.shared
         guard await ensureConnected() else { return false }
         if !remote.isOn {
@@ -92,7 +97,7 @@ enum MediaLauncher {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
         let wasOpen = remote.currentApp?.contains("nuvio") ?? false
-        remote.launch(m.nuvioLink)
+        remote.launch(link)
         if store.siriAutoPlay {
             try? await Task.sleep(nanoseconds: UInt64((wasOpen ? 3.5 : 7.5) * 1_000_000_000))
             remote.press(.center)

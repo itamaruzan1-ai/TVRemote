@@ -98,6 +98,14 @@ enum TVKeyEnum: String, AppEnum {
 
 struct RemoteShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppIntents.AppShortcut] {
+        AppIntents.AppShortcut(intent: PlayTitleIntent(),
+                    phrases: ["תפעילי \(\.$movie) ב\(.applicationName)",
+                              "תפעיל \(\.$movie) ב\(.applicationName)",
+                              "הפעל \(\.$movie) ב\(.applicationName)",
+                              "תשימי \(\.$movie) ב\(.applicationName)",
+                              "Play \(\.$movie) on \(.applicationName)"],
+                    shortTitle: "הפעל ב-Nuvio",
+                    systemImageName: "play.tv")
         AppIntents.AppShortcut(intent: PlayMovieIntent(),
                     phrases: ["הפעל סרט ב\(.applicationName)",
                               "תפעיל סרט ב\(.applicationName)",

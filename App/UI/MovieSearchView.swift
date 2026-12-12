@@ -9,6 +9,7 @@ struct MovieSearchView: View {
     @State private var results: [MediaMatch] = []
     @State private var loading = false
     @State private var playing: String?
+    @State private var starred = Set<String>()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -42,6 +43,14 @@ struct MovieSearchView: View {
                                 }
                             }
                             Spacer()
+                            Button {
+                                MovieLibrary.shared.addFavorite(m)
+                                starred.insert(m.id)
+                            } label: {
+                                Image(systemName: starred.contains(m.id) || MovieLibrary.shared.isFavorite(m) ? "mic.fill" : "mic.badge.plus")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
                             if playing == m.id { ProgressView() } else {
                                 Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
                             }
@@ -103,6 +112,7 @@ struct VideoResultView: View {
 /// How to use Siri + the auto-play option.
 struct SiriSettings: View {
     @EnvironmentObject var store: Store
+    @ObservedObject private var library = MovieLibrary.shared
     @State private var showSearch = false
 
     var body: some View {
@@ -116,17 +126,37 @@ struct SiriSettings: View {
                 Text("השלט פותח את דף הסרט ב-Nuvio ולוחץ על \"נגן\". כדי שהסרט יתחיל בלי לבחור מקור: ב-Nuvio ← הגדרות ← Playback ← Auto-play ← \"Auto-play first source\".")
             }
 
-            Section("מה להגיד לסירי") {
-                phrase("היי סירי, הפעל סרט בשלט", "סירי תשאל \"איזה סרט?\" – ואז אומרים את השם, למשל \"המיניונים והמפלצות\".")
-                phrase("היי סירי, פתח את Nuvio בשלט", "פותח כל אפליקציה מהגישה המהירה.")
-                phrase("היי סירי, נגן/השהה בשלט", "גם: הדלקה/כיבוי, בית, חזרה, השתקה, הגבר, הנמך.")
+            Section {
+                phrase("היי סירי, תפעילי דדפול 2 בטלוויזיה", "משפט אחד – עובד לכל סרט/סדרה שברשימה של סירי (למטה). אפשר גם \"תפעיל…\" / \"הפעל…\" / \"תשימי…\", ובמקום \"בטלוויזיה\" גם \"בשלט\".")
+                phrase("היי סירי, הפעל סרט בשלט", "לכל סרט אחר: סירי שואלת \"איזה?\" ואומרים את השם.")
+                phrase("היי סירי, פתח את Nuvio בטלוויזיה", "פותח כל אפליקציה מהגישה המהירה.")
+                phrase("היי סירי, נגן/השהה בטלוויזיה", "גם: הדלקה/כיבוי, בית, חזרה, השתקה, הגבר, הנמך.")
+            } header: {
+                Text("מה להגיד לסירי")
             }
 
             Section {
-                Text("1. פתח את אפליקציית \"קיצורים\" (Shortcuts) ← +.\n2. הוסף פעולה ← חפש \"שלט\" ← \"הפעל סרט ב-Nuvio\".\n3. בשדה \"סרט או סדרה\" כתוב: המיניונים והמפלצות.\n4. שנה את שם הקיצור ל\"תפעילי המיניונים והמפלצות\".\nמעכשיו: \"היי סירי, תפעילי המיניונים והמפלצות\" – בלי שאלות.")
+                LabeledContent("סרטים וסדרות ברשימה", value: "\(library.all.count)")
+                Button {
+                    Task { await library.rebuild() }
+                } label: {
+                    HStack {
+                        Label("רענון הרשימה עכשיו", systemImage: "arrow.clockwise")
+                        if library.building { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(library.building)
+            } header: {
+                Text("הרשימה של סירי")
+            } footer: {
+                Text("כדי שסירי תבין שם בלי לשאול, הוא צריך להיות ברשימה. היא נבנית אוטומטית (בעברית ובאנגלית) מ: סרטים וסדרות פופולריים ומוכרים מכל הזמנים (צריך מפתח TMDB), מה שצפית בו ורשימת הצפייה שלך ב-Trakt, וכל מה שהוספת עם 🎤 בחיפוש. מתרעננת לבד כל 3 ימים.")
+            }
+
+            Section {
+                Text("לסרט שסירי לא מכירה: באפליקציית \"קיצורים\" ← + ← חפש \"שלט\" ← \"הפעל ב-Nuvio\" ← בחר את הסרט, ותן לקיצור שם כמו \"תפעילי המיניונים והמפלצות\".")
                     .font(.callout)
             } header: {
-                Text("משפט אחד לסרט קבוע")
+                Text("קיצור אישי")
             }
         }
         .navigationTitle("Siri")

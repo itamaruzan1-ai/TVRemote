@@ -26,7 +26,7 @@ struct RootView: View {
         RemoteView()
             .onAppear {
                 remote.connect(to: store.defaultDevice)
-                RemoteShortcuts.updateAppShortcutParameters()
+                MovieLibrary.shared.refreshIfNeeded()
             }
             .onChange(of: store.shortcuts) { _, _ in
                 RemoteShortcuts.updateAppShortcutParameters()

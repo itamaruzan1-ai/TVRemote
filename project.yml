@@ -33,6 +33,10 @@ targets:
         NSLocalNetworkUsageDescription: "כדי למצוא את הסטרימר ולשלוט בו דרך רשת ה-Wi‑Fi בבית"
         NSBonjourServices: ["_androidtvremote2._tcp"]
         NSPhotoLibraryAddUsageDescription: "כדי לשמור צילומי מסך מהטלוויזיה"
+        INAlternativeAppNames:
+          - INAlternativeAppName: "טלוויזיה"
+          - INAlternativeAppName: "הטלוויזיה"
+          - INAlternativeAppName: "TV"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote

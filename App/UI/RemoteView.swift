@@ -67,12 +67,15 @@ struct RemoteView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottom) {
             if store.appleStyle && !editing {
-                popcornButton
-                    .padding(.trailing, 22)
-                    .padding(.bottom, 4)
-                    .environment(\.layoutDirection, .leftToRight)
+                HStack {
+                    Spacer()
+                    popcornButton
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 2)
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
         .background(
@@ -201,16 +204,16 @@ struct RemoteView: View {
         Button { showMovieSearch = true } label: {
                 ZStack(alignment: .bottomTrailing) {
                     Image(systemName: "popcorn.fill")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(.white)
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.system(size: 8, weight: .heavy))
                         .foregroundStyle(.black)
                         .padding(3)
                         .background(Circle().fill(Color.white))
-                        .offset(x: 7, y: 5)
+                        .offset(x: 8, y: 4)
                 }
-                .frame(width: 50, height: 50)
+                .frame(width: 62, height: 62)
                 .background(Circle().fill(Theme.button))
             }
     }

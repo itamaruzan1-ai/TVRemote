@@ -219,8 +219,14 @@ final class ADB: ObservableObject {
         return d
     }
 
+    /// Graceful restart (same path as the TV's own "Restart" menu: apps are told to
+    /// shut down and save first). Falls back to the direct ADB reboot only if needed.
     func reboot(host h: String) async {
-        _ = await service("reboot:", host: h, timeout: 3)
+        let out = await shell("svc power reboot userrequested 2>&1; echo rc=$?", host: h, timeout: 6) ?? ""
+        let failed = out.contains("Error") || out.contains("Exception") || out.contains("denied") || out.contains("not found")
+        if failed {
+            _ = await service("reboot:", host: h, timeout: 3)
+        }
         disconnect()
     }
 

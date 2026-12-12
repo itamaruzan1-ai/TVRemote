@@ -97,21 +97,21 @@ enum TVKeyEnum: String, AppEnum {
 }
 
 struct RemoteShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: PlayMovieIntent(),
+    static var appShortcuts: [AppIntents.AppShortcut] {
+        AppIntents.AppShortcut(intent: PlayMovieIntent(),
                     phrases: ["הפעל סרט ב\(.applicationName)",
                               "תפעיל סרט ב\(.applicationName)",
                               "תפעילי סרט ב\(.applicationName)",
                               "Play a movie on \(.applicationName)"],
                     shortTitle: "הפעל סרט",
                     systemImageName: "film")
-        AppShortcut(intent: OpenTVAppIntent(),
+        AppIntents.AppShortcut(intent: OpenTVAppIntent(),
                     phrases: ["פתח את \(\.$app) ב\(.applicationName)",
                               "תפתח \(\.$app) ב\(.applicationName)",
                               "Open \(\.$app) on \(.applicationName)"],
                     shortTitle: "פתח אפליקציה",
                     systemImageName: "app.badge")
-        AppShortcut(intent: TVKeyIntent(),
+        AppIntents.AppShortcut(intent: TVKeyIntent(),
                     phrases: ["\(\.$key) ב\(.applicationName)",
                               "לחץ \(\.$key) ב\(.applicationName)"],
                     shortTitle: "כפתור בשלט",

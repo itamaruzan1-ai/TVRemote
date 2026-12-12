@@ -75,12 +75,13 @@ struct TVKeyIntent: AppIntent {
 }
 
 enum TVKeyEnum: String, AppEnum {
-    case playPause, power, home, back, mute, volUp, volDown
+    case playPause, power, home, back, mute, volUp, volDown, rewind, forward
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "כפתור"
     static var caseDisplayRepresentations: [TVKeyEnum: DisplayRepresentation] = [
         .playPause: "נגן/השהה", .power: "הדלקה/כיבוי", .home: "בית", .back: "חזרה",
         .mute: "השתקה", .volUp: "הגבר", .volDown: "הנמך",
+        .rewind: "אחורה 10", .forward: "קדימה 10",
     ]
 
     var key: Key {
@@ -92,6 +93,8 @@ enum TVKeyEnum: String, AppEnum {
         case .mute: return .mute
         case .volUp: return .volUp
         case .volDown: return .volDown
+        case .rewind: return .rewind
+        case .forward: return .fastForward
         }
     }
 }

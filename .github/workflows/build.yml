@@ -40,8 +40,9 @@ jobs:
       - name: Package IPA
         run: |
           APP=build/Build/Products/Release-iphoneos/TVRemote.app
-          for x in "$APP"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
-          codesign --force --sign - "$APP"
+          # Embed entitlements with an ad-hoc signature so the signer (Flare) keeps them
+          codesign --force --sign - --entitlements Widget/Widget.entitlements "$APP/PlugIns/TVRemoteControls.appex"
+          codesign --force --sign - --entitlements App/App.entitlements "$APP"
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry TVRemote.ipa Payload

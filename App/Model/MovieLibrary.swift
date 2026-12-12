@@ -48,7 +48,9 @@ final class MovieLibrary: ObservableObject {
 
     func refreshIfNeeded() {
         let last = UserDefaults.standard.object(forKey: "libraryBuilt") as? Date
-        if items.isEmpty || last.map({ Date().timeIntervalSince($0) > 86400 * 3 }) ?? true {
+        let builtWithTMDB = UserDefaults.standard.bool(forKey: "libraryTMDB")
+        if items.isEmpty || (!builtWithTMDB && !store.tmdbKey.isEmpty)
+            || last.map({ Date().timeIntervalSince($0) > 86400 * 3 }) ?? true {
             Task { await rebuild() }
         } else {
             RemoteShortcuts.updateAppShortcutParameters()
@@ -85,6 +87,7 @@ final class MovieLibrary: ObservableObject {
         items = out.filter { seen.insert($0).inserted }
         try? JSONEncoder().encode(items).write(to: fileURL)
         UserDefaults.standard.set(Date(), forKey: "libraryBuilt")
+        UserDefaults.standard.set(!store.tmdbKey.isEmpty, forKey: "libraryTMDB")
         RemoteShortcuts.updateAppShortcutParameters()
     }
 

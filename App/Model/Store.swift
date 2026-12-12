@@ -134,7 +134,8 @@ final class Store: ObservableObject {
         traktSecret = ud.string(forKey: "traktSecret") ?? ""
         traktAccess = ud.string(forKey: "traktAccess") ?? ""
         traktRefresh = ud.string(forKey: "traktRefresh") ?? ""
-        tmdbKey = ud.string(forKey: "tmdbKey") ?? ""
+        let savedTMDB = (ud.string(forKey: "tmdbKey") ?? "").trimmingCharacters(in: .whitespaces)
+        tmdbKey = savedTMDB.isEmpty ? Store.builtInTMDBKey : savedTMDB
         boostBeforeLaunch = ud.bool(forKey: "boostBeforeLaunch")
         autoClean = ud.bool(forKey: "autoClean")
         autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6
@@ -146,6 +147,9 @@ final class Store: ObservableObject {
             if let p = Store.knownPackages[shortcuts[i].link] { shortcuts[i].package = p }
         }
     }
+
+    /// Gabriel's own TMDB key (private project) – used when no other key is set.
+    static let builtInTMDBKey = "cec4c021a8399b5679d58056647adc22"
 
     static let knownPackages: [String: String] = [
         "nuvio://": "com.nuvio.tv",

@@ -55,8 +55,16 @@ struct NowPlayingSettings: View {
             }
 
             Section {
-                SecureField("TMDB API Key או Read Access Token", text: $store.tmdbKey)
+                TextField("TMDB API Key", text: $store.tmdbKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.footnote.monospaced())
                     .environment(\.layoutDirection, .leftToRight)
+                    .onSubmit { Task { await MovieLibrary.shared.rebuild() } }
+                if store.tmdbKey == Store.builtInTMDBKey {
+                    Label("המפתח שלך מובנה באפליקציה ✓", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                }
             } header: {
                 Text("TMDB – פוסטר ותקציר בעברית")
             } footer: {

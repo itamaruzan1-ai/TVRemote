@@ -18,7 +18,13 @@ struct TouchPad: View {
     @State private var touch: CGPoint?
     @State private var flash: Key?
 
-    private let step: CGFloat = 46
+    @State private var holdDir: Key?
+    @State private var holdDistance: CGFloat = 0
+    @State private var repeatTimer: Timer?
+    @State private var ticks = 0
+
+    /// How far the finger must travel to move one step.
+    private let threshold: CGFloat = 36
 
     var body: some View {
         GeometryReader { geo in
@@ -72,12 +78,13 @@ struct TouchPad: View {
 
     private func changed(_ p: CGPoint) {
         touch = p
-        guard let a = anchor else {
+        guard anchor != nil else {
             anchor = p
             start = p
             moved = false
             emitted = false
             longActive = false
+            holdDir = nil
             longTimer?.invalidate()
             longTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { _ in
                 if !moved {
@@ -89,25 +96,61 @@ struct TouchPad: View {
             return
         }
         if longActive { return }
-        if hypot(p.x - start.x, p.y - start.y) > 12 {
+        let dx = p.x - start.x, dy = p.y - start.y
+        let d = hypot(dx, dy)
+        if d > 12 {
             moved = true
             longTimer?.invalidate()
         }
-        let dx = p.x - a.x, dy = p.y - a.y
-        if abs(dx) >= step && abs(dx) > abs(dy) {
-            let k: Key = dx > 0 ? .right : .left
-            fire(k)
-            anchor = CGPoint(x: a.x + (dx > 0 ? step : -step), y: p.y)
-        } else if abs(dy) >= step && abs(dy) > abs(dx) {
-            let k: Key = dy > 0 ? .down : .up
-            fire(k)
-            anchor = CGPoint(x: p.x, y: a.y + (dy > 0 ? step : -step))
+        holdDistance = d
+
+        // Back near the starting point → stop repeating.
+        if d < threshold * 0.55 {
+            if holdDir != nil { holdDir = nil; stopRepeat() }
+            return
         }
+        guard d >= threshold else { return }
+
+        let horizontal = abs(dx) > abs(dy)
+        let dir: Key = horizontal ? (dx > 0 ? .right : .left) : (dy > 0 ? .down : .up)
+        if let cur = holdDir {
+            if cur == dir { return }
+            // Only switch direction when the new axis clearly dominates.
+            let ratio = horizontal ? abs(dx) / max(1, abs(dy)) : abs(dy) / max(1, abs(dx))
+            let sameAxis = (cur == .left || cur == .right) == horizontal
+            if !sameAxis && ratio < 1.4 { return }
+        }
+        holdDir = dir
+        fire(dir)
+        startRepeat()
+    }
+
+    /// One step right away, then – while the finger stays held out – another step
+    /// every ~0.4s (faster the further the finger is from where it started).
+    private func startRepeat() {
+        repeatTimer?.invalidate()
+        ticks = 0
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            guard let dir = holdDir else { return }
+            ticks += 1
+            let first = 5                                   // 0.5s before repeating starts
+            let every = holdDistance > threshold * 3.2 ? 2 : 4   // 0.2s far, 0.4s near
+            if ticks >= first && (ticks - first) % every == 0 {
+                fire(dir)
+            }
+        }
+    }
+
+    private func stopRepeat() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
     }
 
     private func ended(_ p: CGPoint) {
         longTimer?.invalidate()
+        stopRepeat()
         defer {
+            holdDir = nil
             anchor = nil
             withAnimation(.easeOut(duration: 0.2)) { touch = nil }
             longActive = false

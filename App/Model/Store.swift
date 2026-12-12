@@ -144,7 +144,7 @@ final class Store: ObservableObject {
         fastAnimations = ud.bool(forKey: "fastAnimations")
         siriAutoPlay = ud.object(forKey: "siriAutoPlay") as? Bool ?? true
         siriDelayCold = ud.object(forKey: "siriDelayCold") as? Double ?? 11
-        siriDelayWarm = ud.object(forKey: "siriDelayWarm") as? Double ?? 5
+        siriDelayWarm = ud.object(forKey: "siriDelayWarm") as? Double ?? 4
 
         // Fill in packages for the built-in shortcuts (older versions didn't store them).
         for i in shortcuts.indices where shortcuts[i].package == nil {

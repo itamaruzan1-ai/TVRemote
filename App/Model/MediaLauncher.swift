@@ -97,29 +97,35 @@ enum MediaLauncher {
             remote.press(.power)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
-        var wasOpen = remote.currentApp?.contains("nuvio") ?? false
-        // Nuvio ignores a new title while a title page is already showing,
-        // so leave the current page first.
-        if store.useADB, let host = store.defaultDevice?.host {
-            _ = await ADB.shared.shell("am force-stop com.nuvio.tv; am force-stop com.nuvio.app", host: host)
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            wasOpen = false
-        } else if wasOpen {
-            remote.press(.back)
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            remote.press(.back)
-            try? await Task.sleep(nanoseconds: 900_000_000)
+        let host = store.useADB ? store.defaultDevice?.host : nil
+        var nuvioOnScreen = remote.currentApp?.contains("nuvio") ?? false
+        var playing = false
+        if let host {
+            nuvioOnScreen = await ADB.shared.nuvioInForeground(host: host)
+            if nuvioOnScreen { playing = await ADB.shared.nuvioIsPlaying(host: host) }
+        }
+
+        // Nuvio ignores a new title while a title page is on top, so step back
+        // (player → title page → home) without closing the app.
+        if nuvioOnScreen {
+            for _ in 0..<(playing ? 2 : 1) {
+                remote.press(.back)
+                try? await Task.sleep(nanoseconds: 900_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
         }
         remote.launch(link)
+
         if store.siriAutoPlay {
-            if store.useADB, let host = store.defaultDevice?.host {
-                // Wait until Nuvio's page really shows the Play button, then press it.
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                _ = await ADB.shared.waitForPlayButton(host: host, timeout: 25)
-                try? await Task.sleep(nanoseconds: 900_000_000)
-            } else {
-                try? await Task.sleep(nanoseconds: UInt64((wasOpen ? store.siriDelayWarm : store.siriDelayCold) * 1_000_000_000))
+            if !nuvioOnScreen, let host {
+                // Wait until Nuvio is actually on screen.
+                for _ in 0..<30 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if await ADB.shared.nuvioInForeground(host: host) { break }
+                }
             }
+            let wait = nuvioOnScreen ? store.siriDelayWarm : (host != nil ? store.siriDelayWarm + 2 : store.siriDelayCold)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             remote.press(.center)
         }
         return true
@@ -142,6 +148,7 @@ enum MediaLauncher {
         let results = await search(query)
         guard let first = results.first else { return "לא מצאתי את \"\(query)\"" }
         guard await ensureConnected() else { return "השלט לא מצליח להתחבר לטלוויזיה" }
+        MovieLibrary.shared.addFavorite(first)
         playInBackground(link: first.nuvioLink)
         return "מפעיל את \(first.title) ב-Nuvio"
     }

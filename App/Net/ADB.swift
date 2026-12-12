@@ -250,6 +250,24 @@ final class ADB: ObservableObject {
         return false
     }
 
+    /// Is Nuvio the app on screen right now?
+    func nuvioInForeground(host h: String) async -> Bool {
+        guard let out = await shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2", host: h, timeout: 4) else { return false }
+        return out.contains("com.nuvio")
+    }
+
+    /// Is Nuvio currently playing a video?
+    func nuvioIsPlaying(host h: String) async -> Bool {
+        guard let out = await shell("dumpsys media_session", host: h, timeout: 5) else { return false }
+        var inNuvio = false
+        for raw in out.split(separator: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("package=") { inNuvio = l.contains("com.nuvio") }
+            if inNuvio, l.contains("state=PlaybackState {state=3") || l.contains("state=PlaybackState {state=PLAYING") { return true }
+        }
+        return false
+    }
+
     func installedPackages(host h: String) async -> [String] {
         guard let out = await shell("pm list packages -3", host: h) else { return [] }
         return out.split(separator: "\n")

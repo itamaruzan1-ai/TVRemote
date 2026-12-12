@@ -9,7 +9,6 @@ struct MovieSearchView: View {
     @State private var results: [MediaMatch] = []
     @State private var loading = false
     @State private var playing: String?
-    @State private var starred = Set<String>()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -43,16 +42,10 @@ struct MovieSearchView: View {
                                 }
                             }
                             Spacer()
-                            Button {
-                                MovieLibrary.shared.addFavorite(m)
-                                starred.insert(m.id)
-                            } label: {
-                                Image(systemName: starred.contains(m.id) || MovieLibrary.shared.isFavorite(m) ? "mic.fill" : "mic.badge.plus")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
                             if playing == m.id { ProgressView() } else {
-                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(Color.accentColor)
                             }
                         }
                     }
@@ -76,6 +69,7 @@ struct MovieSearchView: View {
 
     private func play(_ m: MediaMatch) {
         playing = m.id
+        MovieLibrary.shared.addFavorite(m)   // next time Siri knows it by name
         Task {
             await MediaLauncher.play(m)
             playing = nil
@@ -122,7 +116,7 @@ struct SiriSettings: View {
                     Label("חיפוש והפעלה של סרט עכשיו", systemImage: "magnifyingglass")
                 }
                 Toggle("ללחוץ \"נגן\" אוטומטית אחרי הפתיחה", isOn: $store.siriAutoPlay)
-                if store.siriAutoPlay && !store.useADB {
+                if store.siriAutoPlay {
                     VStack(alignment: .leading) {
                         Text("המתנה לפני \"נגן\" כש-Nuvio סגור: \(Int(store.siriDelayCold)) שנ׳")
                         Slider(value: $store.siriDelayCold, in: 5...20, step: 1)
@@ -131,7 +125,7 @@ struct SiriSettings: View {
                     }
                 }
             } footer: {
-                Text("השלט פותח את דף הסרט ב-Nuvio ולוחץ \"נגן\". עם ADB הוא מחכה עד שכפתור ההפעלה באמת מופיע על המסך (הכי אמין). בלי ADB הוא מחכה את הזמן שנקבע כאן.")
+                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו) ולוחץ \"נגן\" אחרי ההמתנה שנקבעה. אם \"נגן\" נלחץ מוקדם מדי – הגדל את הזמן. אם Nuvio שואל \"מי צופה?\" בפתיחה – כבה את זה בהגדרות הפרופילים של Nuvio.")
             }
 
             Section {

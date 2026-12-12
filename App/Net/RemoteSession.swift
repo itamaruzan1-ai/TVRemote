@@ -215,6 +215,30 @@ final class RemoteSession: ObservableObject {
         send { $0.msg(90) { a in a.string(1, link) } }
     }
 
+    /// Empties the text field on the TV (whatever was typed there before).
+    func clearText() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let ime = self.imeCounter, field = self.fieldCounter
+            self.link?.send(PB.make { $0.msg(21) { b in
+                b.int(1, ime)
+                b.int(2, field)
+                b.msg(3) { e in
+                    e.int(1, 1)
+                    e.msg(2) { o in
+                        o.int(1, 0)
+                        o.int(2, 0)
+                        o.string(3, "")
+                    }
+                }
+            } })
+        }
+        // Backup: a burst of Delete presses (harmless on an empty field).
+        for i in 0..<40 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 + Double(i) * 0.025) { self.press(.del) }
+        }
+    }
+
     func sendText(_ text: String) {
         guard !text.isEmpty else { return }
         queue.async { [weak self] in

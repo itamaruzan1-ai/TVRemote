@@ -34,12 +34,17 @@ struct KeyboardSheet: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                SmallKey(symbol: "delete.left", repeats: true) { remote.press(.del) }
-                SmallKey(symbol: "return") { remote.press(.enter) }
-                SmallKey(symbol: "magnifyingglass") { remote.press(.search) }
+            Button {
+                Haptics.click()
+                remote.clearText()
+                text = ""
+            } label: {
+                Label("מחק הכל בטלוויזיה", systemImage: "xmark.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .environment(\.layoutDirection, .leftToRight)
+            .buttonStyle(.bordered)
+            .tint(.red)
         }
         .padding(20)
         .preferredColorScheme(.dark)

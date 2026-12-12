@@ -37,6 +37,8 @@ targets:
           - INAlternativeAppName: "טלוויזיה"
           - INAlternativeAppName: "הטלוויזיה"
           - INAlternativeAppName: "TV"
+          - INAlternativeAppName: "חדר"
+          - INAlternativeAppName: "החדר"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote

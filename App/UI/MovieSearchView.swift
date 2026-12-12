@@ -58,7 +58,7 @@ struct MovieSearchView: View {
                     }
                 }
             }
-            .navigationTitle("הפעלה ב-Nuvio")
+            .navigationTitle("חיפוש סרט")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("סגירה") { dismiss() } } }
             .onAppear { focused = true }
@@ -135,7 +135,7 @@ struct SiriSettings: View {
             }
 
             Section {
-                phrase("היי סירי, תפעילי לוקי בנוביו", "משפט אחד לכל סרט/סדרה שברשימה של סירי. אפשר גם \"בשלט\". לא להגיד \"בטלוויזיה\" – את המילה הזו סירי לוקחת לעצמה (Apple TV).")
+                phrase("היי סירי, תפעילי לוקי בחדר", "ניסיוני: משפט אחד לסרט שברשימה של סירי. אם סירי עונה על Apple Music / Apple TV – השתמש בקיצור האישי למטה.")
                 phrase("היי סירי, תפעילי סרט", "קיצור אישי (הוראות למטה): סירי שואלת \"איזה סרט?\" ואומרים כל שם.")
                 phrase("היי סירי, פתח את Nuvio בשלט", "פותח כל אפליקציה מהגישה המהירה.")
                 phrase("היי סירי, נגן/השהה בשלט", "גם: הדלקה/כיבוי, בית, חזרה, השתקה, הגבר, הנמך.")

@@ -211,7 +211,7 @@ struct RemoteView: View {
             }
         }
         Divider()
-        Button { showMovieSearch = true } label: { Label("הפעלת סרט ב-Nuvio", systemImage: "film") }
+        Button { showMovieSearch = true } label: { Label("חיפוש סרט", systemImage: "magnifyingglass") }
         Button { showSettings = true } label: { Label("הגדרות", systemImage: "gearshape") }
         if !store.appleStyle {
             Button {

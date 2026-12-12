@@ -97,7 +97,19 @@ enum MediaLauncher {
             remote.press(.power)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
-        let wasOpen = remote.currentApp?.contains("nuvio") ?? false
+        var wasOpen = remote.currentApp?.contains("nuvio") ?? false
+        // Nuvio ignores a new title while a title page is already showing,
+        // so leave the current page first.
+        if store.useADB, let host = store.defaultDevice?.host {
+            _ = await ADB.shared.shell("am force-stop com.nuvio.tv; am force-stop com.nuvio.app", host: host)
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            wasOpen = false
+        } else if wasOpen {
+            remote.press(.back)
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            remote.press(.back)
+            try? await Task.sleep(nanoseconds: 900_000_000)
+        }
         remote.launch(link)
         if store.siriAutoPlay {
             if store.useADB, let host = store.defaultDevice?.host {

@@ -98,13 +98,14 @@ enum TVKeyEnum: String, AppEnum {
 
 struct RemoteShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppIntents.AppShortcut] {
+        AppIntents.AppShortcut(intent: VoiceProbeIntent(),
+                    phrases: ["בדיקת קול עם \(.applicationName)"],
+                    shortTitle: "בדיקת קול",
+                    systemImageName: "waveform")
         AppIntents.AppShortcut(intent: PlayTitleIntent(),
-                    phrases: ["תפעילי \(\.$movie) ב\(.applicationName)",
-                              "תפעיל \(\.$movie) ב\(.applicationName)",
-                              "הפעל \(\.$movie) ב\(.applicationName)",
-                              "תשימי \(\.$movie) ב\(.applicationName)",
-                              "Play \(\.$movie) on \(.applicationName)"],
-                    shortTitle: "הפעל ב-Nuvio",
+                    phrases: ["\(.applicationName) הקרנה \(\.$movie)",
+                              "\(.applicationName) תקרין את \(\.$movie)"],
+                    shortTitle: "הקרנה ב-Nuvio",
                     systemImageName: "play.tv")
         AppIntents.AppShortcut(intent: PlayMovieIntent(),
                     phrases: ["הפעל סרט ב\(.applicationName)",
@@ -114,15 +115,25 @@ struct RemoteShortcuts: AppShortcutsProvider {
                     shortTitle: "הפעל סרט",
                     systemImageName: "film")
         AppIntents.AppShortcut(intent: OpenTVAppIntent(),
-                    phrases: ["פתח את \(\.$app) ב\(.applicationName)",
-                              "תפתח \(\.$app) ב\(.applicationName)",
-                              "Open \(\.$app) on \(.applicationName)"],
+                    phrases: ["\(.applicationName) פתח את \(\.$app)",
+                              "פתח את \(\.$app) ב\(.applicationName)"],
                     shortTitle: "פתח אפליקציה",
                     systemImageName: "app.badge")
         AppIntents.AppShortcut(intent: TVKeyIntent(),
-                    phrases: ["\(\.$key) ב\(.applicationName)",
-                              "לחץ \(\.$key) ב\(.applicationName)"],
+                    phrases: ["\(.applicationName) \(\.$key)"],
                     shortTitle: "כפתור בשלט",
                     systemImageName: "av.remote")
+    }
+}
+
+/// "היי סירי, בדיקת קול עם שלט" – only checks that Siri reaches this app.
+struct VoiceProbeIntent: AppIntent {
+    static var title: LocalizedStringResource = "בדיקת קול"
+    static var openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        UserDefaults.standard.set(Date(), forKey: "voiceProbeLast")
+        return .result(dialog: "השלט שומע אותך ✓")
     }
 }

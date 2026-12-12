@@ -16,7 +16,9 @@ final class MovieLibrary: ObservableObject {
     @Published private(set) var favorites: [LibItem] = []
     @Published private(set) var building = false
 
-    static let maxEntities = 900
+    /// Apple allows ~1000 trigger phrases per language in total; with 2 movie
+    /// phrasings that means at most ~450 titles.
+    static let maxEntities = 450
 
     private var store: Store { Store.shared }
     private var fileURL: URL {
@@ -165,7 +167,20 @@ struct MovieEntity: AppEntity {
     init(_ item: LibItem) { id = item.link + "|" + item.title }
     init(id: String) { self.id = id }
 
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+    var displayRepresentation: DisplayRepresentation {
+        let alt = Self.spokenNumbers(title)
+        if alt != title {
+            return DisplayRepresentation(title: "\(title)", synonyms: ["\(alt)"])
+        }
+        return DisplayRepresentation(title: "\(title)")
+    }
+
+    /// "דדפול 2" → "דדפול שתיים" (how it is said out loud).
+    static func spokenNumbers(_ s: String) -> String {
+        let words = ["1": "אחת", "2": "שתיים", "3": "שלוש", "4": "ארבע", "5": "חמש",
+                     "6": "שש", "7": "שבע", "8": "שמונה", "9": "תשע"]
+        return s.split(separator: " ").map { w in words[String(w)] ?? String(w) }.joined(separator: " ")
+    }
 }
 
 struct MovieQuery: EntityStringQuery {

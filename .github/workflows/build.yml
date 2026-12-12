@@ -35,7 +35,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
-          test -d build/Build/Products/Release-iphoneos/TVRemote.app || { grep -n "error:" build.log | head -60; exit 1; }
+          grep -q "BUILD SUCCEEDED" build.log || { grep -n "error:" build.log | head -60; exit 1; }
 
       - name: Package IPA
         run: |

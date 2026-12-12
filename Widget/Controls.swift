@@ -13,6 +13,25 @@ struct TVControlsBundle: WidgetBundle {
         MuteControl()
         PowerControl()
         SearchControl()
+        ProbeControl()
+    }
+}
+
+/// Diagnostic: an intent that lives only in this extension and does nothing.
+/// If this one shows an icon and the others don't, the shared intents are the problem.
+struct ControlProbeIntent: AppIntent {
+    static var title: LocalizedStringResource = "בדיקת פקד"
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+struct ProbeControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.gabriel.tvremote.probe") {
+            ControlWidgetButton(action: ControlProbeIntent()) {
+                Label("בדיקה", systemImage: "checkmark.circle")
+            }
+        }
+        .displayName("בדיקת פקד (שלט)")
     }
 }
 

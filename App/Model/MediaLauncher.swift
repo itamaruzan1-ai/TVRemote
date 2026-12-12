@@ -108,6 +108,12 @@ enum MediaLauncher {
         // Nuvio ignores a new title while a title page is on top, so step back
         // (player → title page → home) without closing the app.
         if nuvioOnScreen {
+            // A title page left idle switches to a logo/trailer view, and the first
+            // Back only brings the details back. Wake it with a harmless key first.
+            if !playing {
+                remote.press(.up)
+                try? await Task.sleep(nanoseconds: 600_000_000)
+            }
             for _ in 0..<(playing ? 2 : 1) {
                 remote.press(.back)
                 try? await Task.sleep(nanoseconds: 900_000_000)

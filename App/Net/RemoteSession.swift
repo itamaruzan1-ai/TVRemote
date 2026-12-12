@@ -39,6 +39,8 @@ final class RemoteSession: ObservableObject {
     @Published private(set) var keyboardRequest = 0
     private var lastKeyboardSignal = Date.distantPast
     private var imeCounter = 0
+    private var hasImeCounter = false
+    private var hasFieldCounter = false
     private var fieldCounter = 0
     private var generation = 0
 
@@ -166,21 +168,27 @@ final class RemoteSession: ObservableObject {
         if let ime = m.msg(20), let pkg = ime.msg(1)?.string(12), !pkg.isEmpty {
             DispatchQueue.main.async { self.currentApp = pkg }
         }
+        // IME counters – the TV only accepts text with the current counters.
+        if let inject = m.msg(20) {
+            if let c = inject.msg(1)?.int(1), c != 0 { imeCounter = c; hasImeCounter = true }
+            if let f = inject.msg(2)?.int(1), f != 0 { fieldCounter = f; hasFieldCounter = true }
+        }
+        if let show = m.msg(22), let status = show.msg(2) {
+            if let f = status.int(1) { fieldCounter = f; hasFieldCounter = true }
+        }
+        if let edit = m.msg(21) {
+            if !hasImeCounter, let c = edit.int(1) { imeCounter = c }
+            if !hasFieldCounter, let f = edit.int(2) { fieldCounter = f }
+        }
+
         // The TV shows its keyboard (a text field got focus).
-        if m.has(22) || (m.msg(20)?.has(2) ?? false) {
-            if let status = m.msg(22)?.msg(2) ?? m.msg(20)?.msg(2), let c = status.int(1) {
-                fieldCounter = c
-            }
+        if m.msg(22)?.has(2) == true || (m.msg(20)?.has(2) ?? false) {
             DispatchQueue.main.async {
                 if Date().timeIntervalSince(self.lastKeyboardSignal) > 2 {
                     self.lastKeyboardSignal = Date()
                     self.keyboardRequest += 1
                 }
             }
-        }
-        if let edit = m.msg(21) {
-            imeCounter = edit.int(1) ?? imeCounter
-            fieldCounter = edit.int(2) ?? fieldCounter
         }
         if let vol = m.msg(50) {
             let v = (level: vol.int(7) ?? 0, max: vol.int(6) ?? 100, muted: (vol.int(8) ?? 0) != 0)
@@ -211,7 +219,7 @@ final class RemoteSession: ObservableObject {
         guard !text.isEmpty else { return }
         queue.async { [weak self] in
             guard let self else { return }
-            let n = text.count - 1
+            let n = text.utf16.count
             let ime = self.imeCounter, field = self.fieldCounter
             self.link?.send(PB.make { $0.msg(21) { b in
                 b.int(1, ime)

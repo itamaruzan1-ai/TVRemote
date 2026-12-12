@@ -235,6 +235,21 @@ final class ADB: ObservableObject {
         return out != nil
     }
 
+    /// Waits until a Play/Resume button is on screen (reads the UI via uiautomator).
+    func waitForPlayButton(host h: String, timeout: Double) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        let pattern = "(text|content-desc)=\"[^\"]*(הפעל|המשך|צפייה|Play|Resume|Watch|Continue)[^\"]*\""
+        while Date() < deadline {
+            if let xml = await shell("uiautomator dump /sdcard/tvr_ui.xml >/dev/null 2>&1; cat /sdcard/tvr_ui.xml; rm -f /sdcard/tvr_ui.xml",
+                                     host: h, timeout: 8),
+               xml.range(of: pattern, options: .regularExpression) != nil {
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        return false
+    }
+
     func installedPackages(host h: String) async -> [String] {
         guard let out = await shell("pm list packages -3", host: h) else { return [] }
         return out.split(separator: "\n")

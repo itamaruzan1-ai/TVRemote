@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 struct MediaMatch: Identifiable, Hashable {
     var id: String { "\(type):\(tmdb.map(String.init) ?? imdb ?? title)" }
@@ -99,16 +100,37 @@ enum MediaLauncher {
         let wasOpen = remote.currentApp?.contains("nuvio") ?? false
         remote.launch(link)
         if store.siriAutoPlay {
-            try? await Task.sleep(nanoseconds: UInt64((wasOpen ? 3.5 : 7.5) * 1_000_000_000))
+            if store.useADB, let host = store.defaultDevice?.host {
+                // Wait until Nuvio's page really shows the Play button, then press it.
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                _ = await ADB.shared.waitForPlayButton(host: host, timeout: 25)
+                try? await Task.sleep(nanoseconds: 900_000_000)
+            } else {
+                try? await Task.sleep(nanoseconds: UInt64((wasOpen ? store.siriDelayWarm : store.siriDelayCold) * 1_000_000_000))
+            }
             remote.press(.center)
         }
         return true
     }
 
+    /// Starts playing and keeps the app alive in the background until done,
+    /// so Siri can answer right away.
+    static func playInBackground(link: String) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "play") {
+            UIApplication.shared.endBackgroundTask(task)
+        }
+        Task {
+            await play(link: link)
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
     static func play(query: String) async -> String {
         let results = await search(query)
         guard let first = results.first else { return "לא מצאתי את \"\(query)\"" }
-        guard await play(first) else { return "השלט לא מצליח להתחבר לטלוויזיה" }
+        guard await ensureConnected() else { return "השלט לא מצליח להתחבר לטלוויזיה" }
+        playInBackground(link: first.nuvioLink)
         return "מפעיל את \(first.title) ב-Nuvio"
     }
 

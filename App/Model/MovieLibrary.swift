@@ -202,9 +202,10 @@ struct PlayTitleIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard await MediaLauncher.play(link: movie.link) else {
+        guard await MediaLauncher.ensureConnected() else {
             return .result(dialog: "השלט לא מצליח להתחבר לטלוויזיה")
         }
+        MediaLauncher.playInBackground(link: movie.link)
         return .result(dialog: IntentDialog(stringLiteral: "מפעיל את \(movie.title)"))
     }
 }

@@ -96,6 +96,8 @@ final class Store: ObservableObject {
     @Published var autoCleanHours: Int { didSet { d.set(autoCleanHours, forKey: "autoCleanHours") } }
     @Published var fastAnimations: Bool { didSet { d.set(fastAnimations, forKey: "fastAnimations") } }
     @Published var siriAutoPlay: Bool { didSet { d.set(siriAutoPlay, forKey: "siriAutoPlay") } }
+    @Published var siriDelayCold: Double { didSet { d.set(siriDelayCold, forKey: "siriDelayCold") } }
+    @Published var siriDelayWarm: Double { didSet { d.set(siriDelayWarm, forKey: "siriDelayWarm") } }
     var lastAutoClean: Date? {
         get { d.object(forKey: "lastAutoClean") as? Date }
         set { d.set(newValue, forKey: "lastAutoClean") }
@@ -141,6 +143,8 @@ final class Store: ObservableObject {
         autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6
         fastAnimations = ud.bool(forKey: "fastAnimations")
         siriAutoPlay = ud.object(forKey: "siriAutoPlay") as? Bool ?? true
+        siriDelayCold = ud.object(forKey: "siriDelayCold") as? Double ?? 11
+        siriDelayWarm = ud.object(forKey: "siriDelayWarm") as? Double ?? 5
 
         // Fill in packages for the built-in shortcuts (older versions didn't store them).
         for i in shortcuts.indices where shortcuts[i].package == nil {

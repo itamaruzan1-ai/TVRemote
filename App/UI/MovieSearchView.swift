@@ -119,13 +119,13 @@ struct SiriSettings: View {
                 if store.siriAutoPlay {
                     VStack(alignment: .leading) {
                         Text("המתנה לפני \"נגן\" כש-Nuvio סגור: \(Int(store.siriDelayCold)) שנ׳")
-                        Slider(value: $store.siriDelayCold, in: 5...20, step: 1)
+                        Slider(value: $store.siriDelayCold, in: 3...20, step: 1)
                         Text("כש-Nuvio כבר פתוח: \(Int(store.siriDelayWarm)) שנ׳")
-                        Slider(value: $store.siriDelayWarm, in: 2...12, step: 1)
+                        Slider(value: $store.siriDelayWarm, in: 1...12, step: 1)
                     }
                 }
             } footer: {
-                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו) ולוחץ \"נגן\" אחרי ההמתנה שנקבעה. אם \"נגן\" נלחץ מוקדם מדי – הגדל את הזמן. אם Nuvio שואל \"מי צופה?\" בפתיחה – כבה את זה בהגדרות הפרופילים של Nuvio.")
+                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו) ולוחץ \"נגן\" אחרי ההמתנה שנקבעה. אם \"נגן\" נלחץ מוקדם מדי – הגדל את הזמן. כדי ש-Nuvio לא ישאל \"מי צופה?\": ב-Nuvio ← הגדרות ← מתקדם ← \"זכירת הפרופיל האחרון\".")
             }
 
             Section {

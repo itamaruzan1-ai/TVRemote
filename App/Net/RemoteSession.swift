@@ -35,6 +35,9 @@ final class RemoteSession: ObservableObject {
     private var gotConfigure = false
     private var failures = 0
     private var retryWork: DispatchWorkItem?
+    /// Changes every time the TV opens its on-screen keyboard.
+    @Published private(set) var keyboardRequest = 0
+    private var lastKeyboardSignal = Date.distantPast
     private var imeCounter = 0
     private var fieldCounter = 0
     private var generation = 0
@@ -111,7 +114,7 @@ final class RemoteSession: ObservableObject {
         status = .offline(hadSession ? "החיבור נותק" : "הטלוויזיה לא עונה")
         let delay = min(8.0, 0.6 * Double(max(1, failures)))
         let w = DispatchWorkItem { [weak self] in
-            guard let self, UIApplication.shared.applicationState == .active else { return }
+            guard let self, UIApplication.shared.applicationState == .active || Store.shared.keyboardNotify else { return }
             self.connect(to: self.device)
         }
         retryWork = w
@@ -162,6 +165,18 @@ final class RemoteSession: ObservableObject {
         }
         if let ime = m.msg(20), let pkg = ime.msg(1)?.string(12), !pkg.isEmpty {
             DispatchQueue.main.async { self.currentApp = pkg }
+        }
+        // The TV shows its keyboard (a text field got focus).
+        if m.has(22) || (m.msg(20)?.has(2) ?? false) {
+            if let status = m.msg(22)?.msg(2) ?? m.msg(20)?.msg(2), let c = status.int(1) {
+                fieldCounter = c
+            }
+            DispatchQueue.main.async {
+                if Date().timeIntervalSince(self.lastKeyboardSignal) > 2 {
+                    self.lastKeyboardSignal = Date()
+                    self.keyboardRequest += 1
+                }
+            }
         }
         if let edit = m.msg(21) {
             imeCounter = edit.int(1) ?? imeCounter

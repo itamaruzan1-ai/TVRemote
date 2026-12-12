@@ -27,6 +27,8 @@ struct RootView: View {
             .onAppear {
                 remote.connect(to: store.defaultDevice)
                 MovieLibrary.shared.refreshIfNeeded()
+                BackgroundKeyboard.shared.setup()
+                BackgroundKeyboard.shared.setKeepAlive(store.keyboardNotify)
             }
             .onChange(of: store.shortcuts) { _, _ in
                 RemoteShortcuts.updateAppShortcutParameters()
@@ -34,7 +36,8 @@ struct RootView: View {
             .onChange(of: phase) { _, p in
                 switch p {
                 case .active: remote.ensureConnected()
-                case .background: remote.suspend()
+                case .background:
+                    if !store.keyboardNotify { remote.suspend() }
                 default: break
                 }
             }

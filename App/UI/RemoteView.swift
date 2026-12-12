@@ -101,6 +101,13 @@ struct RemoteView: View {
         .onChange(of: remote.isConnected) { _, on in
             if on { Maintenance.shared.autoCleanIfDue() }
         }
+        .onChange(of: remote.keyboardRequest) { _, _ in
+            if phase == .active {
+                if store.autoKeyboard && !showKeyboard { showKeyboard = true }
+            } else if store.keyboardNotify {
+                BackgroundKeyboard.shared.notifyKeyboard(app: remote.currentApp.map { friendlyName($0) })
+            }
+        }
         .onChange(of: catchVolume) { _, on in
             if on { HardwareVolume.shared.start() } else { HardwareVolume.shared.stop() }
         }

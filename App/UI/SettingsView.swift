@@ -81,12 +81,26 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("רטט בלחיצה", isOn: $store.haptics)
+                    Toggle("לפתוח מקלדת כשהיא נפתחת בטלוויזיה", isOn: $store.autoKeyboard)
+                    Toggle("התראה להקלדה כשהשלט ברקע", isOn: Binding(
+                        get: { store.keyboardNotify },
+                        set: { on in
+                            if on {
+                                BackgroundKeyboard.shared.requestPermission { ok in
+                                    store.keyboardNotify = ok
+                                    BackgroundKeyboard.shared.setKeepAlive(ok)
+                                }
+                            } else {
+                                store.keyboardNotify = false
+                                BackgroundKeyboard.shared.setKeepAlive(false)
+                            }
+                        }))
                 } header: {
                     Text("עיצוב")
                 } footer: {
-                    Text(store.appleStyle
+                    Text((store.keyboardNotify ? "התראת מקלדת: השלט נשאר מחובר ברקע כדי לשלוח התראה שאפשר להקליד בתוכה (גם בשעון). זה צורך קצת יותר סוללה. " : "") + (store.appleStyle
                          ? "מסך זהה לשלט של אפל. כבה כדי לחזור למסך שלך שאפשר לערוך."
-                         : "בעריכת מסך: גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה. אפשר גם ללחוץ לחיצה ארוכה על מקום ריק במסך.")
+                         : "בעריכת מסך: גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה. אפשר גם ללחוץ לחיצה ארוכה על מקום ריק במסך."))
                 }
 
                 Section {

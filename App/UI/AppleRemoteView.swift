@@ -25,34 +25,46 @@ struct AppleRemoteView: View {
     }
     private let key = Color(white: 0.2)
 
-    var body: some View {
-        VStack(spacing: 22) {
-            ZStack(alignment: .bottom) {
-                TouchPad(onMove: { remote.press($0) },
-                         onSelect: { remote.press(.center) },
-                         onLongStart: { remote.press(.center, .startLong) },
-                         onLongEnd: { remote.press(.center, .endLong) },
-                         fill: surface,
-                         cornerRadius: 34)
+    private var k: CGFloat { CGFloat(store.buttonScale) }
 
-                HStack(spacing: 0) {
-                    VolumeBar(level: volumeLevel,
-                              up: { changeVolume(+1) },
-                              down: { changeVolume(-1) })
-                        .frame(width: 176, height: 44)
-                    Spacer(minLength: 8)
-                    mini("gobackward.10", .rewind)
-                    mini("goforward.10", .fastForward)
+    var body: some View {
+        VStack(spacing: 22 * k) {
+            HStack(spacing: 12) {
+                if store.appleVolume == .side {
+                    VolumeBar(level: volumeLevel, vertical: true,
+                              up: { changeVolume(+1) }, down: { changeVolume(-1) })
+                        .frame(width: 58 * k)
+                        .frame(maxHeight: 300 * k)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                ZStack(alignment: .bottom) {
+                    TouchPad(onMove: { remote.press($0) },
+                             onSelect: { remote.press(.center) },
+                             onLongStart: { remote.press(.center, .startLong) },
+                             onLongEnd: { remote.press(.center, .endLong) },
+                             fill: surface,
+                             cornerRadius: 34)
+
+                    HStack(spacing: 6 * k) {
+                        if store.appleVolume == .bar {
+                            VolumeBar(level: volumeLevel,
+                                      up: { changeVolume(+1) },
+                                      down: { changeVolume(-1) })
+                                .frame(width: 170 * k, height: 46 * k)
+                        }
+                        Spacer(minLength: 8)
+                        mini("gobackward.10", .rewind)
+                        mini("goforward.10", .fastForward)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                }
             }
             .padding(.horizontal, 20)
 
-            HStack(spacing: 22) {
-                round("playpause.fill", 80, 26) { remote.press(.playPause) }
-                round("chevron.left", 124, 42) { remote.press(.back) }
-                round("house.fill", 80, 26) { remote.press(.home) }
+            HStack(spacing: 22 * k) {
+                round("playpause.fill", 80 * k, 26 * k) { remote.press(.playPause) }
+                round("chevron.left", 124 * k, 42 * k) { remote.press(.back) }
+                round("house.fill", 80 * k, 26 * k) { remote.press(.home) }
             }
 
             if store.appleShortcuts {
@@ -67,13 +79,14 @@ struct AppleRemoteView: View {
         .allowsHitTesting(remote.isConnected)
     }
 
-    private func mini(_ symbol: String, _ k: Key) -> some View {
-        PressButton(repeats: k == .rewind || k == .fastForward, action: { remote.press(k) }) { pressed in
+    private func mini(_ symbol: String, _ key: Key) -> some View {
+        PressButton(repeats: true, action: { remote.press(key) }) { pressed in
             Image(systemName: symbol)
-                .font(.system(size: 21, weight: .regular))
-                .foregroundStyle(.white.opacity(pressed ? 1 : 0.75))
-                .frame(width: 44, height: 44)
-                .scaleEffect(pressed ? 0.88 : 1)
+                .font(.system(size: 28 * k, weight: .regular))
+                .foregroundStyle(.white.opacity(pressed ? 1 : 0.8))
+                .frame(width: 54 * k, height: 54 * k)
+                .background(Circle().fill(Color.white.opacity(pressed ? 0.14 : 0)))
+                .scaleEffect(pressed ? 0.9 : 1)
         }
     }
 
@@ -92,9 +105,10 @@ struct AppleRemoteView: View {
     }
 }
 
-/// Horizontal volume control: − on the left, + on the right, level bar 0–15.
+/// Volume control with a 0–15 level bar. Horizontal: − left, + right. Vertical: + top, − bottom.
 struct VolumeBar: View {
     let level: Int
+    var vertical = false
     let up: () -> Void
     let down: () -> Void
     private let fillColor = Color(red: 0.42, green: 0.56, blue: 0.58)
@@ -102,48 +116,46 @@ struct VolumeBar: View {
     var body: some View {
         GeometryReader { g in
             let frac = CGFloat(min(15, max(0, level))) / 15
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color(white: 0.22))
+            let m = min(g.size.width, g.size.height)
+            ZStack(alignment: vertical ? .bottom : .leading) {
+                RoundedRectangle(cornerRadius: m / 2, style: .continuous).fill(Color(white: 0.22))
                 Rectangle()
                     .fill(fillColor)
-                    .frame(width: g.size.width * frac)
+                    .frame(width: vertical ? nil : g.size.width * frac,
+                           height: vertical ? g.size.height * frac : nil)
                     .animation(.easeOut(duration: 0.2), value: level)
 
-                // segment ticks
-                HStack(spacing: 0) {
-                    ForEach(1..<15, id: \.self) { _ in
-                        Spacer(minLength: 0)
-                        Rectangle().fill(Color.black.opacity(0.18)).frame(width: 1, height: g.size.height * 0.3)
-                    }
+                let layout = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                layout {
+                    side(vertical ? "plus" : "minus", vertical ? up : down, m)
                     Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 0) {
-                    side("minus", down)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 5) {
+                    VStack(spacing: 0) {
                         Text("VOL").font(.system(size: 12, weight: .bold))
-                        Text("\(level)").font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text("\(level)").font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit()
                     }
                     .foregroundStyle(.white.opacity(0.85))
                     .allowsHitTesting(false)
                     Spacer(minLength: 0)
-                    side("plus", up)
+                    side(vertical ? "minus" : "plus", vertical ? down : up, m)
                 }
             }
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: m / 2, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: m / 2, style: .continuous)
+                    .strokeBorder(Color.red, lineWidth: level == 0 ? 1.5 : 0)
+            )
+            .animation(.easeOut(duration: 0.2), value: level == 0)
         }
     }
 
-    private func side(_ symbol: String, _ action: @escaping () -> Void) -> some View {
+    private func side(_ symbol: String, _ action: @escaping () -> Void, _ m: CGFloat) -> some View {
         PressButton(repeats: true, action: action) { pressed in
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 48)
-                .frame(maxHeight: .infinity)
+                .frame(width: vertical ? nil : max(44, m * 1.05), height: vertical ? max(44, m * 1.05) : nil)
+                .frame(maxWidth: vertical ? .infinity : nil, maxHeight: vertical ? nil : .infinity)
                 .background(Color.white.opacity(pressed ? 0.15 : 0))
         }
-        .frame(width: 48)
     }
 }

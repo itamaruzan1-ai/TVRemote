@@ -283,7 +283,7 @@ struct AppWidget: View {
                 let size = max(24, min(maxH, maxWAsH))
                 Button {
                     Haptics.click()
-                    remote.launch(s.launchLink)
+                    remote.open(s)
                 } label: {
                     AppTile(shortcut: s, size: size, showName: store.showAppNames, shape: store.tileShape)
                 }

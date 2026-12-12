@@ -90,6 +90,45 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    VStack(alignment: .leading) {
+                        Text("גודל הכפתורים: \(Int(store.buttonScale * 100))%")
+                        Slider(value: $store.buttonScale, in: 0.8...1.3, step: 0.05)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("רגישות החלקה: \(sensitivityText)")
+                        Slider(value: $store.swipeSensitivity, in: 0...1)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("מהירות חזרה בהחזקה: \(String(format: "%.1f", store.repeatInterval)) שנ׳ לצעד")
+                        Slider(value: $store.repeatInterval, in: 0.15...0.8, step: 0.05)
+                    }
+                    if store.appleStyle {
+                        Picker("ווליום", selection: $store.appleVolume) {
+                            ForEach(AppleVolume.allCases) { Text($0.title).tag($0) }
+                        }
+                    }
+                } header: {
+                    Text("כפתורים ותגובה")
+                } footer: {
+                    Text("רגישות גבוהה = צריך להחליק פחות כדי לזוז צעד. מהירות חזרה = כל כמה זמן זז עוד צעד כשמחזיקים את האצבע.")
+                }
+
+                Section {
+                    NavigationLink {
+                        NowPlayingSettings()
+                    } label: {
+                        Label("מתנגן עכשיו (Nuvio · Trakt · TMDB)", systemImage: "film.stack")
+                    }
+                    NavigationLink {
+                        ADBSettings()
+                    } label: {
+                        Label("ADB – פתיחת אפליקציות מהאינטרנט", systemImage: "cable.connector")
+                    }
+                } header: {
+                    Text("אינטגרציות")
+                }
+
+                Section {
                     NavigationLink {
                         ShortcutsEditor()
                     } label: {
@@ -144,6 +183,14 @@ struct SettingsView: View {
             .onDisappear { discovery.stop() }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var sensitivityText: String {
+        switch store.swipeSensitivity {
+        case ..<0.3: return "נמוכה"
+        case ..<0.7: return "בינונית"
+        default: return "גבוהה"
+        }
     }
 
     private func deviceRow(_ dev: TVDevice, isDefault: Bool) -> some View {

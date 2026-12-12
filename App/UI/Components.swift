@@ -305,7 +305,7 @@ struct ShortcutsStrip: View {
         ForEach(store.shortcuts) { s in
             Button {
                 Haptics.click()
-                remote.launch(s.launchLink)
+                remote.open(s)
             } label: {
                 AppTile(shortcut: s, size: iconH, showName: store.showAppNames, shape: store.tileShape)
             }

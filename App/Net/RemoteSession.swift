@@ -212,3 +212,25 @@ final class RemoteSession: ObservableObject {
         }
     }
 }
+
+extension RemoteSession {
+    /// Opens a quick-access app: deep links go through the remote protocol;
+    /// package names go through ADB when it is on (works for apps installed
+    /// outside Google Play), otherwise through the Play Store launcher.
+    func open(_ s: AppShortcut) {
+        let l = s.link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if l.contains("://") || l.hasPrefix("intent:") {
+            launch(l)
+            return
+        }
+        let store = Store.shared
+        if store.useADB, let host = device?.host ?? store.defaultDevice?.host, let pkg = s.effectivePackage {
+            Task {
+                let ok = await ADB.shared.launch(package: pkg, host: host)
+                if !ok { DispatchQueue.main.async { self.launch(s.launchLink) } }
+            }
+        } else {
+            launch(s.launchLink)
+        }
+    }
+}

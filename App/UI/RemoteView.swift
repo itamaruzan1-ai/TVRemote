@@ -11,6 +11,12 @@ struct RemoteView: View {
     @State private var showGallery = false
     @State private var editing = false
     @State private var pairTarget: TVDevice?
+    @ObservedObject private var nowPlaying = NowPlaying.shared
+
+    private var pollNowPlaying: Bool {
+        store.nowPlaying && remote.isConnected && phase == .active &&
+            (!store.traktAccess.isEmpty || store.useADB)
+    }
 
     private var catchVolume: Bool {
         store.hardwareVolume && remote.isConnected && phase == .active
@@ -32,6 +38,13 @@ struct RemoteView: View {
 
             if store.appleStyle {
                 statusLine.padding(.top, 8)
+            }
+
+            if store.nowPlaying, remote.isConnected, !editing, let item = nowPlaying.item {
+                NowPlayingBar(item: item)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             ZStack {
@@ -79,6 +92,10 @@ struct RemoteView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showSettings = true }
             }
         }
+        .onChange(of: pollNowPlaying, initial: true) { _, on in
+            if on { nowPlaying.start(remote: remote) } else { nowPlaying.stop() }
+        }
+        .animation(.easeInOut(duration: 0.3), value: nowPlaying.item)
         .onChange(of: catchVolume) { _, on in
             if on { HardwareVolume.shared.start() } else { HardwareVolume.shared.stop() }
         }

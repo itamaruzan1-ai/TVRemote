@@ -1,0 +1,122 @@
+import SwiftUI
+
+/// "מתנגן עכשיו" strip with poster – tap for the Hebrew synopsis.
+struct NowPlayingBar: View {
+    let item: NowPlayingItem
+    @State private var showDetail = false
+
+    var body: some View {
+        Button { showDetail = true } label: {
+            HStack(spacing: 12) {
+                Poster(url: item.posterURL)
+                    .frame(width: 40, height: 60)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("מתנגן עכשיו")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                    Text(item.title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let sub = item.subtitle {
+                        Text(sub)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "info.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .padding(8)
+            .padding(.trailing, 6)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+        }
+        .buttonStyle(TileStyle())
+        .sheet(isPresented: $showDetail) {
+            NowPlayingDetail(item: item)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+struct NowPlayingDetail: View {
+    let item: NowPlayingItem
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ZStack(alignment: .bottomLeading) {
+                    Poster(url: item.backdropURL ?? item.posterURL)
+                        .frame(height: 200)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                        .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom))
+                    HStack(alignment: .bottom, spacing: 14) {
+                        Poster(url: item.posterURL)
+                            .frame(width: 92, height: 138)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(radius: 10)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title).font(.title2.bold()).foregroundStyle(.white)
+                            if let o = item.originalTitle {
+                                Text(o).font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal)
+                    .offset(y: 50)
+                }
+                .padding(.bottom, 50)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        if let s = item.subtitle { Text(s) }
+                        if let r = item.rating, r > 0 {
+                            Label(String(format: "%.1f", r), systemImage: "star.fill")
+                                .foregroundStyle(.yellow)
+                        }
+                        if let m = item.runtime, m > 0 { Text("\(m) דק׳") }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+
+                    if !item.genres.isEmpty {
+                        Text(item.genres.joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+
+                    Text(item.overview ?? "אין תקציר זמין.")
+                        .font(.body)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal)
+            }
+            .padding(.bottom, 30)
+        }
+        .background(Color.black)
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct Poster: View {
+    let url: URL?
+    var body: some View {
+        AsyncImage(url: url) { img in
+            img.resizable().aspectRatio(contentMode: .fill)
+        } placeholder: {
+            ZStack {
+                Color(white: 0.15)
+                Image(systemName: "film").foregroundStyle(.white.opacity(0.3))
+            }
+        }
+    }
+}

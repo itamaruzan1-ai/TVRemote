@@ -24,7 +24,7 @@ struct TouchPad: View {
     @State private var ticks = 0
 
     /// How far the finger must travel to move one step.
-    private let threshold: CGFloat = 36
+    private var threshold: CGFloat { Store.shared.swipeThreshold }
 
     var body: some View {
         GeometryReader { geo in
@@ -133,8 +133,9 @@ struct TouchPad: View {
         repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             guard let dir = holdDir else { return }
             ticks += 1
-            let first = 5                                   // 0.5s before repeating starts
-            let every = holdDistance > threshold * 3.2 ? 2 : 4   // 0.2s far, 0.4s near
+            let near = max(1, Int((Store.shared.repeatInterval / 0.1).rounded()))
+            let first = max(3, near + 1)                     // short pause before repeating starts
+            let every = holdDistance > threshold * 3.2 ? max(1, near / 2) : near   // faster when far
             if ticks >= first && (ticks - first) % every == 0 {
                 fire(dir)
             }

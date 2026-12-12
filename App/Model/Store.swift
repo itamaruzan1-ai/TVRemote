@@ -43,6 +43,18 @@ enum TileShape: String, Codable, CaseIterable, Identifiable {
     var title: String { self == .square ? "ריבוע" : "באנר (כמו בטלוויזיה)" }
 }
 
+enum AppleVolume: String, Codable, CaseIterable, Identifiable {
+    case bar, side, none
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .bar: return "לרוחב בתוך המשטח"
+        case .side: return "לאורך בצד שמאל"
+        case .none: return "רק כפתורי הטלפון"
+        }
+    }
+}
+
 enum ControlStyle: String, Codable, CaseIterable, Identifiable {
     case touchpad, dpad
     var id: String { rawValue }
@@ -66,6 +78,22 @@ final class Store: ObservableObject {
     @Published var centerShortcuts: Bool { didSet { d.set(centerShortcuts, forKey: "centerShortcuts") } }
     @Published var appleShortcuts: Bool { didSet { d.set(appleShortcuts, forKey: "appleShortcuts") } }
     @Published var tileShape: TileShape { didSet { d.set(tileShape.rawValue, forKey: "tileShape") } }
+    @Published var appleVolume: AppleVolume { didSet { d.set(appleVolume.rawValue, forKey: "appleVolume") } }
+    @Published var buttonScale: Double { didSet { d.set(buttonScale, forKey: "buttonScale") } }
+    /// 0 = slow/less sensitive … 1 = very sensitive
+    @Published var swipeSensitivity: Double { didSet { d.set(swipeSensitivity, forKey: "swipeSensitivity") } }
+    /// seconds between repeated steps while holding
+    @Published var repeatInterval: Double { didSet { d.set(repeatInterval, forKey: "repeatInterval") } }
+    @Published var useADB: Bool { didSet { d.set(useADB, forKey: "useADB") } }
+    @Published var nowPlaying: Bool { didSet { d.set(nowPlaying, forKey: "nowPlaying") } }
+    @Published var traktClientID: String { didSet { d.set(traktClientID, forKey: "traktClientID") } }
+    @Published var traktSecret: String { didSet { d.set(traktSecret, forKey: "traktSecret") } }
+    @Published var traktAccess: String { didSet { d.set(traktAccess, forKey: "traktAccess") } }
+    @Published var traktRefresh: String { didSet { d.set(traktRefresh, forKey: "traktRefresh") } }
+    @Published var tmdbKey: String { didSet { d.set(tmdbKey, forKey: "tmdbKey") } }
+
+    /// Swipe distance (points) for one step.
+    var swipeThreshold: CGFloat { CGFloat(56 - swipeSensitivity * 36) }
 
     var defaultDevice: TVDevice? {
         guard let h = defaultHost else { return nil }
@@ -87,6 +115,17 @@ final class Store: ObservableObject {
         centerShortcuts = ud.object(forKey: "centerShortcuts") as? Bool ?? false
         appleShortcuts = ud.object(forKey: "appleShortcuts") as? Bool ?? true
         tileShape = TileShape(rawValue: ud.string(forKey: "tileShape") ?? "") ?? .square
+        appleVolume = AppleVolume(rawValue: ud.string(forKey: "appleVolume") ?? "") ?? .bar
+        buttonScale = ud.object(forKey: "buttonScale") as? Double ?? 1.0
+        swipeSensitivity = ud.object(forKey: "swipeSensitivity") as? Double ?? 0.45
+        repeatInterval = ud.object(forKey: "repeatInterval") as? Double ?? 0.4
+        useADB = ud.bool(forKey: "useADB")
+        nowPlaying = ud.object(forKey: "nowPlaying") as? Bool ?? true
+        traktClientID = ud.string(forKey: "traktClientID") ?? ""
+        traktSecret = ud.string(forKey: "traktSecret") ?? ""
+        traktAccess = ud.string(forKey: "traktAccess") ?? ""
+        traktRefresh = ud.string(forKey: "traktRefresh") ?? ""
+        tmdbKey = ud.string(forKey: "tmdbKey") ?? ""
 
         // Fill in packages for the built-in shortcuts (older versions didn't store them).
         for i in shortcuts.indices where shortcuts[i].package == nil {

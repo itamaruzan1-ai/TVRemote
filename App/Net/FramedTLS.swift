@@ -158,6 +158,11 @@ enum CertUtil {
     static func rsaParts(_ cert: SecCertificate) -> (Data, Data)? {
         guard let key = SecCertificateCopyKey(cert),
               let ext = SecKeyCopyExternalRepresentation(key, nil) as Data? else { return nil }
+        return parseRSAPublic(ext)
+    }
+
+    /// Parses a PKCS#1 RSAPublicKey (DER) into (modulus, exponent).
+    static func parseRSAPublic(_ ext: Data) -> (Data, Data)? {
         let b = [UInt8](ext)
         var i = 0
 

@@ -99,6 +99,7 @@ struct ShortcutForm: View {
     @State private var showURL = false
     @State private var urlText = ""
     @State private var saved = false
+    @State private var showInstalled = false
 
     private let symbols = ["play.rectangle.fill", "play.fill", "film.fill", "tv.fill", "popcorn.fill",
                            "sportscourt.fill", "music.note", "gamecontroller.fill", "globe", "star.fill",
@@ -189,6 +190,11 @@ struct ShortcutForm: View {
                             Label("הסרת התמונה (חזרה לסמל וצבע)", systemImage: "trash")
                         }
                     }
+                    if store.useADB {
+                        Button { showInstalled = true } label: {
+                            Label("בחירה מהאפליקציות שבסטרימר", systemImage: "list.bullet.rectangle")
+                        }
+                    }
                     TextField("שם חבילה, למשל com.nuvio.tv", text: packageBinding)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -224,7 +230,7 @@ struct ShortcutForm: View {
 
                 Section {
                     Button {
-                        remote.launch(preview.launchLink)
+                        remote.open(preview)
                     } label: {
                         Label("נסה עכשיו בטלוויזיה", systemImage: "play.tv")
                     }
@@ -264,6 +270,15 @@ struct ShortcutForm: View {
                     if shortcut.package == nil { shortcut.package = result.package }
                     if shortcut.name.isEmpty { shortcut.name = result.name }
                     if shortcut.link.isEmpty { shortcut.link = result.package }
+                }
+            }
+            .sheet(isPresented: $showInstalled) {
+                InstalledAppsPicker { pkg in
+                    shortcut.package = pkg
+                    if shortcut.link.isEmpty || !shortcut.link.contains("://") { shortcut.link = pkg }
+                    if shortcut.name.isEmpty {
+                        shortcut.name = pkg.split(separator: ".").last.map { $0.capitalized } ?? pkg
+                    }
                 }
             }
             .alert("קישור לתמונה", isPresented: $showURL) {

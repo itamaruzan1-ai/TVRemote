@@ -37,8 +37,6 @@ targets:
           - INAlternativeAppName: "טלוויזיה"
           - INAlternativeAppName: "הטלוויזיה"
           - INAlternativeAppName: "TV"
-          - INAlternativeAppName: "נוביו"
-          - INAlternativeAppName: "Nuvio"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote

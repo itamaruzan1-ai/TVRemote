@@ -1,0 +1,214 @@
+import Foundation
+import UIKit
+import Network
+
+enum Key: Int {
+    case home = 3, back = 4
+    case up = 19, down = 20, left = 21, right = 22, center = 23
+    case volUp = 24, volDown = 25, power = 26
+    case enter = 66, del = 67, menu = 82, search = 84
+    case playPause = 85, next = 87, previous = 88, rewind = 89, fastForward = 90
+    case mute = 164, settings = 176, assist = 219
+}
+
+enum Direction: Int { case startLong = 1, endLong = 2, short = 3 }
+
+/// Talks to the TV on port 6466 (Android TV Remote v2).
+final class RemoteSession: ObservableObject {
+    enum Status: Equatable {
+        case noDevice
+        case connecting
+        case connected
+        case needsPairing
+        case offline(String)
+    }
+
+    @Published private(set) var status: Status = .noDevice
+    @Published private(set) var device: TVDevice?
+    @Published private(set) var currentApp: String?
+    @Published private(set) var isOn = true
+    @Published private(set) var volume: (level: Int, max: Int, muted: Bool)?
+
+    private let queue = DispatchQueue(label: "remote")
+    private var link: FramedTLS?
+    private var gotConfigure = false
+    private var failures = 0
+    private var retryWork: DispatchWorkItem?
+    private var imeCounter = 0
+    private var fieldCounter = 0
+    private var generation = 0
+
+    var isConnected: Bool { status == .connected }
+
+    // MARK: lifecycle
+
+    func connect(to dev: TVDevice?) {
+        retryWork?.cancel()
+        disconnectLink()
+        device = dev
+        guard let dev else { status = .noDevice; return }
+        guard dev.paired else { status = .needsPairing; return }
+        guard let identity = CertUtil.identity else { status = .offline("חסרה תעודה"); return }
+
+        status = .connecting
+        gotConfigure = false
+        generation += 1
+        let gen = generation
+        let l = FramedTLS(host: dev.host, port: 6466, identity: identity, queue: queue)
+        link = l
+        l.onEvent = { [weak self] ev in
+            guard let self else { return }
+            switch ev {
+            case .ready:
+                break
+            case .message(let d):
+                self.handle(d)
+            case .closed(let err):
+                DispatchQueue.main.async {
+                    guard gen == self.generation else { return }
+                    self.linkClosed(err)
+                }
+            }
+        }
+        l.start()
+    }
+
+    /// Reconnect if we are not connected (e.g. when coming back to the app).
+    func ensureConnected() {
+        switch status {
+        case .connected, .connecting: return
+        default: connect(to: Store.shared.defaultDevice)
+        }
+    }
+
+    func suspend() {
+        retryWork?.cancel()
+        disconnectLink()
+        if device != nil, status != .needsPairing { status = .offline("") }
+    }
+
+    private func disconnectLink() {
+        generation += 1
+        link?.onEvent = nil
+        link?.cancel()
+        link = nil
+    }
+
+    private func linkClosed(_ err: Error?) {
+        link = nil
+        let hadSession = gotConfigure
+        if hadSession {
+            failures = 0
+        } else {
+            failures += 1
+        }
+        // Never got a session and the TLS handshake keeps failing → TV forgot us.
+        if !hadSession, failures >= 3, let ne = err as? NWError, Self.looksLikeAuthFailure(ne) {
+            status = .needsPairing
+            return
+        }
+        status = .offline(hadSession ? "החיבור נותק" : "הטלוויזיה לא עונה")
+        let delay = min(8.0, 0.6 * Double(max(1, failures)))
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, UIApplication.shared.applicationState == .active else { return }
+            self.connect(to: self.device)
+        }
+        retryWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
+    }
+
+    private static func looksLikeAuthFailure(_ e: NWError) -> Bool {
+        switch e {
+        case .tls: return true
+        case .posix(let code): return code == .ECONNRESET || code == .ECONNABORTED
+        default: return false
+        }
+    }
+
+    // MARK: incoming
+
+    private func handle(_ d: Data) {
+        guard let m = PBMessage(d) else { return }
+
+        if m.has(1) {               // remote_configure
+            send { $0.msg(1) { c in
+                c.int(1, 622)
+                c.msg(2) { i in
+                    i.string(1, "iPhone")
+                    i.string(2, "Apple")
+                    i.int(3, 1)
+                    i.string(4, "1")
+                    i.string(5, "atvremote")
+                    i.string(6, "1.0.0")
+                }
+            } }
+        }
+        if m.has(2) {               // remote_set_active
+            send { $0.msg(2) { a in a.int(1, 622) } }
+            DispatchQueue.main.async {
+                self.gotConfigure = true
+                self.failures = 0
+                self.status = .connected
+            }
+        }
+        if let ping = m.msg(8) {    // ping → pong
+            let v = ping.int(1) ?? 0
+            send { $0.msg(9) { p in p.int(1, v) } }
+        }
+        if let start = m.msg(40) {
+            let on = (start.int(1) ?? 0) != 0
+            DispatchQueue.main.async { self.isOn = on }
+        }
+        if let ime = m.msg(20), let pkg = ime.msg(1)?.string(12), !pkg.isEmpty {
+            DispatchQueue.main.async { self.currentApp = pkg }
+        }
+        if let edit = m.msg(21) {
+            imeCounter = edit.int(1) ?? imeCounter
+            fieldCounter = edit.int(2) ?? fieldCounter
+        }
+        if let vol = m.msg(50) {
+            let v = (level: vol.int(7) ?? 0, max: vol.int(6) ?? 100, muted: (vol.int(8) ?? 0) != 0)
+            DispatchQueue.main.async { self.volume = v }
+        }
+    }
+
+    // MARK: outgoing
+
+    private func send(_ build: @escaping (inout PB) -> Void) {
+        queue.async { [weak self] in
+            self?.link?.send(PB.make(build))
+        }
+    }
+
+    func press(_ key: Key, _ dir: Direction = .short) {
+        send { $0.msg(10) { k in
+            k.int(1, key.rawValue)
+            k.int(2, dir.rawValue)
+        } }
+    }
+
+    func launch(_ link: String) {
+        send { $0.msg(90) { a in a.string(1, link) } }
+    }
+
+    func sendText(_ text: String) {
+        guard !text.isEmpty else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let n = text.count - 1
+            let ime = self.imeCounter, field = self.fieldCounter
+            self.link?.send(PB.make { $0.msg(21) { b in
+                b.int(1, ime)
+                b.int(2, field)
+                b.msg(3) { e in
+                    e.int(1, 1)
+                    e.msg(2) { o in
+                        o.int(1, n)
+                        o.int(2, n)
+                        o.string(3, text)
+                    }
+                }
+            } })
+        }
+    }
+}

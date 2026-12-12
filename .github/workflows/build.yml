@@ -41,7 +41,6 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/TVRemote.app
           # Embed entitlements with an ad-hoc signature so the signer (Flare) keeps them
-          codesign --force --sign - --entitlements Widget/Widget.entitlements "$APP/PlugIns/TVRemoteControls.appex"
           codesign --force --sign - --entitlements App/App.entitlements "$APP"
           mkdir Payload
           cp -R "$APP" Payload/

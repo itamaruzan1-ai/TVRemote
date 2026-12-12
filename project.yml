@@ -18,8 +18,6 @@ targets:
       - path: App
       - path: Shared
     scheme: {}
-    dependencies:
-      - target: TVRemoteControls
     info:
       path: App/Info.plist
       properties:
@@ -45,21 +43,3 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  TVRemoteControls:
-    type: app-extension
-    platform: iOS
-    sources: [Widget, Shared]
-    info:
-      path: Widget/Info.plist
-      properties:
-        CFBundleDisplayName: "שלט"
-        CFBundleDevelopmentRegion: he
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote.controls
-        TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"

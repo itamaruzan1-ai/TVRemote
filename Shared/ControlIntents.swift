@@ -32,9 +32,9 @@ struct TVControlIntent: AudioPlaybackIntent {
 }
 
 struct OpenMovieSearchIntent: AppIntent {
-    static var title: LocalizedStringResource = "חיפוש סרט"
+    static var title: LocalizedStringResource = "חיפוש סרט בשלט"
+    static var description = IntentDescription("פותח את השלט ישר במסך חיפוש הסרטים")
     static var openAppWhenRun: Bool = true
-    static var isDiscoverable: Bool = false
 
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION

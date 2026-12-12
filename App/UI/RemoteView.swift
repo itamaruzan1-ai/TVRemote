@@ -3,79 +3,103 @@ import SwiftUI
 struct RemoteView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var remote: RemoteSession
+    @Environment(\.scenePhase) private var phase
 
     @State private var showSettings = false
     @State private var showKeyboard = false
     @State private var showShortcuts = false
+    @State private var showGallery = false
+    @State private var editing = false
     @State private var pairTarget: TVDevice?
+
+    private var catchVolume: Bool {
+        store.hardwareVolume && remote.isConnected && phase == .active
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            topBar
-                .padding(.horizontal, 20)
-                .padding(.top, 6)
+            Group {
+                if store.appleStyle {
+                    appleTopBar
+                } else if editing {
+                    editBar
+                } else {
+                    topBar
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
 
-            Spacer(minLength: 10)
+            if store.appleStyle {
+                statusLine.padding(.top, 8)
+            }
 
-            navArea
-                .padding(.horizontal, 20)
+            ZStack {
+                if store.appleStyle {
+                    AppleRemoteView(openShortcuts: { showShortcuts = true })
+                        .padding(.top, 14)
+                        .padding(.bottom, 8)
+                } else {
+                    GridRemoteView(editing: $editing,
+                                   openKeyboard: { showKeyboard = true },
+                                   openShortcuts: { showShortcuts = true })
+                        .padding(.horizontal, 14)
+                        .padding(.top, 14)
+                        .padding(.bottom, 6)
+                }
 
-            Spacer(minLength: 14)
-
-            mediaRow
-                .environment(\.layoutDirection, .leftToRight)
-
-            Spacer(minLength: 16)
-
-            controls
-                .environment(\.layoutDirection, .leftToRight)
-
-            Spacer(minLength: 16)
-
-            shortcutsRow
-
-            Spacer(minLength: 6)
+                if !remote.isConnected && !editing {
+                    statusCard
+                }
+            }
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
-        }
+        .background(
+            ZStack {
+                Theme.bg
+                VolumeCatcher().frame(width: 1, height: 1)
+            }
+            .ignoresSafeArea()
+        )
+        .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showKeyboard) {
             KeyboardSheet()
                 .presentationDetents([.height(250)])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showShortcuts) {
-            NavigationStack { ShortcutsEditor() }
-        }
-        .sheet(item: $pairTarget) { dev in
-            PairingView(device: dev)
-        }
+        .sheet(isPresented: $showShortcuts) { NavigationStack { ShortcutsEditor() } }
+        .sheet(isPresented: $showGallery) { WidgetGallery() }
+        .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {
+            let r = remote
+            HardwareVolume.shared.onUp = { [weak r] in r?.press(.volUp) }
+            HardwareVolume.shared.onDown = { [weak r] in r?.press(.volDown) }
+            if catchVolume { HardwareVolume.shared.start() }
+            AutoIcons.fill(store)
             if store.devices.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showSettings = true }
             }
         }
+        .onChange(of: catchVolume) { _, on in
+            if on { HardwareVolume.shared.start() } else { HardwareVolume.shared.stop() }
+        }
+        .onChange(of: store.shortcuts) { _, _ in AutoIcons.fill(store) }
+        .onChange(of: store.appleStyle) { _, _ in editing = false }
+        .onReceive(NotificationCenter.default.publisher(for: .startLayoutEditing)) { _ in
+            showSettings = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                withAnimation(.easeInOut(duration: 0.2)) { editing = true }
+            }
+        }
     }
 
-    // MARK: top bar
+    // MARK: top bars
 
     private var topBar: some View {
         HStack {
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 42, height: 42)
-                    .background(Circle().fill(Theme.button))
-            }
-
+            circleButton("gearshape.fill") { showSettings = true }
             Spacer()
-
             deviceMenu
-
             Spacer()
-
             CircleKey(symbol: "power", size: 42, glyphSize: 17,
                       tint: remote.isConnected ? Color(red: 1, green: 0.33, blue: 0.33) : .white.opacity(0.4)) {
                 remote.press(.power)
@@ -83,29 +107,98 @@ struct RemoteView: View {
         }
     }
 
-    private var deviceMenu: some View {
-        Menu {
-            ForEach(store.devices) { dev in
-                Button {
-                    if dev.paired {
-                        store.makeDefault(dev)
-                        remote.connect(to: store.defaultDevice)
-                    } else {
-                        pairTarget = dev
-                    }
-                } label: {
-                    if dev.host == store.defaultHost {
-                        Label(dev.name, systemImage: "checkmark")
-                    } else {
-                        Text(dev.name)
-                    }
+    private var editBar: some View {
+        HStack {
+            circleButton("plus") { showGallery = true }
+            Spacer()
+            VStack(spacing: 1) {
+                Text("עריכת מסך").font(.system(size: 16, weight: .semibold))
+                Text("גרור להזזה · ⤡ לשינוי גודל").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            }
+            Spacer()
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { editing = false }
+                Haptics.tap()
+            } label: {
+                Text("סיום")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Capsule().fill(Color.white))
+            }
+        }
+        .frame(height: 42)
+    }
+
+    private var appleTopBar: some View {
+        HStack(spacing: 12) {
+            CircleKey(symbol: "speaker.slash.fill", size: 52, glyphSize: 18) { remote.press(.mute) }
+            Spacer(minLength: 0)
+            Menu { menuItems } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "tv")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 22, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
+                    Text(store.defaultDevice?.name ?? "אין טלוויזיה")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+                .background(Capsule().fill(Color(white: 0.17)))
+            }
+            Spacer(minLength: 0)
+            CircleKey(symbol: "power", size: 52, glyphSize: 19) { remote.press(.power) }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func circleButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(Theme.button))
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        ForEach(store.devices) { dev in
+            Button {
+                if dev.paired {
+                    store.makeDefault(dev)
+                    remote.connect(to: store.defaultDevice)
+                } else {
+                    pairTarget = dev
+                }
+            } label: {
+                if dev.host == store.defaultHost {
+                    Label(dev.name, systemImage: "checkmark")
+                } else {
+                    Text(dev.name)
                 }
             }
-            Divider()
-            Button { showSettings = true } label: {
-                Label("בחירת טלוויזיה…", systemImage: "tv.badge.wifi")
-            }
-        } label: {
+        }
+        Divider()
+        Button { showSettings = true } label: { Label("הגדרות", systemImage: "gearshape") }
+        if !store.appleStyle {
+            Button {
+                withAnimation { editing = true }
+            } label: { Label("עריכת מסך", systemImage: "square.and.pencil") }
+        }
+    }
+
+    private var deviceMenu: some View {
+        Menu { menuItems } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 5) {
                     Text(store.defaultDevice?.name ?? "אין טלוויזיה")
@@ -116,15 +209,24 @@ struct RemoteView: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
-                HStack(spacing: 5) {
-                    Circle().fill(statusColor).frame(width: 7, height: 7)
-                    Text(statusText)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
+                statusLine
             }
             .padding(.horizontal, 10)
+        }
+    }
+
+    // MARK: status
+
+    private var statusLine: some View {
+        HStack(spacing: 6) {
+            Circle().fill(statusColor).frame(width: 7, height: 7)
+            if remote.isConnected, let pkg = remote.currentApp {
+                CurrentAppIcon(package: pkg)
+            }
+            Text(statusText)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
         }
     }
 
@@ -150,7 +252,7 @@ struct RemoteView: View {
     }
 
     private func friendlyName(_ pkg: String) -> String {
-        if let s = store.shortcuts.first(where: { $0.link == pkg || $0.launchLink.hasSuffix(pkg) }) { return s.name }
+        if let s = store.shortcut(forPackage: pkg) { return s.name }
         let known = ["com.nuvio.tv": "Nuvio", "com.nuvio.app": "Nuvio",
                      "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
                      "com.google.android.tvlauncher": "מסך הבית", "com.google.android.apps.tv.launcherx": "מסך הבית",
@@ -158,60 +260,28 @@ struct RemoteView: View {
         return known[pkg] ?? (pkg.split(separator: ".").last.map(String.init) ?? pkg)
     }
 
-    // MARK: navigation
-
     @ViewBuilder
-    private var navArea: some View {
-        ZStack {
-            Group {
-                if store.style == .touchpad {
-                    TouchPad(onMove: { remote.press($0) },
-                             onSelect: { remote.press(.center) },
-                             onLongStart: { remote.press(.center, .startLong) },
-                             onLongEnd: { remote.press(.center, .endLong) })
-                        .frame(maxHeight: 330)
-                } else {
-                    DPad(onMove: { remote.press($0) },
-                         onSelect: { remote.press(.center) },
-                         onLongStart: { remote.press(.center, .startLong) },
-                         onLongEnd: { remote.press(.center, .endLong) })
-                }
-            }
-            .environment(\.layoutDirection, .leftToRight)
-            .opacity(remote.isConnected ? 1 : 0.35)
-            .allowsHitTesting(remote.isConnected)
-
-            if !remote.isConnected {
-                statusOverlay
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: remote.isConnected)
-    }
-
-    @ViewBuilder
-    private var statusOverlay: some View {
+    private var statusCard: some View {
         VStack(spacing: 14) {
             switch remote.status {
             case .connecting:
                 ProgressView().tint(.white).scaleEffect(1.3)
                 Text("מתחבר ל\(store.defaultDevice?.name ?? "טלוויזיה")…")
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(.white.opacity(0.85))
             case .needsPairing:
                 Image(systemName: "link.badge.plus").font(.system(size: 34)).foregroundStyle(.orange)
-                Text("צריך לצמד את הטלוויזיה פעם אחת").foregroundStyle(.white.opacity(0.85))
-                Button("צימוד עכשיו") {
-                    pairTarget = remote.device ?? store.defaultDevice
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
+                Text("צריך לצמד את הטלוויזיה פעם אחת").foregroundStyle(.white.opacity(0.9))
+                Button("צימוד עכשיו") { pairTarget = remote.device ?? store.defaultDevice }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
             case .noDevice:
                 Image(systemName: "tv").font(.system(size: 34)).foregroundStyle(.white.opacity(0.7))
-                Text("עוד לא נבחרה טלוויזיה").foregroundStyle(.white.opacity(0.85))
+                Text("עוד לא נבחרה טלוויזיה").foregroundStyle(.white.opacity(0.9))
                 Button("בחירת טלוויזיה") { showSettings = true }
                     .buttonStyle(.borderedProminent)
             case .offline(let msg):
                 Image(systemName: "wifi.exclamationmark").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                Text(msg.isEmpty ? "לא מחובר" : msg).foregroundStyle(.white.opacity(0.85))
+                Text(msg.isEmpty ? "לא מחובר" : msg).foregroundStyle(.white.opacity(0.9))
                 Text("מנסה שוב אוטומטית…").font(.footnote).foregroundStyle(.white.opacity(0.5))
                 Button("נסה עכשיו") { remote.connect(to: store.defaultDevice) }
                     .buttonStyle(.bordered)
@@ -221,78 +291,28 @@ struct RemoteView: View {
             }
         }
         .multilineTextAlignment(.center)
-        .padding()
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial))
+        .padding(.horizontal, 40)
     }
+}
 
-    // MARK: buttons
+/// Small icon of the app that is open on the TV.
+struct CurrentAppIcon: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var icons = PackageIcons.shared
+    let package: String
 
-    private var mediaRow: some View {
-        HStack(spacing: 14) {
-            SmallKey(symbol: "backward.fill", repeats: true) { remote.press(.rewind) }
-            SmallKey(symbol: "keyboard") { showKeyboard = true }
-            SmallKey(symbol: "forward.fill", repeats: true) { remote.press(.fastForward) }
-        }
-        .allowsHitTesting(remote.isConnected)
-        .opacity(remote.isConnected ? 1 : 0.45)
-    }
-
-    private var controls: some View {
-        let s: CGFloat = 72, gap: CGFloat = 20
-        return HStack(spacing: gap) {
-            VStack(spacing: gap) {
-                CircleKey(symbol: "chevron.left", size: s) { remote.press(.back) }
-                CircleKey(symbol: "playpause.fill", size: s, glyphSize: 22) { remote.press(.playPause) }
-            }
-            VStack(spacing: gap) {
-                CircleKey(symbol: "house.fill", size: s, glyphSize: 22) { remote.press(.home) }
-                CircleKey(symbol: "speaker.slash.fill", size: s, glyphSize: 21) { remote.press(.mute) }
-            }
-            VolumePill(width: s, height: s * 2 + gap,
-                       up: { remote.press(.volUp) },
-                       down: { remote.press(.volDown) })
-        }
-        .allowsHitTesting(remote.isConnected)
-        .opacity(remote.isConnected ? 1 : 0.45)
-    }
-
-    private var shortcutsRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("גישה מהירה")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
-                Spacer()
-                Button { showShortcuts = true } label: {
-                    Text("עריכה").font(.system(size: 13, weight: .semibold))
-                }
-            }
-            .padding(.horizontal, 22)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(store.shortcuts) { s in
-                        Button {
-                            Haptics.click()
-                            remote.launch(s.launchLink)
-                        } label: {
-                            AppTile(shortcut: s)
-                        }
-                        .buttonStyle(TileStyle())
-                        .disabled(!remote.isConnected)
-                    }
-                    Button { showShortcuts = true } label: {
-                        VStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                                .frame(width: 58, height: 58)
-                                .overlay(Image(systemName: "plus").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white.opacity(0.6)))
-                            Text("הוספה").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                        }
-                    }
-                }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 4)
-            }
+    var body: some View {
+        if let s = store.shortcut(forPackage: package), s.imageFile != nil {
+            AppIconView(shortcut: s, height: 16)
+        } else if let img = icons.image(for: package) {
+            Image(uiImage: img)
+                .resizable()
+                .frame(width: 16, height: 16)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else if let s = store.shortcut(forPackage: package) {
+            AppIconView(shortcut: s, height: 16)
         }
     }
 }
@@ -303,4 +323,8 @@ struct TileStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
+}
+
+extension Notification.Name {
+    static let startLayoutEditing = Notification.Name("startLayoutEditing")
 }

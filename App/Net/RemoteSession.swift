@@ -8,7 +8,7 @@ enum Key: Int {
     case volUp = 24, volDown = 25, power = 26
     case enter = 66, del = 67, menu = 82, search = 84
     case playPause = 85, next = 87, previous = 88, rewind = 89, fastForward = 90
-    case mute = 164, settings = 176, assist = 219
+    case mute = 164, info = 165, captions = 175, settings = 176, assist = 219
 }
 
 enum Direction: Int { case startLong = 1, endLong = 2, short = 3 }

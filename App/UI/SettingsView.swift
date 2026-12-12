@@ -67,21 +67,45 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $store.appleStyle.animation()) {
+                        Label("עיצוב כמו השלט של אפל", systemImage: "apple.logo")
+                    }
+                    Toggle(isOn: $store.hardwareVolume) {
+                        Label("כפתורי הווליום של הטלפון", systemImage: "speaker.wave.2.fill")
+                    }
+                    if !store.appleStyle {
+                        Button {
+                            NotificationCenter.default.post(name: .startLayoutEditing, object: nil)
+                        } label: {
+                            Label("עריכת מסך השלט (מיקום וגודל)", systemImage: "square.and.pencil")
+                        }
+                    }
+                    Toggle("רטט בלחיצה", isOn: $store.haptics)
+                } header: {
+                    Text("עיצוב")
+                } footer: {
+                    Text(store.appleStyle
+                         ? "מסך זהה לשלט של אפל. כבה כדי לחזור למסך שלך שאפשר לערוך."
+                         : "בעריכת מסך: גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה. אפשר גם ללחוץ לחיצה ארוכה על מקום ריק במסך.")
+                }
+
+                Section {
                     NavigationLink {
                         ShortcutsEditor()
                     } label: {
                         Label("קיצורי דרך לאפליקציות", systemImage: "square.grid.2x2.fill")
                     }
+                    Toggle("כותרת \"גישה מהירה\"", isOn: $store.showShortcutsTitle)
+                    Toggle("שמות מתחת לאייקונים", isOn: $store.showAppNames)
+                    Toggle("מרכוז האפליקציות", isOn: $store.centerShortcuts)
+                    Picker("צורת אייקון", selection: $store.tileShape) {
+                        ForEach(TileShape.allCases) { Text($0.title).tag($0) }
+                    }
+                    if store.appleStyle {
+                        Toggle("הצג גישה מהירה בעיצוב אפל", isOn: $store.appleShortcuts)
+                    }
                 } header: {
                     Text("גישה מהירה לאפליקציות")
-                }
-
-                Section("שלט") {
-                    Picker("ניווט", selection: $store.style) {
-                        ForEach(ControlStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("רטט בלחיצה", isOn: $store.haptics)
                 }
 
                 Section {

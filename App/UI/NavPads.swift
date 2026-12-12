@@ -6,6 +6,8 @@ struct TouchPad: View {
     let onSelect: () -> Void
     let onLongStart: () -> Void
     let onLongEnd: () -> Void
+    var fill: Color = Theme.surface
+    var cornerRadius: CGFloat = 30
 
     @State private var anchor: CGPoint?
     @State private var start: CGPoint = .zero
@@ -21,9 +23,9 @@ struct TouchPad: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .fill(Theme.surface)
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(fill)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
 
                 edgeGlow(geo.size)
@@ -37,7 +39,7 @@ struct TouchPad: View {
                         .allowsHitTesting(false)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 30))
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { v in changed(v.location) }
@@ -53,7 +55,7 @@ struct TouchPad: View {
                 .fill(RadialGradient(colors: [.white.opacity(0.22), .clear], center: .center, startRadius: 1, endRadius: 90))
                 .frame(width: 180, height: 180)
                 .position(glowPoint(k, size))
-                .clipShape(RoundedRectangle(cornerRadius: 30))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }

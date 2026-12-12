@@ -133,6 +133,9 @@ enum MediaLauncher {
             let wait = nuvioOnScreen ? store.siriDelayWarm : (host != nil ? store.siriDelayWarm + 2 : store.siriDelayCold)
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             remote.press(.center)
+            if let host, store.playRescue {
+                await rescuePlay(host: host)
+            }
         }
         return true
     }
@@ -159,6 +162,29 @@ enum MediaLauncher {
         return "מפעיל את \(first.title) ב-Nuvio"
     }
 
+    /// Backup: if nothing started playing, look at the TV screen. If Nuvio's white
+    /// Play button is still there, the press didn't land – press OK again.
+    private static func rescuePlay(host: String) async {
+        let remote = RemoteSession.shared
+        for attempt in 0..<3 {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if await ADB.shared.nuvioIsPlaying(host: host) { return }
+            guard let data = await ADB.shared.screenshot(host: host),
+                  let img = UIImage(data: data) else { return }
+            if PlayButtonDetector.hasPlayButton(img) {
+                remote.press(.center)
+            } else if attempt == 0 {
+                // Maybe the page went idle into its trailer view – wake it and look again.
+                remote.press(.up)
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                if let d2 = await ADB.shared.screenshot(host: host), let i2 = UIImage(data: d2),
+                   PlayButtonDetector.hasPlayButton(i2) {
+                    remote.press(.center)
+                }
+            }
+        }
+    }
+
     static func ensureConnected() async -> Bool {
         let remote = RemoteSession.shared
         if remote.isConnected { return true }
@@ -168,5 +194,33 @@ enum MediaLauncher {
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         return remote.isConnected
+    }
+}
+
+/// Finds Nuvio's big white "Play" pill on the right half of a TV screenshot.
+enum PlayButtonDetector {
+    static func hasPlayButton(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        let w = 192, h = 108
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // Rows 30%–75% from the top, right 55% of the screen.
+        var rowsWithPill = 0
+        for y in Int(Double(h) * 0.30)..<Int(Double(h) * 0.75) {
+            var run = 0, best = 0
+            for x in Int(Double(w) * 0.45)..<w {
+                let i = (y * w + x) * 4
+                let white = px[i] > 225 && px[i + 1] > 225 && px[i + 2] > 225
+                run = white ? run + 1 : 0
+                best = max(best, run)
+            }
+            if best >= 16 { rowsWithPill += 1 }
+        }
+        // The pill is a few rows tall; text lines are thin and broken.
+        return rowsWithPill >= 3
     }
 }

@@ -263,7 +263,10 @@ final class ADB: ObservableObject {
         for raw in out.split(separator: "\n") {
             let l = raw.trimmingCharacters(in: .whitespaces)
             if l.hasPrefix("package=") { inNuvio = l.contains("com.nuvio") }
-            if inNuvio, l.contains("state=PlaybackState {state=3") || l.contains("state=PlaybackState {state=PLAYING") { return true }
+            if inNuvio, l.contains("state=PlaybackState {state=") {
+                for st in ["state=3", "state=6", "state=8", "PLAYING", "BUFFERING", "CONNECTING"]
+                    where l.contains("{" + st) || l.contains("{state=" + st) { return true }
+            }
         }
         return false
     }

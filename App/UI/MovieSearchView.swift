@@ -116,6 +116,9 @@ struct SiriSettings: View {
                     Label("חיפוש והפעלה של סרט עכשיו", systemImage: "magnifyingglass")
                 }
                 Toggle("ללחוץ \"נגן\" אוטומטית אחרי הפתיחה", isOn: $store.siriAutoPlay)
+                if store.siriAutoPlay && store.useADB {
+                    Toggle("גיבוי: לבדוק במסך ולחלץ אם לא התחיל", isOn: $store.playRescue)
+                }
                 if store.siriAutoPlay {
                     VStack(alignment: .leading) {
                         Text("המתנה לפני \"נגן\" כש-Nuvio סגור: \(Int(store.siriDelayCold)) שנ׳")

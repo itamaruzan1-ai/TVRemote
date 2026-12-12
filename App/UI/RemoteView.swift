@@ -67,6 +67,14 @@ struct RemoteView: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if store.appleStyle && !editing {
+                popcornButton
+                    .padding(.trailing, 22)
+                    .padding(.bottom, 4)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
         .background(
             ZStack {
                 Theme.bg
@@ -161,9 +169,36 @@ struct RemoteView: View {
     }
 
     private var appleTopBar: some View {
-        HStack(spacing: 10) {
-            CircleKey(symbol: "speaker.slash.fill", size: 50, glyphSize: 17) { remote.press(.mute) }
-            Button { showMovieSearch = true } label: {
+        HStack(spacing: 12) {
+            CircleKey(symbol: "speaker.slash.fill", size: 52, glyphSize: 18) { remote.press(.mute) }
+            Spacer(minLength: 0)
+            Menu { menuItems } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "tv")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 22, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
+                    Text(store.defaultDevice?.name ?? "אין טלוויזיה")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+                .background(Capsule().fill(Color(white: 0.17)))
+            }
+            Spacer(minLength: 0)
+            CircleKey(symbol: "power", size: 52, glyphSize: 19) { remote.press(.power) }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private var popcornButton: some View {
+        Button { showMovieSearch = true } label: {
                 ZStack(alignment: .bottomTrailing) {
                     Image(systemName: "popcorn.fill")
                         .font(.system(size: 19, weight: .semibold))
@@ -178,32 +213,6 @@ struct RemoteView: View {
                 .frame(width: 50, height: 50)
                 .background(Circle().fill(Theme.button))
             }
-            Spacer(minLength: 0)
-            Menu { menuItems } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "tv")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(width: 18, height: 15)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.white))
-                    Text(store.defaultDevice?.name ?? "אין טלוויזיה")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .frame(maxWidth: 170)
-                .background(Capsule().fill(Color(white: 0.17)))
-            }
-            Spacer(minLength: 0)
-            CircleKey(symbol: "power", size: 50, glyphSize: 18) { remote.press(.power) }
-        }
-        .environment(\.layoutDirection, .leftToRight)
     }
 
     private func circleButton(_ symbol: String, _ action: @escaping () -> Void) -> some View {

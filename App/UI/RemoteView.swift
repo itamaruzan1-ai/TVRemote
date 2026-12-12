@@ -9,6 +9,7 @@ struct RemoteView: View {
     @State private var showKeyboard = false
     @State private var showShortcuts = false
     @State private var showGallery = false
+    @State private var showMovieSearch = false
     @State private var editing = false
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
@@ -81,6 +82,7 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showShortcuts) { NavigationStack { ShortcutsEditor() } }
         .sheet(isPresented: $showGallery) { WidgetGallery() }
+        .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {
             let r = remote
@@ -209,6 +211,7 @@ struct RemoteView: View {
             }
         }
         Divider()
+        Button { showMovieSearch = true } label: { Label("הפעלת סרט ב-Nuvio", systemImage: "film") }
         Button { showSettings = true } label: { Label("הגדרות", systemImage: "gearshape") }
         if !store.appleStyle {
             Button {

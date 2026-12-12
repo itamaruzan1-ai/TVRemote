@@ -1,0 +1,120 @@
+import Foundation
+
+struct MediaMatch: Identifiable, Hashable {
+    var id: String { "\(type):\(tmdb.map(String.init) ?? imdb ?? title)" }
+    let title: String
+    let year: String?
+    let type: String          // movie / series
+    let tmdb: Int?
+    let imdb: String?
+    let poster: URL?
+    let overview: String?
+
+    /// Nuvio deep link that opens this title's page.
+    var nuvioLink: String {
+        if let tmdb { return "nuvio://tmdb/\(type)/\(tmdb)" }
+        return "nuvio://\(type)/\(imdb ?? "")"
+    }
+}
+
+/// Finds a movie/series by name (Hebrew or English) and plays it in Nuvio on the TV.
+@MainActor
+enum MediaLauncher {
+    private static var store: Store { Store.shared }
+
+    // MARK: search
+
+    static func search(_ query: String) async -> [MediaMatch] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        if !store.tmdbKey.isEmpty {
+            let r = await searchTMDB(q)
+            if !r.isEmpty { return r }
+        }
+        return await searchCinemeta(q)
+    }
+
+    private static func searchTMDB(_ q: String) async -> [MediaMatch] {
+        let key = store.tmdbKey.trimmingCharacters(in: .whitespaces)
+        var comps = URLComponents(string: "https://api.themoviedb.org/3/search/multi")!
+        var items = [URLQueryItem(name: "query", value: q), URLQueryItem(name: "language", value: "he-IL")]
+        let bearer = key.count > 40
+        if !bearer { items.append(URLQueryItem(name: "api_key", value: key)) }
+        comps.queryItems = items
+        var r = URLRequest(url: comps.url!, timeoutInterval: 10)
+        if bearer { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        guard let (data, resp) = try? await URLSession.shared.data(for: r),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = j["results"] as? [[String: Any]] else { return [] }
+        return results.compactMap { o in
+            let mt = o["media_type"] as? String
+            guard mt == "movie" || mt == "tv", let id = o["id"] as? Int else { return nil }
+            let isTV = mt == "tv"
+            let date = (o[isTV ? "first_air_date" : "release_date"] as? String) ?? ""
+            let poster = (o["poster_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w185\($0)") }
+            return MediaMatch(title: (o[isTV ? "name" : "title"] as? String) ?? "",
+                              year: date.count >= 4 ? String(date.prefix(4)) : nil,
+                              type: isTV ? "series" : "movie", tmdb: id, imdb: nil, poster: poster,
+                              overview: o["overview"] as? String)
+        }
+    }
+
+    /// Stremio's public catalog – no key needed (English names).
+    private static func searchCinemeta(_ q: String) async -> [MediaMatch] {
+        let enc = q.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? q
+        var out: [MediaMatch] = []
+        for type in ["movie", "series"] {
+            guard let url = URL(string: "https://v3-cinemeta.strem.io/catalog/\(type)/top/search=\(enc).json"),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let metas = j["metas"] as? [[String: Any]] else { continue }
+            out += metas.prefix(8).compactMap { m in
+                guard let id = m["imdb_id"] as? String ?? m["id"] as? String, id.hasPrefix("tt") else { return nil }
+                return MediaMatch(title: m["name"] as? String ?? "", year: m["releaseInfo"] as? String,
+                                  type: type, tmdb: nil, imdb: id,
+                                  poster: (m["poster"] as? String).flatMap(URL.init(string:)),
+                                  overview: m["description"] as? String)
+            }
+        }
+        return out
+    }
+
+    // MARK: play
+
+    /// Connects (if needed), wakes the TV, opens the title in Nuvio and presses Play.
+    @discardableResult
+    static func play(_ m: MediaMatch) async -> Bool {
+        let remote = RemoteSession.shared
+        guard await ensureConnected() else { return false }
+        if !remote.isOn {
+            remote.press(.power)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+        let wasOpen = remote.currentApp?.contains("nuvio") ?? false
+        remote.launch(m.nuvioLink)
+        if store.siriAutoPlay {
+            try? await Task.sleep(nanoseconds: UInt64((wasOpen ? 3.5 : 7.5) * 1_000_000_000))
+            remote.press(.center)
+        }
+        return true
+    }
+
+    static func play(query: String) async -> String {
+        let results = await search(query)
+        guard let first = results.first else { return "לא מצאתי את \"\(query)\"" }
+        guard await play(first) else { return "השלט לא מצליח להתחבר לטלוויזיה" }
+        return "מפעיל את \(first.title) ב-Nuvio"
+    }
+
+    static func ensureConnected() async -> Bool {
+        let remote = RemoteSession.shared
+        if remote.isConnected { return true }
+        remote.connect(to: store.defaultDevice)
+        for _ in 0..<48 {
+            if remote.isConnected { return true }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return remote.isConnected
+    }
+}

@@ -125,6 +125,16 @@ struct SettingsView: View {
                         Label("ADB – פתיחת אפליקציות מהאינטרנט", systemImage: "cable.connector")
                     }
                     NavigationLink {
+                        SiriSettings()
+                    } label: {
+                        Label("Siri – הפעלת סרטים בקול", systemImage: "mic.fill")
+                    }
+                    NavigationLink {
+                        AppsManagerView()
+                    } label: {
+                        Label("אפליקציות ואחסון בסטרימר", systemImage: "internaldrive")
+                    }
+                    NavigationLink {
                         MaintenanceView()
                     } label: {
                         Label("תחזוקת הסטרימר (ניקוי, הפעלה מחדש)", systemImage: "wrench.and.screwdriver")

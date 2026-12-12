@@ -15,6 +15,7 @@ enum Direction: Int { case startLong = 1, endLong = 2, short = 3 }
 
 /// Talks to the TV on port 6466 (Android TV Remote v2).
 final class RemoteSession: ObservableObject {
+    static let shared = RemoteSession()
     enum Status: Equatable {
         case noDevice
         case connecting

@@ -23,6 +23,10 @@ final class Maintenance: ObservableObject {
     @Published private(set) var info: DeviceInfo?
     @Published private(set) var busy = false
     @Published var lastResult: String?
+    @Published private(set) var recording = false
+    @Published private(set) var recordStart: Date?
+    @Published private(set) var fetchingVideo = false
+    @Published var recordedVideo: URL?
 
     private var store: Store { Store.shared }
     private var host: String? { store.defaultDevice?.host }
@@ -78,6 +82,40 @@ final class Maintenance: ObservableObject {
         guard let host else { return }
         lastResult = "הסטרימר מופעל מחדש…"
         await ADB.shared.reboot(host: host)
+    }
+
+    private let recPath = "/sdcard/tvremote_rec.mp4"
+
+    /// Records the TV screen (max 3 minutes) until stopRecording().
+    func startRecording() {
+        guard let host, !recording else { return }
+        recording = true
+        recordStart = Date()
+        lastResult = nil
+        Task {
+            _ = await ADB.shared.service("shell:screenrecord --bit-rate 8000000 --time-limit 180 \(recPath)",
+                                         host: host, timeout: 200)
+            recording = false
+            recordStart = nil
+            fetchingVideo = true
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let data = await ADB.shared.service("exec:cat \(recPath)", host: host, timeout: 180)
+            _ = await ADB.shared.shell("rm -f \(recPath)", host: host)
+            fetchingVideo = false
+            if let data, data.count > 1000 {
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("TV-\(Int(Date().timeIntervalSince1970)).mp4")
+                try? data.write(to: url)
+                recordedVideo = url
+            } else {
+                lastResult = "ההקלטה נכשלה (תוכן מוגן, כמו נטפליקס, לא ניתן להקליט)"
+            }
+        }
+    }
+
+    func stopRecording() {
+        guard let host, recording else { return }
+        Task { _ = await ADB.shared.shell("pkill -2 screenrecord || kill -2 $(pidof screenrecord)", host: host) }
     }
 
     func screenshot() async -> UIImage? {

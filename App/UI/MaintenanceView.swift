@@ -48,6 +48,32 @@ struct MaintenanceView: View {
                     }
                     .disabled(shooting)
 
+                    Button {
+                        if m.recording { m.stopRecording() } else { m.startRecording() }
+                    } label: {
+                        HStack {
+                            Label(m.recording ? "עצור הקלטה" : "הקלטת מסך מהטלוויזיה",
+                                  systemImage: m.recording ? "stop.circle.fill" : "record.circle")
+                                .foregroundStyle(m.recording ? .red : Color.accentColor)
+                            Spacer()
+                            if let start = m.recordStart {
+                                TimelineView(.periodic(from: .now, by: 1)) { tl in
+                                    Text(elapsed(start, tl.date)).monospacedDigit().foregroundStyle(.red)
+                                }
+                            } else if m.fetchingVideo {
+                                ProgressView()
+                                Text("מעביר לטלפון…").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(m.fetchingVideo)
+
+                    NavigationLink {
+                        AppsManagerView()
+                    } label: {
+                        Label("אפליקציות ואחסון", systemImage: "internaldrive")
+                    }
+
                     Button(role: .destructive) { confirmReboot = true } label: {
                         Label("הפעלה מחדש של הסטרימר", systemImage: "arrow.clockwise.circle")
                     }
@@ -58,7 +84,7 @@ struct MaintenanceView: View {
                 } header: {
                     Text("פעולות")
                 } footer: {
-                    Text("הניקוי מוחק קבצים זמניים של כל האפליקציות וסוגר אפליקציות שרצות ברקע. האפליקציה שפתוחה על המסך ממשיכה לרוץ. לא נמחקים נתונים, התחברויות או הגדרות.")
+                    Text("הקלטה: עד 3 דקות. תוכן מוגן (נטפליקס, דיסני+) יוצא שחור – זו הגבלה של אנדרואיד. הניקוי מוחק קבצים זמניים של כל האפליקציות וסוגר אפליקציות שרצות ברקע. האפליקציה שפתוחה על המסך ממשיכה לרוץ. לא נמחקים נתונים, התחברויות או הגדרות.")
                 }
 
                 Section {
@@ -94,6 +120,10 @@ struct MaintenanceView: View {
         }
         .sheet(isPresented: $showShot) {
             if let shot { ScreenshotView(image: shot) }
+        }
+        .sheet(item: Binding(get: { m.recordedVideo.map(VideoItem.init) },
+                             set: { if $0 == nil { m.recordedVideo = nil } })) { v in
+            VideoResultView(url: v.url)
         }
     }
 
@@ -134,6 +164,11 @@ struct MaintenanceView: View {
         .padding(.vertical, 2)
     }
 
+    private func elapsed(_ start: Date, _ now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(start)))
+        return String(format: "%d:%02d / 3:00", s / 60, s % 60)
+    }
+
     private func uptimeText(_ t: TimeInterval) -> String {
         let h = Int(t) / 3600, d = h / 24
         if d > 0 { return "\(d) ימים ו-\(h % 24) שעות" }
@@ -172,4 +207,9 @@ struct ScreenshotView: View {
         }
         .preferredColorScheme(.dark)
     }
+}
+
+struct VideoItem: Identifiable {
+    let url: URL
+    var id: String { url.path }
 }

@@ -95,6 +95,7 @@ final class Store: ObservableObject {
     @Published var autoClean: Bool { didSet { d.set(autoClean, forKey: "autoClean") } }
     @Published var autoCleanHours: Int { didSet { d.set(autoCleanHours, forKey: "autoCleanHours") } }
     @Published var fastAnimations: Bool { didSet { d.set(fastAnimations, forKey: "fastAnimations") } }
+    @Published var siriAutoPlay: Bool { didSet { d.set(siriAutoPlay, forKey: "siriAutoPlay") } }
     var lastAutoClean: Date? {
         get { d.object(forKey: "lastAutoClean") as? Date }
         set { d.set(newValue, forKey: "lastAutoClean") }
@@ -138,6 +139,7 @@ final class Store: ObservableObject {
         autoClean = ud.bool(forKey: "autoClean")
         autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6
         fastAnimations = ud.bool(forKey: "fastAnimations")
+        siriAutoPlay = ud.object(forKey: "siriAutoPlay") as? Bool ?? true
 
         // Fill in packages for the built-in shortcuts (older versions didn't store them).
         for i in shortcuts.indices where shortcuts[i].package == nil {

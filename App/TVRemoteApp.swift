@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct TVRemoteApp: App {
     @StateObject private var store = Store.shared
-    @StateObject private var remote = RemoteSession()
+    @StateObject private var remote = RemoteSession.shared
 
     var body: some Scene {
         WindowGroup {
@@ -26,6 +26,10 @@ struct RootView: View {
         RemoteView()
             .onAppear {
                 remote.connect(to: store.defaultDevice)
+                RemoteShortcuts.updateAppShortcutParameters()
+            }
+            .onChange(of: store.shortcuts) { _, _ in
+                RemoteShortcuts.updateAppShortcutParameters()
             }
             .onChange(of: phase) { _, p in
                 switch p {

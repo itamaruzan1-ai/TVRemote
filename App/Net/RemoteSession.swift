@@ -116,7 +116,7 @@ final class RemoteSession: ObservableObject {
         status = .offline(hadSession ? "החיבור נותק" : "הטלוויזיה לא עונה")
         let delay = min(8.0, 0.6 * Double(max(1, failures)))
         let w = DispatchWorkItem { [weak self] in
-            guard let self, UIApplication.shared.applicationState == .active || Store.shared.keyboardNotify else { return }
+            guard let self, UIApplication.shared.applicationState == .active || AudioKeeper.shared.wantsKeepAlive else { return }
             self.connect(to: self.device)
         }
         retryWork = w

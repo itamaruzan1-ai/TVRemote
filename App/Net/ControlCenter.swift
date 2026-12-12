@@ -1,0 +1,154 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import UIKit
+
+/// Runs Control Center buttons against the TV.
+@MainActor
+enum ControlBridge {
+    static func run(_ a: TVControlAction) async {
+        guard await MediaLauncher.ensureConnected() else { return }
+        let r = RemoteSession.shared
+        switch a {
+        case .playPause: r.press(.playPause)
+        case .rewind: r.press(.rewind)
+        case .forward: r.press(.fastForward)
+        case .volUp: r.press(.volUp)
+        case .volDown: r.press(.volDown)
+        case .mute: r.press(.mute)
+        case .power: r.press(.power)
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+
+    static func openSearch() {
+        UserDefaults.standard.set(true, forKey: "openMovieSearch")
+        NotificationCenter.default.post(name: .openMovieSearch, object: nil)
+    }
+}
+
+extension Notification.Name {
+    static let openMovieSearch = Notification.Name("openMovieSearch")
+}
+
+/// One place that decides the audio session: silent audio keeps the app alive in the
+/// background only when a feature that needs it is on.
+final class AudioKeeper {
+    static let shared = AudioKeeper()
+    private var player: AVAudioPlayer?
+
+    var wantsKeepAlive: Bool { Store.shared.keyboardNotify || Store.shared.nowPlayingCenter }
+
+    func apply() {
+        let s = AVAudioSession.sharedInstance()
+        if Store.shared.nowPlayingCenter {
+            try? s.setCategory(.playback)                       // needed to own the Now Playing card
+        } else if Store.shared.keyboardNotify {
+            try? s.setCategory(.playback, options: [.mixWithOthers])
+        } else {
+            try? s.setCategory(.ambient, options: [.mixWithOthers])
+        }
+        if wantsKeepAlive {
+            try? s.setActive(true)
+            if player == nil, let p = try? AVAudioPlayer(data: Self.silentWAV()) {
+                p.numberOfLoops = -1
+                p.volume = 0
+                p.play()
+                player = p
+            } else {
+                player?.play()
+            }
+        } else {
+            player?.stop()
+            player = nil
+        }
+    }
+
+    /// 1 second of silence, 8 kHz mono 16-bit WAV.
+    static func silentWAV() -> Data {
+        let samples = 8000
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + samples * 2))
+        d.append(contentsOf: Array("WAVE".utf8)); d.append(contentsOf: Array("fmt ".utf8))
+        u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(UInt32(samples * 2))
+        d.append(Data(count: samples * 2))
+        return d
+    }
+}
+
+/// The "Now Playing" card in Control Center and on the lock screen.
+@MainActor
+final class NowPlayingCenter {
+    static let shared = NowPlayingCenter()
+    private var registered = false
+    private var artworkKey: String?
+    private var artwork: MPMediaItemArtwork?
+
+    func update(_ item: NowPlayingItem?) {
+        let center = MPNowPlayingInfoCenter.default()
+        guard Store.shared.nowPlayingCenter else {
+            center.nowPlayingInfo = nil
+            unregister()
+            return
+        }
+        register()
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: item?.title ?? (RemoteSession.shared.currentApp.map { _ in "Nuvio" } ?? "שלט"),
+            MPMediaItemPropertyArtist: item?.subtitle ?? (Store.shared.defaultDevice?.name ?? "טלוויזיה"),
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyIsLiveStream: true,
+        ]
+        if let a = artwork, artworkKey == item?.key { info[MPMediaItemPropertyArtwork] = a }
+        center.nowPlayingInfo = info
+        center.playbackState = .playing
+
+        if let item, artworkKey != item.key, let url = item.posterURL {
+            artworkKey = item.key
+            Task {
+                guard let img = await IconService.download(url) else { return }
+                let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                self.artwork = art
+                var i = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                i[MPMediaItemPropertyArtwork] = art
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = i
+            }
+        }
+    }
+
+    private func register() {
+        guard !registered else { return }
+        registered = true
+        let c = MPRemoteCommandCenter.shared()
+        let press: (Key) -> MPRemoteCommandHandlerStatus = { key in
+            Task { @MainActor in
+                if await MediaLauncher.ensureConnected() { RemoteSession.shared.press(key) }
+            }
+            return .success
+        }
+        c.togglePlayPauseCommand.isEnabled = true
+        c.togglePlayPauseCommand.addTarget { _ in press(.playPause) }
+        c.playCommand.isEnabled = true
+        c.playCommand.addTarget { _ in press(.playPause) }
+        c.pauseCommand.isEnabled = true
+        c.pauseCommand.addTarget { _ in press(.playPause) }
+        c.skipForwardCommand.isEnabled = true
+        c.skipForwardCommand.preferredIntervals = [10]
+        c.skipForwardCommand.addTarget { _ in press(.fastForward) }
+        c.skipBackwardCommand.isEnabled = true
+        c.skipBackwardCommand.preferredIntervals = [10]
+        c.skipBackwardCommand.addTarget { _ in press(.rewind) }
+        c.nextTrackCommand.isEnabled = false
+        c.previousTrackCommand.isEnabled = false
+    }
+
+    private func unregister() {
+        guard registered else { return }
+        registered = false
+        let c = MPRemoteCommandCenter.shared()
+        [c.togglePlayPauseCommand, c.playCommand, c.pauseCommand, c.skipForwardCommand, c.skipBackwardCommand]
+            .forEach { $0.removeTarget(nil); $0.isEnabled = false }
+    }
+}

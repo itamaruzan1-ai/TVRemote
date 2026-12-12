@@ -40,6 +40,7 @@ jobs:
       - name: Package IPA
         run: |
           APP=build/Build/Products/Release-iphoneos/TVRemote.app
+          for x in "$APP"/PlugIns/*.appex; do [ -d "$x" ] && codesign --force --sign - "$x"; done
           codesign --force --sign - "$APP"
           mkdir Payload
           cp -R "$APP" Payload/

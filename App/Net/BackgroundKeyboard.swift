@@ -10,7 +10,6 @@ final class BackgroundKeyboard: NSObject, UNUserNotificationCenterDelegate {
     static let shared = BackgroundKeyboard()
     static let category = "TV_KEYBOARD"
 
-    private var player: AVAudioPlayer?
 
     func setup() {
         let type = UNTextInputNotificationAction(identifier: "type", title: "הקלדה",
@@ -30,23 +29,8 @@ final class BackgroundKeyboard: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Silent looping audio keeps the app (and the TV connection) alive in the background.
     func setKeepAlive(_ on: Bool) {
-        if on {
-            guard player == nil else { return }
-            let s = AVAudioSession.sharedInstance()
-            try? s.setCategory(.playback, options: [.mixWithOthers])
-            try? s.setActive(true)
-            if let p = try? AVAudioPlayer(data: Self.silentWAV()) {
-                p.numberOfLoops = -1
-                p.volume = 0
-                p.play()
-                player = p
-            }
-        } else {
-            player?.stop()
-            player = nil
-        }
+        AudioKeeper.shared.apply()
     }
 
     func notifyKeyboard(app: String?) {
@@ -81,17 +65,4 @@ final class BackgroundKeyboard: NSObject, UNUserNotificationCenterDelegate {
         completionHandler([])   // in the app the keyboard sheet opens instead
     }
 
-    /// 1 second of silence, 8 kHz mono 16-bit WAV.
-    private static func silentWAV() -> Data {
-        let samples = 8000
-        var d = Data()
-        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + samples * 2))
-        d.append(contentsOf: Array("WAVE".utf8)); d.append(contentsOf: Array("fmt ".utf8))
-        u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
-        d.append(contentsOf: Array("data".utf8)); u32(UInt32(samples * 2))
-        d.append(Data(count: samples * 2))
-        return d
-    }
 }

@@ -15,7 +15,7 @@ struct RemoteView: View {
     @ObservedObject private var nowPlaying = NowPlaying.shared
 
     private var pollNowPlaying: Bool {
-        store.nowPlaying && remote.isConnected && phase == .active &&
+        store.nowPlaying && remote.isConnected && (phase == .active || store.nowPlayingCenter) &&
             (!store.traktAccess.isEmpty || store.useADB)
     }
 
@@ -101,6 +101,12 @@ struct RemoteView: View {
             HardwareVolume.shared.onDown = { [weak r] in r?.press(.volDown) }
             if catchVolume { HardwareVolume.shared.start() }
             AutoIcons.fill(store)
+            AudioKeeper.shared.apply()
+            NowPlayingCenter.shared.update(nowPlaying.item)
+            if UserDefaults.standard.bool(forKey: "openMovieSearch") {
+                UserDefaults.standard.set(false, forKey: "openMovieSearch")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showMovieSearch = true }
+            }
             if store.devices.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showSettings = true }
             }
@@ -118,6 +124,16 @@ struct RemoteView: View {
             } else if store.keyboardNotify {
                 BackgroundKeyboard.shared.notifyKeyboard(app: remote.currentApp.map { friendlyName($0) })
             }
+        }
+        .onChange(of: nowPlaying.item) { _, item in NowPlayingCenter.shared.update(item) }
+        .onChange(of: store.nowPlayingCenter) { _, _ in
+            AudioKeeper.shared.apply()
+            NowPlayingCenter.shared.update(nowPlaying.item)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openMovieSearch)) { _ in
+            UserDefaults.standard.set(false, forKey: "openMovieSearch")
+            showSettings = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showMovieSearch = true }
         }
         .onChange(of: catchVolume) { _, on in
             if on { HardwareVolume.shared.start() } else { HardwareVolume.shared.stop() }
@@ -207,7 +223,7 @@ struct RemoteView: View {
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(.white)
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 8, weight: .heavy))
+                        .font(.system(size: 11, weight: .heavy))
                         .foregroundStyle(.black)
                         .padding(3)
                         .background(Circle().fill(Color.white))

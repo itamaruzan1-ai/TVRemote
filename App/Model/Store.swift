@@ -98,6 +98,7 @@ final class Store: ObservableObject {
     @Published var siriAutoPlay: Bool { didSet { d.set(siriAutoPlay, forKey: "siriAutoPlay") } }
     @Published var autoKeyboard: Bool { didSet { d.set(autoKeyboard, forKey: "autoKeyboard") } }
     @Published var keyboardNotify: Bool { didSet { d.set(keyboardNotify, forKey: "keyboardNotify") } }
+    @Published var nowPlayingCenter: Bool { didSet { d.set(nowPlayingCenter, forKey: "nowPlayingCenter") } }
     @Published var siriDelayCold: Double { didSet { d.set(siriDelayCold, forKey: "siriDelayCold") } }
     @Published var siriDelayWarm: Double { didSet { d.set(siriDelayWarm, forKey: "siriDelayWarm") } }
     var lastAutoClean: Date? {
@@ -147,6 +148,7 @@ final class Store: ObservableObject {
         siriAutoPlay = ud.object(forKey: "siriAutoPlay") as? Bool ?? true
         autoKeyboard = ud.object(forKey: "autoKeyboard") as? Bool ?? true
         keyboardNotify = ud.bool(forKey: "keyboardNotify")
+        nowPlayingCenter = ud.bool(forKey: "nowPlayingCenter")
         siriDelayCold = ud.object(forKey: "siriDelayCold") as? Double ?? 11
         siriDelayWarm = ud.object(forKey: "siriDelayWarm") as? Double ?? 4
 

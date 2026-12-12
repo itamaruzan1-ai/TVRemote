@@ -28,11 +28,7 @@ final class HardwareVolume: ObservableObject {
     func start() {
         guard !running else { return }
         let session = AVAudioSession.sharedInstance()
-        if Store.shared.keyboardNotify {
-            try? session.setCategory(.playback, options: [.mixWithOthers])
-        } else {
-            try? session.setCategory(.ambient, options: [.mixWithOthers])
-        }
+        AudioKeeper.shared.apply()
         try? session.setActive(true)
         running = true
         // Keep room to detect both directions.
@@ -53,7 +49,7 @@ final class HardwareVolume: ObservableObject {
         running = false
         observation?.invalidate()
         observation = nil
-        if !Store.shared.keyboardNotify {
+        if !AudioKeeper.shared.wantsKeepAlive {
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         }
     }

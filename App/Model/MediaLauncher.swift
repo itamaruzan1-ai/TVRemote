@@ -246,7 +246,6 @@ enum MediaLauncher {
         var presses = 0
         var lastPress: Date?
         var sawButton = false
-        var woke = false
         while Date().timeIntervalSince(start) < timeout {
             if await ADB.shared.nuvioIsPlaying(host: host) { return }
             if let data = await ADB.shared.screenshot(host: host), let img = UIImage(data: data),
@@ -260,10 +259,6 @@ enum MediaLauncher {
                     try? await Task.sleep(nanoseconds: 2_500_000_000)
                     continue
                 }
-            } else if !sawButton && !woke && Date().timeIntervalSince(start) > 18 {
-                // The page may have gone idle into its trailer view – wake it once.
-                remote.press(.up)
-                woke = true
             }
             try? await Task.sleep(nanoseconds: 800_000_000)
         }

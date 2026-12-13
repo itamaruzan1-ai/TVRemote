@@ -7,7 +7,7 @@ struct PlayMovieIntent: AppIntent {
     static var description = IntentDescription("מחפש סרט או סדרה ומפעיל אותם ב-Nuvio בטלוויזיה")
     static var openAppWhenRun = false
 
-    @Parameter(title: "סרט או סדרה", requestValueDialog: "איזה סרט או סדרה להפעיל?")
+    @Parameter(title: "סרט או סדרה", requestValueDialog: "איזה?")
     var name: String
 
     static var parameterSummary: some ParameterSummary {

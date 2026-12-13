@@ -26,7 +26,51 @@ enum MediaLauncher {
 
     // MARK: search
 
+    /// Siri writes numbers as words ("אסקימו לימון חמש") – turn them into digits.
+    static func normalizeSpoken(_ text: String) -> String {
+        let numbers: [String: String] = [
+            "אחת": "1", "אחד": "1", "שתיים": "2", "שתים": "2", "שניים": "2", "שנים": "2",
+            "שלוש": "3", "שלושה": "3", "ארבע": "4", "ארבעה": "4", "חמש": "5", "חמישה": "5",
+            "שש": "6", "שישה": "6", "שבע": "7", "שבעה": "7", "שמונה": "8", "תשע": "9", "תשעה": "9",
+            "עשר": "10", "עשרה": "10", "אחת עשרה": "11",
+            "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+            "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+        ]
+        let words = text.split(separator: " ").map(String.init)
+        var out: [String] = []
+        for w in words {
+            if w == "חלק" || w.lowercased() == "part" { continue }       // "חלק חמש" → "5"
+            out.append(numbers[w.lowercased()] ?? w)
+        }
+        return out.joined(separator: " ")
+    }
+
+    /// Results that contain all the numbers of the query (and more of its words) come first.
+    private static func rank(_ results: [MediaMatch], for query: String) -> [MediaMatch] {
+        let words = query.split(separator: " ").map(String.init)
+        let digits = words.filter { $0.allSatisfy(\.isNumber) }
+        func score(_ m: MediaMatch) -> Int {
+            var sc = 0
+            let title = m.title
+            for d in digits where title.range(of: "(^|\\D)\(d)(\\D|$)", options: .regularExpression) != nil { sc += 10 }
+            if !digits.isEmpty && digits.allSatisfy({ d in title.contains(d) }) == false { sc -= 5 }
+            for w in words where w.count > 1 && title.contains(w) { sc += 2 }
+            return sc
+        }
+        return results.enumerated()
+            .sorted { a, b in
+                let sa = score(a.element), sb = score(b.element)
+                return sa != sb ? sa > sb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
     static func search(_ query: String) async -> [MediaMatch] {
+        let raw = await searchUnranked(normalizeSpoken(query))
+        return rank(raw, for: normalizeSpoken(query))
+    }
+
+    private static func searchUnranked(_ query: String) async -> [MediaMatch] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         let hebrew = q.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
@@ -36,7 +80,14 @@ enum MediaLauncher {
             // "קפטן אמריקה: מלחמת האזרחים") – try without the first word, then without the last.
             let words = q.split(separator: " ").map(String.init)
             if words.count > 1 {
-                for alt in [words.dropFirst().joined(separator: " "), words.dropLast().joined(separator: " ")] {
+                var alts = [words.dropFirst().joined(separator: " ")]
+                if let last = words.last, !last.allSatisfy(\.isNumber) {
+                    alts.append(words.dropLast().joined(separator: " "))
+                } else if words.count > 2 {
+                    // keep the number, drop the word before it
+                    alts.append((words.dropLast(2) + [words.last!]).joined(separator: " "))
+                }
+                for alt in alts {
                     if let r = await searchTMDBRetrying(alt), !r.isEmpty { return r }
                 }
             }

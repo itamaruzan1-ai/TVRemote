@@ -16,8 +16,18 @@ struct PlayMovieIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let msg = await MediaLauncher.play(query: name)
-        return .result(dialog: IntentDialog(stringLiteral: msg))
+        let results = await MediaLauncher.search(name)
+        guard let first = results.first else {
+            // Siri says it and listens again for a new name.
+            throw $name.needsValueError(IntentDialog(stringLiteral: "לא מצאתי את \"\(name)\". ננסה שוב, איזה?"))
+        }
+        guard await MediaLauncher.ensureConnected() else {
+            return .result(dialog: "השלט לא מצליח להתחבר לטלוויזיה")
+        }
+        MovieLibrary.shared.addFavorite(first)
+        RecentTitles.shared.add(first)
+        MediaLauncher.playInBackground(link: first.nuvioLink)
+        return .result(dialog: IntentDialog(stringLiteral: "מפעיל את \(first.title)"))
     }
 }
 

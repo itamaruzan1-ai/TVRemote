@@ -81,6 +81,7 @@ final class MovieLibrary: ObservableObject {
             for (path, type, pages) in lists {
                 for page in 1...pages {
                     out += await tmdbList(path, type: type, page: page)
+                    try? await Task.sleep(nanoseconds: 250_000_000)   // be gentle with TMDB
                 }
             }
         }
@@ -121,7 +122,7 @@ final class MovieLibrary: ObservableObject {
                           let ids = m["ids"] as? [String: Any] else { continue }
                     if let tmdb = ids["tmdb"] as? Int {
                         out.append(LibItem(title: t, link: "nuvio://tmdb/\(type)/\(tmdb)"))
-                        if !store.tmdbKey.isEmpty, out.count < 400,
+                        if !store.tmdbKey.isEmpty, out.count < 120,
                            let he = await TMDB.get("/\(type == "movie" ? "movie" : "tv")/\(tmdb)?language=he-IL"),
                            let ht = (he["title"] as? String) ?? (he["name"] as? String), ht != t {
                             out.append(LibItem(title: ht, link: "nuvio://tmdb/\(type)/\(tmdb)"))

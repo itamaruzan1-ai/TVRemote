@@ -29,14 +29,33 @@ enum MediaLauncher {
     static func search(_ query: String) async -> [MediaMatch] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
+        let hebrew = q.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
         if !store.tmdbKey.isEmpty {
-            let r = await searchTMDB(q)
-            if !r.isEmpty { return r }
+            if let r = await searchTMDBRetrying(q), !r.isEmpty { return r }
+            // Spoken/typed names are often a bit off ("הנוקמים מלחמת האזרחים" is really
+            // "קפטן אמריקה: מלחמת האזרחים") – try without the first word, then without the last.
+            let words = q.split(separator: " ").map(String.init)
+            if words.count > 1 {
+                for alt in [words.dropFirst().joined(separator: " "), words.dropLast().joined(separator: " ")] {
+                    if let r = await searchTMDBRetrying(alt), !r.isEmpty { return r }
+                }
+            }
         }
-        return await searchCinemeta(q)
+        // The fallback catalog only knows English names – useless for Hebrew queries.
+        return hebrew ? [] : await searchCinemeta(q)
     }
 
-    private static func searchTMDB(_ q: String) async -> [MediaMatch] {
+    /// TMDB can answer "too many requests" for a moment – wait and try again.
+    private static func searchTMDBRetrying(_ q: String) async -> [MediaMatch]? {
+        for attempt in 0..<3 {
+            if let r = await searchTMDB(q) { return r }
+            try? await Task.sleep(nanoseconds: UInt64(700_000_000 * (attempt + 1)))
+        }
+        return nil
+    }
+
+    /// nil = request failed, [] = no results.
+    private static func searchTMDB(_ q: String) async -> [MediaMatch]? {
         let key = store.tmdbKey.trimmingCharacters(in: .whitespaces)
         var comps = URLComponents(string: "https://api.themoviedb.org/3/search/multi")!
         var items = [URLQueryItem(name: "query", value: q), URLQueryItem(name: "language", value: "he-IL")]
@@ -48,7 +67,7 @@ enum MediaLauncher {
         guard let (data, resp) = try? await URLSession.shared.data(for: r),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = j["results"] as? [[String: Any]] else { return [] }
+              let results = j["results"] as? [[String: Any]] else { return nil }
         return results.compactMap { o in
             let mt = o["media_type"] as? String
             guard mt == "movie" || mt == "tv", let id = o["id"] as? Int else { return nil }

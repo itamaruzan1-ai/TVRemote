@@ -37,13 +37,20 @@ final class AudioKeeper {
     static let shared = AudioKeeper()
     private var player: AVAudioPlayer?
 
-    var wantsKeepAlive: Bool { Store.shared.keyboardNotify || Store.shared.nowPlayingCenter }
+    private var holding = false
+    var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || Store.shared.nowPlayingCenter }
+
+    /// Keeps the app running (silent audio) only while a play job is in progress.
+    func hold(_ on: Bool) {
+        holding = on
+        apply()
+    }
 
     func apply() {
         let s = AVAudioSession.sharedInstance()
         if Store.shared.nowPlayingCenter {
             try? s.setCategory(.playback)                       // needed to own the Now Playing card
-        } else if Store.shared.keyboardNotify {
+        } else if Store.shared.keyboardNotify || holding {
             try? s.setCategory(.playback, options: [.mixWithOthers])
         } else {
             try? s.setCategory(.ambient, options: [.mixWithOthers])

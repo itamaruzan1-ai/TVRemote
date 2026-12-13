@@ -178,9 +178,9 @@ struct SiriSettings: View {
                 }
                 Toggle("ללחוץ \"נגן\" אוטומטית אחרי הפתיחה", isOn: $store.siriAutoPlay)
                 if store.siriAutoPlay && store.useADB {
-                    Toggle("גיבוי: לבדוק במסך ולחלץ אם לא התחיל", isOn: $store.playRescue)
+                    Toggle("לזהות את כפתור \"נגן\" במסך (מומלץ)", isOn: $store.playRescue)
                 }
-                if store.siriAutoPlay {
+                if store.siriAutoPlay && !(store.useADB && store.playRescue) {
                     VStack(alignment: .leading) {
                         Text("המתנה לפני \"נגן\" כש-Nuvio סגור: \(Int(store.siriDelayCold)) שנ׳")
                         Slider(value: $store.siriDelayCold, in: 3...20, step: 1)
@@ -189,7 +189,7 @@ struct SiriSettings: View {
                     }
                 }
             } footer: {
-                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו) ולוחץ \"נגן\" אחרי ההמתנה שנקבעה. אם \"נגן\" נלחץ מוקדם מדי – הגדל את הזמן. כדי ש-Nuvio לא ישאל \"מי צופה?\": ב-Nuvio ← הגדרות ← מתקדם ← \"זכירת הפרופיל האחרון\".")
+                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו). עם זיהוי במסך הוא מחכה שכפתור \"נגן\" יופיע – גם אם הדף נטען לאט – ולוחץ. בלי זיהוי הוא לוחץ אחרי ההמתנה שנקבעה. כדי ש-Nuvio לא ישאל \"מי צופה?\": ב-Nuvio ← הגדרות ← מתקדם ← \"זכירת הפרופיל האחרון\".")
             }
 
             Section {

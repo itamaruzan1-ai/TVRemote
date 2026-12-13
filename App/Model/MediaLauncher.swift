@@ -201,11 +201,14 @@ enum MediaLauncher {
                     if await ADB.shared.nuvioInForeground(host: host) { break }
                 }
             }
-            let wait = nuvioOnScreen ? store.siriDelayWarm : (host != nil ? store.siriDelayWarm + 2 : store.siriDelayCold)
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            remote.press(.center)
             if let host, store.playRescue {
-                await rescuePlay(host: host)
+                // Watch the screen and press Play the moment the button shows up,
+                // however long the title page takes to load.
+                await watchAndPlay(host: host, timeout: 45)
+            } else {
+                let wait = nuvioOnScreen ? store.siriDelayWarm : (host != nil ? store.siriDelayWarm + 2 : store.siriDelayCold)
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                remote.press(.center)
             }
         }
         return true
@@ -219,7 +222,9 @@ enum MediaLauncher {
             UIApplication.shared.endBackgroundTask(task)
         }
         Task {
+            AudioKeeper.shared.hold(true)          // background time is ~30s; slow pages need more
             await play(link: link)
+            AudioKeeper.shared.hold(false)
             UIApplication.shared.endBackgroundTask(task)
         }
     }
@@ -233,27 +238,36 @@ enum MediaLauncher {
         return "מפעיל את \(first.title) ב-Nuvio"
     }
 
-    /// Backup: if nothing started playing, look at the TV screen. If Nuvio's white
-    /// Play button is still there, the press didn't land – press OK again.
-    private static func rescuePlay(host: String) async {
+    /// Looks at the TV every second. When Nuvio's white Play button is on screen,
+    /// press OK; stop once something is playing. Slow pages just mean a longer wait.
+    private static func watchAndPlay(host: String, timeout: Double) async {
         let remote = RemoteSession.shared
-        for attempt in 0..<3 {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+        let start = Date()
+        var presses = 0
+        var lastPress: Date?
+        var sawButton = false
+        var woke = false
+        while Date().timeIntervalSince(start) < timeout {
             if await ADB.shared.nuvioIsPlaying(host: host) { return }
-            guard let data = await ADB.shared.screenshot(host: host),
-                  let img = UIImage(data: data) else { return }
-            if PlayButtonDetector.hasPlayButton(img) {
-                remote.press(.center)
-            } else if attempt == 0 {
-                // Maybe the page went idle into its trailer view – wake it and look again.
-                remote.press(.up)
-                try? await Task.sleep(nanoseconds: 900_000_000)
-                if let d2 = await ADB.shared.screenshot(host: host), let i2 = UIImage(data: d2),
-                   PlayButtonDetector.hasPlayButton(i2) {
+            if let data = await ADB.shared.screenshot(host: host), let img = UIImage(data: data),
+               PlayButtonDetector.hasPlayButton(img) {
+                sawButton = true
+                if lastPress.map({ Date().timeIntervalSince($0) > 5 }) ?? true {
+                    if presses >= 4 { return }
                     remote.press(.center)
+                    presses += 1
+                    lastPress = Date()
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    continue
                 }
+            } else if !sawButton && !woke && Date().timeIntervalSince(start) > 18 {
+                // The page may have gone idle into its trailer view – wake it once.
+                remote.press(.up)
+                woke = true
             }
+            try? await Task.sleep(nanoseconds: 800_000_000)
         }
+        if !sawButton { remote.press(.center) }   // last resort
     }
 
     static func ensureConnected() async -> Bool {

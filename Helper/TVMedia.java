@@ -3,7 +3,9 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.net.wifi.WifiManager;
 import android.os.Looper;
+import android.os.PowerManager;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.List;
@@ -12,6 +14,7 @@ import java.util.List;
  * Runs on the TV through ADB (app_process, nothing is installed).
  *   get  <package>        prints "TVR <duration ms> <position ms>"
  *   seek <package> <ms>   jumps to that position
+ *   hold                  stays running and keeps the CPU and Wi-Fi awake while the TV is off
  */
 public class TVMedia {
     static Context context() throws Exception {
@@ -37,8 +40,26 @@ public class TVMedia {
         return c.createPackageContext("com.android.shell", 0);
     }
 
+    static void hold() throws Exception {
+        Context c = context();
+        PowerManager.WakeLock w = ((PowerManager) c.getSystemService(Context.POWER_SERVICE))
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tvremote:standby");
+        w.acquire();
+        System.out.println("TVR hold cpu=" + w.isHeld());
+        try {
+            WifiManager.WifiLock l = ((WifiManager) c.getSystemService(Context.WIFI_SERVICE))
+                    .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tvremote:standby");
+            l.acquire();
+            System.out.println("TVR hold wifi=" + l.isHeld());
+        } catch (Throwable e) {
+            System.out.println("TVR hold wifi failed " + e);
+        }
+        Looper.loop();
+    }
+
     public static void main(String[] a) {
         try {
+            if (a[0].equals("hold")) { hold(); return; }
             MediaSessionManager m = (MediaSessionManager) context().getSystemService(Context.MEDIA_SESSION_SERVICE);
             List<MediaController> all = m.getActiveSessions(null);
             for (MediaController c : all) {

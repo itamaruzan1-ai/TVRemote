@@ -14,7 +14,13 @@ struct NowPlayingSettings: View {
             Section {
                 Toggle("הצג \"מתנגן עכשיו\"", isOn: $store.nowPlaying)
             } footer: {
-                Text("מציג למעלה את מה שמתנגן ב-Nuvio עם פוסטר. לחיצה עליו פותחת תקציר בעברית.")
+                Text("מציג למעלה את מה שמתנגן ב-Nuvio. ⓘ מופיע כשיש תקציר.")
+            }
+
+            Section {
+                Toggle("כרטיס במרכז הבקרה", isOn: $store.nowPlayingCenter)
+            } footer: {
+                Text("משאיר את השלט פעיל ברקע: צורך יותר סוללה ועוצר מוזיקה באייפון.")
             }
 
             Section {

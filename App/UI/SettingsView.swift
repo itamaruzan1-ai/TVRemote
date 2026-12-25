@@ -1,10 +1,97 @@
 import SwiftUI
 
+/// Main settings page: the TV on top, then one short row per subject.
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var remote: RemoteSession
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    NavigationLink { TVSettings(close: { dismiss() }) } label: { tvCard }
+                }
+
+                Section("השלט") {
+                    link("מראה", "paintbrush.fill", .blue) { AppearanceSettings() }
+                    link("כפתורים ומגע", "hand.tap.fill", .indigo) { ControlSettings() }
+                    link("גישה מהירה", "square.grid.2x2.fill", .orange) { QuickAccessSettings() }
+                    link("מקלדת", "keyboard.fill", .gray) { KeyboardSettings() }
+                }
+
+                Section("סרטים וסדרות") {
+                    link("מתנגן עכשיו", "play.rectangle.fill", .pink) { NowPlayingSettings() }
+                    link("Siri", "mic.fill", .purple) { SiriSettings() }
+                }
+
+                Section {
+                    link("ניקוי ותחזוקה", "sparkles", .teal) { MaintenanceView() }
+                    link("אפליקציות ואחסון", "internaldrive.fill", .green) { AppsManagerView() }
+                    link("חיבור ADB", "cable.connector", .brown) { ADBSettings() }
+                } header: {
+                    Text("הסטרימר")
+                } footer: {
+                    Text("גרסה \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 14)
+                }
+            }
+            .navigationTitle("הגדרות")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("סיום") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var tvCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "tv.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(white: 0.28)))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.defaultDevice?.name ?? "בחירת טלוויזיה")
+                    .font(.title3.weight(.semibold))
+                if store.defaultDevice != nil {
+                    HStack(spacing: 6) {
+                        Circle().fill(remote.isConnected ? Color.green : .red).frame(width: 8, height: 8)
+                        Text(remote.isConnected ? "מחובר" : "לא מחובר")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func link<Page: View>(_ title: String, _ symbol: String, _ color: Color,
+                                  @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color))
+                Text(title)
+            }
+        }
+    }
+}
+
+/// Which TV the remote controls, and adding new ones.
+struct TVSettings: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var remote: RemoteSession
     @StateObject private var discovery = Discovery()
+    var close: () -> Void
 
     @State private var pairTarget: TVDevice?
     @State private var showManual = false
@@ -15,13 +102,9 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            if !store.devices.isEmpty {
                 Section {
-                    if store.devices.isEmpty {
-                        Text("עוד לא נשמרה טלוויזיה. בחר אחת מהרשימה למטה.")
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(store.devices) { dev in
                         Button { choose(dev) } label: {
                             deviceRow(dev, isDefault: dev.host == store.defaultHost)
@@ -37,201 +120,55 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("הטלוויזיה שלי")
+                    Text("הטלוויזיות שלי")
                 } footer: {
-                    Text("הטלוויזיה המסומנת היא ברירת המחדל – בכל פתיחה של האפליקציה השלט יתחבר אליה אוטומטית.")
+                    Text("השלט מתחבר לבד לטלוויזיה המסומנת. החלקה על שורה: מחיקה או צימוד מחדש.")
                 }
+            }
 
-                Section {
-                    ForEach(newFound) { dev in
-                        Button { choose(dev) } label: { deviceRow(dev, isDefault: false) }
+            Section {
+                ForEach(newFound) { dev in
+                    Button { choose(dev) } label: { deviceRow(dev, isDefault: false) }
+                }
+                if discovery.searching {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("מחפש…").foregroundStyle(.secondary)
                     }
-                    if discovery.searching {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("מחפש טלוויזיות ברשת…").foregroundStyle(.secondary)
-                        }
-                    } else if newFound.isEmpty {
-                        Text("לא נמצאו טלוויזיות חדשות").foregroundStyle(.secondary)
-                    }
+                } else {
                     Button { discovery.start() } label: {
                         Label("חיפוש מחדש", systemImage: "arrow.clockwise")
                     }
-                    Button { showManual = true } label: {
-                        Label("הוספה לפי כתובת IP", systemImage: "number")
-                    }
-                } header: {
-                    Text("טלוויזיות ברשת")
-                } footer: {
-                    Text("הטלפון והסטרימר צריכים להיות על אותה רשת Wi‑Fi.")
                 }
-
-                Section {
-                    Toggle(isOn: $store.appleStyle.animation()) {
-                        Label("עיצוב כמו השלט של אפל", systemImage: "apple.logo")
-                    }
-                    if !store.appleStyle {
-                        Button {
-                            NotificationCenter.default.post(name: .startLayoutEditing, object: nil)
-                        } label: {
-                            Label("עריכת מסך השלט", systemImage: "square.and.pencil")
-                        }
-                        Picker("צורת אייקון", selection: $store.tileShape) {
-                            ForEach(TileShape.allCases) { Text($0.title).tag($0) }
-                        }
-                    }
-                    VStack(alignment: .leading) {
-                        Text("גודל הכפתורים: \(Int(store.buttonScale * 100))%")
-                        Slider(value: $store.buttonScale, in: 0.8...1.3, step: 0.05)
-                    }
-                } header: {
-                    Text("מראה השלט")
-                } footer: {
-                    Text(store.appleStyle
-                         ? "מסך זהה לשלט של אפל. כבה את העיצוב כדי לחזור למסך שאפשר לערוך."
-                         : "בעריכת מסך: גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה.")
+                Button { showManual = true } label: {
+                    Label("הוספה לפי כתובת IP", systemImage: "number")
                 }
-
-                Section {
-                    NavigationLink {
-                        ShortcutsEditor()
-                    } label: {
-                        Label("קיצורי דרך לאפליקציות", systemImage: "square.grid.2x2.fill")
-                    }
-                    Toggle("כותרת \"גישה מהירה\"", isOn: $store.showShortcutsTitle)
-                    Toggle("שמות מתחת לאייקונים", isOn: $store.showAppNames)
-                    Toggle("מרכוז האפליקציות", isOn: $store.centerShortcuts)
-                    if store.appleStyle {
-                        Toggle("הצג גישה מהירה בעיצוב אפל", isOn: $store.appleShortcuts)
-                    }
-                } header: {
-                    Text("גישה מהירה לאפליקציות")
-                }
-
-                Section {
-                    Toggle("כפתורי הווליום של הטלפון", isOn: $store.hardwareVolume)
-                    if store.appleStyle {
-                        Picker("מיקום הווליום", selection: $store.appleVolume) {
-                            ForEach(AppleVolume.allCases) { Text($0.title).tag($0) }
-                        }
-                    }
-                    Toggle("רטט בלחיצה", isOn: $store.haptics)
-                    Toggle("לפתוח מקלדת כשהיא נפתחת בטלוויזיה", isOn: $store.autoKeyboard)
-                    VStack(alignment: .leading) {
-                        Text("רגישות החלקה: \(sensitivityText)")
-                        Slider(value: $store.swipeSensitivity, in: 0...1)
-                    }
-                    VStack(alignment: .leading) {
-                        Text("מהירות חזרה בהחזקה: \(String(format: "%.1f", store.repeatInterval)) שנ׳ לצעד")
-                        Slider(value: $store.repeatInterval, in: 0.15...0.8, step: 0.05)
-                    }
-                } header: {
-                    Text("שליטה ותגובה")
-                } footer: {
-                    Text("רגישות גבוהה = צריך להחליק פחות כדי לזוז צעד. מהירות חזרה = כל כמה זמן זז עוד צעד כשמחזיקים את האצבע.")
-                }
-
-                Section {
-                    Toggle("כרטיס \"מתנגן עכשיו\" במרכז הבקרה", isOn: $store.nowPlayingCenter)
-                    NavigationLink {
-                        NowPlayingSettings()
-                    } label: {
-                        Label("מתנגן עכשיו (Nuvio · Trakt · TMDB)", systemImage: "film.stack")
-                    }
-                    NavigationLink {
-                        SiriSettings()
-                    } label: {
-                        Label("Siri – הפעלת סרטים בקול", systemImage: "mic.fill")
-                    }
-                } header: {
-                    Text("מדיה וסירי")
-                } footer: {
-                    Text(store.nowPlayingCenter
-                         ? "כרטיס מתנגן עכשיו: השלט נשאר פעיל ברקע – צורך יותר סוללה, ועוצר מוזיקה שמתנגנת באייפון. במרכז הבקרה: + ← הוספת פקד ← חפש \"שלט\"."
-                         : "במרכז הבקרה: + ← הוספת פקד ← חפש \"שלט\" (בלי השפעה על הסוללה).")
-                }
-
-                Section {
-                    NavigationLink {
-                        MaintenanceView()
-                    } label: {
-                        Label("תחזוקה (ניקוי, הפעלה מחדש)", systemImage: "wrench.and.screwdriver")
-                    }
-                    NavigationLink {
-                        AppsManagerView()
-                    } label: {
-                        Label("אפליקציות ואחסון", systemImage: "internaldrive")
-                    }
-                    NavigationLink {
-                        ADBSettings()
-                    } label: {
-                        Label("ADB – פתיחת אפליקציות מהאינטרנט", systemImage: "cable.connector")
-                    }
-                    Toggle("התראה להקלדה כשהשלט ברקע", isOn: Binding(
-                        get: { store.keyboardNotify },
-                        set: { on in
-                            if on {
-                                BackgroundKeyboard.shared.requestPermission { ok in
-                                    store.keyboardNotify = ok
-                                    BackgroundKeyboard.shared.setKeepAlive(ok)
-                                }
-                            } else {
-                                store.keyboardNotify = false
-                                BackgroundKeyboard.shared.setKeepAlive(false)
-                            }
-                        }))
-                } header: {
-                    Text("סטרימר ומתקדם")
-                } footer: {
-                    Text(store.keyboardNotify
-                         ? "התראת מקלדת: השלט נשאר מחובר ברקע כדי לשלוח התראה שאפשר להקליד בתוכה. זה צורך קצת יותר סוללה."
-                         : "ניקוי, ניהול אפליקציות ופתיחת אפליקציות שהותקנו מהאינטרנט.")
-                }
-
-                Section {
-                    HStack {
-                        Text("גרסה")
-                        Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            } header: {
+                Text("הוספת טלוויזיה")
+            } footer: {
+                Text("הטלפון והסטרימר צריכים להיות על אותה רשת Wi‑Fi.")
             }
-            .navigationTitle("הגדרות")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("סיום") { dismiss() }
-                }
-            }
-            .sheet(item: $pairTarget) { dev in
-                PairingView(device: dev) { dismiss() }
-            }
-            .alert("הוספה לפי כתובת IP", isPresented: $showManual) {
-                TextField("192.168.1.20", text: $manualIP)
-                    .keyboardType(.decimalPad)
-                Button("הוספה") {
-                    let ip = manualIP.trimmingCharacters(in: .whitespaces)
-                    guard !ip.isEmpty else { return }
-                    choose(TVDevice(name: "Mi Box (\(ip))", host: ip))
-                    manualIP = ""
-                }
-                Button("ביטול", role: .cancel) {}
-            } message: {
-                Text("את הכתובת אפשר למצוא בסטרימר: הגדרות ← רשת ואינטרנט.")
-            }
-            .onAppear { discovery.start() }
-            .onDisappear { discovery.stop() }
         }
-        .preferredColorScheme(.dark)
-    }
-
-    private var sensitivityText: String {
-        switch store.swipeSensitivity {
-        case ..<0.3: return "נמוכה"
-        case ..<0.7: return "בינונית"
-        default: return "גבוהה"
+        .navigationTitle("טלוויזיות")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $pairTarget) { dev in
+            PairingView(device: dev) { close() }
         }
+        .alert("הוספה לפי כתובת IP", isPresented: $showManual) {
+            TextField("192.168.1.20", text: $manualIP)
+                .keyboardType(.decimalPad)
+            Button("הוספה") {
+                let ip = manualIP.trimmingCharacters(in: .whitespaces)
+                guard !ip.isEmpty else { return }
+                choose(TVDevice(name: "Mi Box (\(ip))", host: ip))
+                manualIP = ""
+            }
+            Button("ביטול", role: .cancel) {}
+        } message: {
+            Text("את הכתובת אפשר למצוא בסטרימר: הגדרות ← רשת ואינטרנט.")
+        }
+        .onAppear { discovery.start() }
+        .onDisappear { discovery.stop() }
     }
 
     private func deviceRow(_ dev: TVDevice, isDefault: Bool) -> some View {
@@ -259,9 +196,136 @@ struct SettingsView: View {
         if saved.paired {
             store.makeDefault(saved)
             remote.connect(to: store.defaultDevice)
-            dismiss()
+            close()
         } else {
             pairTarget = saved
         }
+    }
+}
+
+struct AppearanceSettings: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("עיצוב כמו השלט של אפל", isOn: $store.appleStyle.animation())
+                if store.appleStyle {
+                    Picker("פס הווליום", selection: $store.appleVolume) {
+                        ForEach(AppleVolume.allCases) { Text($0.title).tag($0) }
+                    }
+                } else {
+                    Button("עריכת מסך השלט") {
+                        NotificationCenter.default.post(name: .startLayoutEditing, object: nil)
+                    }
+                }
+            } footer: {
+                if !store.appleStyle {
+                    Text("גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה.")
+                }
+            }
+            Section("גודל הכפתורים · \(Int((store.buttonScale * 100).rounded()))%") {
+                Slider(value: $store.buttonScale, in: 0.8...1.3, step: 0.05)
+            }
+        }
+        .navigationTitle("מראה")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ControlSettings: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("רטט בלחיצה", isOn: $store.haptics)
+                Toggle("ווליום מכפתורי הטלפון", isOn: $store.hardwareVolume)
+            }
+            Section {
+                Slider(value: $store.swipeSensitivity, in: 0...1)
+            } header: {
+                Text("רגישות החלקה · \(sensitivityText)")
+            } footer: {
+                Text("רגישות גבוהה: מספיקה החלקה קצרה כדי לזוז צעד.")
+            }
+            Section {
+                Slider(value: $store.repeatInterval, in: 0.15...0.8, step: 0.05)
+            } header: {
+                Text("חזרה בהחזקה · כל \(String(format: "%.2f", store.repeatInterval)) שנ׳")
+            } footer: {
+                Text("כל כמה זמן זזים עוד צעד כשהאצבע נשארת על המשטח.")
+            }
+        }
+        .navigationTitle("כפתורים ומגע")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var sensitivityText: String {
+        switch store.swipeSensitivity {
+        case ..<0.3: return "נמוכה"
+        case ..<0.7: return "בינונית"
+        default: return "גבוהה"
+        }
+    }
+}
+
+struct QuickAccessSettings: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                NavigationLink("עריכת האפליקציות") { ShortcutsEditor() }
+            }
+            if store.appleStyle {
+                Section {
+                    Toggle("הצגה במסך השלט", isOn: $store.appleShortcuts)
+                }
+            }
+            Section("תצוגה") {
+                Toggle("כותרת \"גישה מהירה\"", isOn: $store.showShortcutsTitle)
+                Toggle("שמות מתחת לאייקונים", isOn: $store.showAppNames)
+                Toggle("מרכוז", isOn: $store.centerShortcuts)
+                Picker("צורת האייקון", selection: $store.tileShape) {
+                    ForEach(TileShape.allCases) { Text($0.title).tag($0) }
+                }
+            }
+        }
+        .navigationTitle("גישה מהירה")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct KeyboardSettings: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("פתיחה אוטומטית", isOn: $store.autoKeyboard)
+            } footer: {
+                Text("המקלדת נפתחת בטלפון כשהיא נפתחת בטלוויזיה.")
+            }
+            Section {
+                Toggle("התראה להקלדה ברקע", isOn: Binding(
+                    get: { store.keyboardNotify },
+                    set: { on in
+                        if on {
+                            BackgroundKeyboard.shared.requestPermission { ok in
+                                store.keyboardNotify = ok
+                                BackgroundKeyboard.shared.setKeepAlive(ok)
+                            }
+                        } else {
+                            store.keyboardNotify = false
+                            BackgroundKeyboard.shared.setKeepAlive(false)
+                        }
+                    }))
+            } footer: {
+                Text("התראה שאפשר להקליד בתוכה גם כשהשלט סגור. השלט נשאר מחובר ברקע וצורך קצת יותר סוללה.")
+            }
+        }
+        .navigationTitle("מקלדת")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

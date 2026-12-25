@@ -62,7 +62,10 @@ struct AppleRemoteView: View {
             .padding(.horizontal, 20)
 
             HStack(spacing: 22 * k) {
-                PlayPauseKey(size: 80 * k, glyph: 26 * k) { remote.press(.playPause) }
+                PlayPauseKey(size: 80 * k, glyph: 26 * k) {
+                    remote.press(.playPause)
+                    NowPlaying.shared.playPausePressed(remote: remote)
+                }
                 round("chevron.left", 124 * k, 42 * k) { remote.press(.back) }
                 round("house.fill", 80 * k, 26 * k) { remote.press(.home) }
             }
@@ -160,25 +163,23 @@ struct VolumeBar: View {
     }
 }
 
-/// Play ↔ pause: the glyph morphs when pressed, and the press feels springy.
+/// Play ↔ pause: shows pause while the TV is playing, and morphs between the two.
 struct PlayPauseKey: View {
     let size: CGFloat
     let glyph: CGFloat
     let action: () -> Void
-    @State private var paused = false
+    @ObservedObject private var np = NowPlaying.shared
     private let key = Color(white: 0.2)
 
     var body: some View {
-        PressButton(action: {
-            action()
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.65)) { paused.toggle() }
-        }) { pressed in
+        PressButton(action: action) { pressed in
             ZStack {
                 Circle().fill(pressed ? Theme.buttonPressed : key)
-                Image(systemName: paused ? "pause.fill" : "play.fill")
+                Image(systemName: np.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: glyph, weight: .semibold))
                     .foregroundStyle(.white)
                     .contentTransition(.symbolEffect(.replace))
+                    .animation(.spring(response: 0.35, dampingFraction: 0.65), value: np.isPlaying)
             }
             .frame(width: size, height: size)
             .scaleEffect(pressed ? 0.94 : 1)

@@ -193,14 +193,14 @@ struct RemoteView: View {
             Spacer(minLength: 0)
             Menu { menuItems } label: {
                 HStack(spacing: 8) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
                     Image(systemName: "tv")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.black)
                         .frame(width: 22, height: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
                     Text(store.defaultDevice?.name ?? "אין טלוויזיה")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)

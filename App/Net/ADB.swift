@@ -297,17 +297,21 @@ final class ADB: ObservableObject {
         guard let out = await shell("dumpsys media_session", host: h, timeout: 6) else { return nil }
         var currentPkg: String?
         var fallback: MediaInfo?
+        var playing = false
         for raw in out.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("package=") {
                 currentPkg = String(line.dropFirst(8))
+                playing = false
+            } else if line.contains("state=PlaybackState {state=") {
+                playing = ["{state=3", "{state=6", "{state=PLAYING", "{state=BUFFERING"].contains { line.contains($0) }
             } else if line.contains("metadata:"), let r = line.range(of: "description=") {
                 var t = String(line[r.upperBound...])
                 if let comma = t.range(of: ", ") { t = String(t[..<comma.lowerBound]) }
                 t = t.trimmingCharacters(in: .whitespaces)
                 guard !t.isEmpty, t != "null" else { continue }
                 let ep = parseEpisodeTag(line)
-                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1)
+                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing)
                 if let pkg, currentPkg == pkg { return info }
                 if fallback == nil { fallback = info }
             }
@@ -408,6 +412,7 @@ struct MediaInfo {
     var title: String
     var season: Int?
     var episode: Int?
+    var playing = false
 }
 
 /// Finds "S13:E16" (what Nuvio sends), "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.

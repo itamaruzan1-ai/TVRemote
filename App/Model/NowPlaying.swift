@@ -30,6 +30,7 @@ final class NowPlaying: ObservableObject {
     @Published var traktStatus: String = ""
 
     private var timer: Timer?
+    @Published private(set) var isPlaying = false
     private var lastKey: String?
     private var store: Store { Store.shared }
 
@@ -50,8 +51,23 @@ final class NowPlaying: ObservableObject {
         timer = nil
     }
 
+    /// Flip the play/pause glyph right away, then correct it from the TV's real state.
+    func playPausePressed(remote: RemoteSession) {
+        isPlaying.toggle()
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await refresh(remote: remote)
+        }
+    }
+
     func refresh(remote: RemoteSession) async {
         guard store.nowPlaying, remote.isConnected else { return }
+
+        var info: MediaInfo?
+        if store.useADB, let host = store.defaultDevice?.host {
+            info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host)
+            isPlaying = info?.playing ?? false
+        }
 
         // 1) Trakt – Nuvio scrobbles there.
         if !store.traktAccess.isEmpty, let w = await traktWatching() {
@@ -63,8 +79,7 @@ final class NowPlaying: ObservableObject {
         }
 
         // 2) ADB – the media session of the app that is open.
-        if store.useADB, let host = store.defaultDevice?.host,
-           let info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host) {
+        if let info {
             let key = "adb:\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
             if key != lastKey {
                 lastKey = key

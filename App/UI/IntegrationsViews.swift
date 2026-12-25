@@ -75,9 +75,7 @@ struct NowPlayingSettings: View {
                 Section {
                     Button("בדוק עכשיו") { Task { await np.refresh(remote: remote) } }
                     if let item = np.item {
-                        NowPlayingBar(item: item, onChoose: { sn, ep in
-                            Task { await np.chooseEpisode(season: sn, episode: ep) }
-                        })
+                        NowPlayingBar(item: item)
                     }
                 }
             }

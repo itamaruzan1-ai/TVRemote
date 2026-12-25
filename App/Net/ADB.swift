@@ -410,10 +410,10 @@ struct MediaInfo {
     var episode: Int?
 }
 
-/// Finds "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.
+/// Finds "S13:E16" (what Nuvio sends), "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.
 func parseEpisodeTag(_ text: String) -> (Int, Int)? {
     let patterns = [
-        #"S(\d{1,2})\s*[.\-_ ]?E(\d{1,3})"#,
+        #"(?<![A-Za-z])S(\d{1,4})\s*[:.\-_]?\s*E(\d{1,4})"#,
         #"עונה\s*(\d{1,2}).{0,20}?פרק\s*(\d{1,3})"#,
         #"Season\s*(\d{1,2}).{0,20}?Episode\s*(\d{1,3})"#,
         #"\b(\d{1,2})x(\d{2})\b"#,

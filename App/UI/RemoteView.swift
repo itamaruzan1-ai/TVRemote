@@ -42,9 +42,7 @@ struct RemoteView: View {
             }
 
             if store.nowPlaying, remote.isConnected, !editing, let item = nowPlaying.item {
-                NowPlayingBar(item: item, onChoose: { sn, ep in
-                    Task { await nowPlaying.chooseEpisode(season: sn, episode: ep) }
-                })
+                NowPlayingBar(item: item)
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))

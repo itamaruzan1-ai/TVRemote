@@ -16,6 +16,9 @@ struct NowPlayingItem: Equatable {
     var isTV = false
     var season: Int?
     var episode: Int?
+
+    /// Is there something to read? For a series only a synopsis of the episode itself counts.
+    var hasInfo: Bool { overview != nil && (!isTV || episode != nil) }
 }
 
 /// Figures out what is playing (Trakt "watching now", or the TV's media session via ADB)
@@ -27,7 +30,6 @@ final class NowPlaying: ObservableObject {
     @Published var traktStatus: String = ""
 
     private var timer: Timer?
-    private var lastWatching: Watching?
     private var lastKey: String?
     private var store: Store { Store.shared }
 
@@ -55,7 +57,6 @@ final class NowPlaying: ObservableObject {
         if !store.traktAccess.isEmpty, let w = await traktWatching() {
             if w.key != lastKey {
                 lastKey = w.key
-                lastWatching = w
                 item = await enrich(w)
             }
             return
@@ -71,7 +72,6 @@ final class NowPlaying: ObservableObject {
                                     year: nil, tmdb: nil, traktID: nil,
                                     season: info.season, episode: info.episode, episodeTitle: nil,
                                     poster: nil, key: key)
-                lastWatching = base
                 item = await enrich(base)
             }
             return
@@ -126,17 +126,6 @@ final class NowPlaying: ObservableObject {
         return nil
     }
 
-    /// The user picked a season and episode (for a series the TV only shows its name).
-    func chooseEpisode(season: Int, episode: Int) async {
-        guard var w = lastWatching else { return }
-        w.kind = "episode"
-        w.season = season
-        w.episode = episode
-        w.episodeTitle = nil
-        w.tmdb = item?.tmdbID ?? w.tmdb
-        item = await enrich(w)   // lastKey stays, so the next refresh doesn't reset the choice
-    }
-
     func traktLogout() {
         store.traktAccess = ""
         store.traktRefresh = ""
@@ -179,7 +168,10 @@ final class NowPlaying: ObservableObject {
         var isTV = w.kind == "episode"
         if tmdbID == nil, let found = await tmdb("/search/multi", ["query": w.title, "language": "he-IL"]),
            let results = found["results"] as? [[String: Any]],
-           let first = results.first(where: { ($0["media_type"] as? String) == "movie" || ($0["media_type"] as? String) == "tv" }) {
+           let first = results.first(where: {
+               let type = $0["media_type"] as? String
+               return type == "tv" || (type == "movie" && w.kind != "episode")
+           }) {
             tmdbID = first["id"] as? Int
             isTV = (first["media_type"] as? String) == "tv"
         }
@@ -199,15 +191,24 @@ final class NowPlaying: ObservableObject {
             item.runtime = d["runtime"] as? Int
             if !isTV, let date = d["release_date"] as? String, date.count >= 4 { item.subtitle = String(date.prefix(4)) }
 
-            if isTV, let s = w.season, let e = w.episode,
-               let ep = await tmdb("/tv/\(id)/season/\(s)/episode/\(e)", ["language": "he-IL"]) {
-                let name = (ep["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? w.episodeTitle
-                item.subtitle = "עונה \(s) · פרק \(e)" + (name.map { " – \($0)" } ?? "")
-                item.overview = (ep["overview"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                item.backdropURL = img(ep["still_path"], "w780") ?? item.backdropURL
-            }
-            if item.overview == nil, let en = await tmdb(isTV ? "/tv/\(id)" : "/movie/\(id)", ["language": "en-US"]),
-               let o = en["overview"] as? String, !o.isEmpty {
+            if isTV, let s = w.season, let e = w.episode {
+                // The synopsis must be about this episode, never about the whole series.
+                let path = "/tv/\(id)/season/\(s)/episode/\(e)"
+                func text(_ v: Any?) -> String? { (v as? String).flatMap { $0.isEmpty ? nil : $0 } }
+                item.overview = nil
+                if let ep = await tmdb(path, ["language": "he-IL"]) {
+                    let name = text(ep["name"]) ?? w.episodeTitle
+                    item.subtitle = "עונה \(s) · פרק \(e)" + (name.flatMap { $0 == "פרק \(e)" ? nil : " – \($0)" } ?? "")
+                    item.overview = text(ep["overview"])
+                    item.backdropURL = img(ep["still_path"], "w780") ?? item.backdropURL
+                    item.runtime = ep["runtime"] as? Int ?? item.runtime
+                }
+                if item.overview == nil, let en = await tmdb(path, ["language": "en-US"]) {
+                    item.overview = text(en["overview"])
+                }
+            } else if item.overview == nil,
+                      let en = await tmdb(isTV ? "/tv/\(id)" : "/movie/\(id)", ["language": "en-US"]),
+                      let o = en["overview"] as? String, !o.isEmpty {
                 item.overview = o
             }
         } else if let tid = w.traktID, !store.traktClientID.isEmpty {
@@ -217,7 +218,7 @@ final class NowPlaying: ObservableObject {
                let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
                let t = arr.first {
                 if let ht = t["title"] as? String, !ht.isEmpty { item.originalTitle = w.title; item.title = ht }
-                if let o = t["overview"] as? String, !o.isEmpty { item.overview = o }
+                if w.kind != "episode", let o = t["overview"] as? String, !o.isEmpty { item.overview = o }
             }
         }
         return item

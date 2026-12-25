@@ -79,69 +79,27 @@ final class Maintenance: ObservableObject {
         }
     }
 
-    // MARK: turning on from the phone
+    // MARK: power
 
-    @Published var wakeReport: String?
-    @Published var wakeTesting = false
-
-    /// Turns the streamer off. With "turn on from the iPhone" a small helper first keeps its
-    /// network awake; it runs only while the streamer is off.
-    func powerOff() async {
-        if store.keepNetwork, store.useADB, let host { _ = await ADB.shared.startHold(host: host) }
-        RemoteSession.shared.press(.power)
-    }
-
+    /// Turns the streamer off, or on when it can still be reached.
     func powerToggle() async {
-        if RemoteSession.shared.isOn { await powerOff() } else { _ = await RemoteSession.shared.wake() }
+        let r = RemoteSession.shared
+        if r.isOn { r.press(.power) } else { _ = await r.wake() }
     }
 
-    /// The streamer is on again – the helper is not needed.
-    func releaseHold() {
-        guard store.keepNetwork, store.useADB, let host else { return }
+    /// Versions 1.46–1.47 tried to keep the streamer on the network in standby. Its firmware
+    /// forces sleep anyway, so undo what they changed there.
+    func undoStandbyExperiment() {
+        let d = UserDefaults.standard
+        guard d.object(forKey: "keepNetwork") != nil, store.useADB, let host else { return }
         Task {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)   // let the TV report its real state first
-            let r = RemoteSession.shared
-            guard r.isConnected, r.isOn, !wakeTesting, await ADB.shared.isAwake(host: host) else { return }
-            await ADB.shared.stopHold(host: host)
+            var cmd = "P=$(pidof tvremote_hold) && kill $P; settings delete global low_power_standby_enabled; "
+            if let old = d.string(forKey: "original_wifi_sleep_policy") {
+                cmd += Int(old).map { "settings put global wifi_sleep_policy \($0); " } ?? "settings delete global wifi_sleep_policy; "
+            }
+            guard await ADB.shared.shell(cmd + "echo done", host: host)?.contains("done") == true else { return }
+            ["keepNetwork", "original_wifi_sleep_policy", "original_low_power_standby_enabled"].forEach(d.removeObject)
         }
-    }
-
-    /// Checks that the streamer lets the helper keep it awake.
-    func setKeepNetwork(_ on: Bool) async -> Bool {
-        guard let host else { return false }
-        let ok = on ? await ADB.shared.startHold(host: host) : true
-        await ADB.shared.stopHold(host: host)
-        return ok
-    }
-
-    /// Turns the TV off, watches for a minute whether it stays on the network, and turns it on again.
-    func testWake() async {
-        guard let host, !wakeTesting else { return }
-        wakeTesting = true
-        defer { wakeTesting = false }
-        wakeReport = "מכבה את הסטרימר…"
-        let facts = await ADB.shared.shell("echo Android $(getprop ro.build.version.release) $(getprop ro.product.model)", host: host) ?? "ADB לא ענה"
-        let held = store.keepNetwork ? await ADB.shared.startHold(host: host) : false
-        let remote = RemoteSession.shared
-        remote.press(.power)
-        let start = Date()
-        var lost: Int?
-        while Date().timeIntervalSince(start) < 60 {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            let t = Int(Date().timeIntervalSince(start))
-            wakeReport = "כבוי \(t) שניות מתוך 60…"
-            if await PortProbe.isOpen(host, 5555) { lost = nil } else if lost == nil { lost = t }
-        }
-        wakeReport = "מנסה להדליק…"
-        var ok = await remote.wake()
-        if ok { ok = await ADB.shared.isAwake(host: host) }     // ask Android itself, not the remote
-        wakeReport = [
-            ok ? "✓ הסטרימר נדלק מהאייפון" : "✗ הסטרימר לא נדלק מהאייפון",
-            lost.map { "התנתק מהרשת אחרי כ-\($0) שנ׳" } ?? "נשאר ברשת כל הדקה",
-            facts.trimmingCharacters(in: .whitespacesAndNewlines),
-            "נעילה: \(store.keepNetwork ? (held ? "פעילה" : "נכשלה") : "כבויה")",
-        ].joined(separator: "\n")
-        if ok { await ADB.shared.stopHold(host: host) }
     }
 
     func reboot() async {

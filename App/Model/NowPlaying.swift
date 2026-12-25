@@ -172,53 +172,104 @@ final class NowPlaying: ObservableObject {
 
     // MARK: next episode
 
-    /// Text of the "next episode" banner while it is on screen.
-    @Published private(set) var nextBanner: String?
+    struct EpisodeBanner: Equatable { var text: String; var back: Bool }
+    /// "Next/previous episode" banner while it is on screen.
+    @Published private(set) var nextBanner: EpisodeBanner?
 
-    /// Nuvio has no key for it, so press its own "next episode" button: open the player
-    /// controls (focus lands on play/pause) – the button is always the one to its right.
-    func nextEpisode(remote: RemoteSession) async {
-        guard nextBanner == nil else { return }
-        guard let now = item, now.isTV, let s = now.season, let e = now.episode,
-              remote.currentApp?.contains("nuvio") == true else {
-            await flashBanner("זמין כשמתנגן פרק ב-Nuvio")
-            return
-        }
-        nextBanner = "עובר לפרק הבא…"
-        if let id = now.tmdbID, await aired(id, s, e) != nil {      // TMDB knows this series
-            if await aired(id, s, e + 1) == true {
-                nextBanner = "עונה \(s) · פרק \(e + 1)"
-            } else if await aired(id, s + 1, 1) == true {
-                nextBanner = "עונה \(s + 1) · פרק 1"
-            } else {
-                await flashBanner("אין עדיין פרק הבא")
-                return
-            }
-        }
+    /// The episode on screen in Nuvio, or a banner that says why there is none.
+    private func currentEpisode(_ remote: RemoteSession, back: Bool) async -> (Int, Int)? {
+        guard nextBanner == nil else { return nil }
+        if let now = item, now.isTV, let s = now.season, let e = now.episode,
+           remote.currentApp?.contains("nuvio") == true { return (s, e) }
+        await flashBanner("זמין כשמתנגן פרק ב-Nuvio", back: back)
+        return nil
+    }
+
+    /// Opens Nuvio's player controls; the focus lands on play/pause.
+    private func openControls(_ remote: RemoteSession) async {
         if playback?.playing == false {
             remote.press(.play)
             isPlaying = true
         }
-        // The sequence starts from a clean screen; Nuvio hides its controls 3 seconds after a key.
-        let quiet = 3.8 - Date().timeIntervalSince(remote.lastKeyAt)
-        if quiet > 0 { try? await Task.sleep(nanoseconds: UInt64(quiet * 1_000_000_000)) }
+        // Start from a clean screen: Nuvio hides its controls 3 seconds after the last key.
+        await pause(3.8 - Date().timeIntervalSince(remote.lastKeyAt))
         remote.press(.down)
-        try? await Task.sleep(nanoseconds: 900_000_000)
-        remote.press(.right)
-        try? await Task.sleep(nanoseconds: 350_000_000)
-        remote.press(.center)
-        let before = lastKey
-        for _ in 0..<8 {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await pause(0.9)
+    }
+
+    private func pause(_ seconds: Double) async {
+        if seconds > 0 { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+    }
+
+    /// Waits until the TV reports another episode.
+    private func waitForChange(_ remote: RemoteSession, from before: String?, tries: Int) async -> Bool {
+        for _ in 0..<tries {
+            await pause(1.5)
             await refresh(remote: remote)
-            if lastKey != before { break }
+            if lastKey != nil && lastKey != before { return true }
+        }
+        return false
+    }
+
+    /// Nuvio has no key for it, so press its own button – always the one right of play/pause.
+    func nextEpisode(remote: RemoteSession) async {
+        guard let (s, e) = await currentEpisode(remote, back: false) else { return }
+        nextBanner = .init(text: "עובר לפרק הבא…", back: false)
+        if let id = item?.tmdbID, await aired(id, s, e) != nil {      // TMDB knows this series
+            if await aired(id, s, e + 1) == true {
+                nextBanner = .init(text: "עונה \(s) · פרק \(e + 1)", back: false)
+            } else if await aired(id, s + 1, 1) == true {
+                nextBanner = .init(text: "עונה \(s + 1) · פרק 1", back: false)
+            } else {
+                await flashBanner("אין עדיין פרק הבא", back: false)
+                return
+            }
+        }
+        let before = lastKey
+        await openControls(remote)
+        remote.press(.right)
+        await pause(0.35)
+        remote.press(.center)
+        _ = await waitForChange(remote, from: before, tries: 8)
+        nextBanner = nil
+    }
+
+    /// No such button in Nuvio: open its episode list (second from the end of the controls row).
+    /// The list opens on the current episode, so the one above it is the previous one.
+    func previousEpisode(remote: RemoteSession) async {
+        guard let (s, e) = await currentEpisode(remote, back: true) else { return }
+        guard e > 1 else {
+            await flashBanner("זה הפרק הראשון בעונה", back: true)
+            return
+        }
+        nextBanner = .init(text: "עונה \(s) · פרק \(e - 1)", back: true)
+        let before = lastKey
+        await openControls(remote)
+        for _ in 0..<9 {
+            remote.press(.right)
+            await pause(0.09)
+        }
+        await pause(0.2)
+        remote.press(.left)
+        await pause(0.25)
+        remote.press(.center)
+        await pause(1.6)
+        remote.press(.up)
+        await pause(0.35)
+        remote.press(.center)
+        if !(await waitForChange(remote, from: before, tries: 4)) {
+            remote.press(.center)           // the source list is waiting: take the first one
+            if !(await waitForChange(remote, from: before, tries: 6)) {
+                await flashBanner("לא הצלחתי לעבור לפרק הקודם", back: true)
+                return
+            }
         }
         nextBanner = nil
     }
 
-    private func flashBanner(_ text: String) async {
-        nextBanner = text
-        try? await Task.sleep(nanoseconds: 1_800_000_000)
+    private func flashBanner(_ text: String, back: Bool) async {
+        nextBanner = .init(text: text, back: back)
+        await pause(1.8)
         nextBanner = nil
     }
 
@@ -398,6 +449,6 @@ extension NowPlaying {
                               tmdbID: 64064, isTV: true, season: 13, episode: 15)
         isPlaying = true
     }
-    func demoBanner() { nextBanner = "עונה 13 · פרק 16" }
+    func demoBanner() { nextBanner = .init(text: "עונה 13 · פרק 16", back: false) }
 }
 #endif

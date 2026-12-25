@@ -88,37 +88,6 @@ struct MaintenanceView: View {
                 }
 
                 Section {
-                    Toggle("הדלקה מהאייפון", isOn: Binding(
-                        get: { store.keepNetwork },
-                        set: { on in
-                            store.keepNetwork = on
-                            Task {
-                                if !(await m.setKeepNetwork(on)) {
-                                    store.keepNetwork = !on
-                                    m.wakeReport = "לא הצליח – ה-ADB לא ענה או שהסטרימר חוסם את זה"
-                                }
-                            }
-                        }))
-                    Button {
-                        Task { await m.testWake() }
-                    } label: {
-                        HStack {
-                            Label("בדיקת כיבוי והדלקה (דקה)", systemImage: "power")
-                            if m.wakeTesting { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(m.wakeTesting)
-                    if let r = m.wakeReport {
-                        Text(r).font(.footnote).foregroundStyle(.secondary)
-                        if !m.wakeTesting {
-                            Button("העתקת התוצאה") { UIPasteboard.general.string = r }
-                        }
-                    }
-                } footer: {
-                    Text("כשמכבים מהשלט, קובץ עזר קטן משאיר את הסטרימר ברשת כדי שאפשר יהיה להדליק אותו מכאן. הוא רץ רק כשהסטרימר כבוי, אז הצפייה לא מושפעת, אבל הסטרימר צורך יותר חשמל בכיבוי. בכיבוי מהשלט הרגיל זה לא פועל.")
-                }
-
-                Section {
                     Toggle("ניקוי אוטומטי כשהשלט מתחבר", isOn: $store.autoClean)
                     if store.autoClean {
                         Picker("לכל היותר פעם ב-", selection: $store.autoCleanHours) {
@@ -144,10 +113,13 @@ struct MaintenanceView: View {
         .navigationTitle("תחזוקת הסטרימר")
         .navigationBarTitleDisplayMode(.inline)
         .task { if store.useADB { await m.refreshInfo() } }
-        .confirmationDialog("להפעיל מחדש את הסטרימר?", isPresented: $confirmReboot, titleVisibility: .visible) {
-            Button("הפעלה מחדש", role: .destructive) { Task { await m.reboot() } }
-        } message: {
-            Text("זה לוקח בערך דקה. השלט יתחבר שוב לבד.")
+        .actionCard(isPresented: $confirmReboot) {
+            ConfirmCard(title: "להפעיל מחדש את הסטרימר?", message: "זה לוקח בערך דקה, והשלט יתחבר שוב לבד.",
+                        confirm: "הפעלה מחדש",
+                        onConfirm: { confirmReboot = false; Task { await m.reboot() } },
+                        onCancel: { confirmReboot = false }) {
+                Image(systemName: "arrow.clockwise").font(.system(size: 34, weight: .semibold)).foregroundStyle(.orange)
+            }
         }
         .sheet(isPresented: $showShot) {
             if let shot { ScreenshotView(image: shot) }

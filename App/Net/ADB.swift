@@ -306,21 +306,6 @@ final class ADB: ObservableObject {
         "rm -f /data/local/tmp/tvremote_media_1.jar; [ -s \(helperPath) ] || echo \(helperJar) | base64 -d > \(helperPath);"
     }
 
-    /// Keeps the streamer's CPU and Wi-Fi awake while its screen is off, so it can be turned on over the network.
-    func startHold(host h: String) async -> Bool {
-        let log = "/data/local/tmp/tvremote_hold.log"
-        let cmd = "\(Self.helperSetup) pidof tvremote_hold >/dev/null || { CLASSPATH=\(Self.helperPath) setsid app_process / --nice-name=tvremote_hold TVMedia hold > \(log) 2>&1 < /dev/null & sleep 2; }; cat \(log)"
-        return (await shell(cmd, host: h, timeout: 8))?.contains("cpu=true") ?? false
-    }
-
-    func stopHold(host h: String) async {
-        _ = await shell("P=$(pidof tvremote_hold) && kill $P", host: h, timeout: 4)
-    }
-
-    func isAwake(host h: String) async -> Bool {
-        (await shell("dumpsys power | grep mWakefulness=", host: h, timeout: 5))?.contains("=Awake") ?? false
-    }
-
     private static func safe(_ pkg: String) -> String {
         pkg.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_") }
     }

@@ -79,7 +79,7 @@ final class RemoteSession: ObservableObject {
         defer { isWaking = false; knocker?.cancel(); knocker = nil }
         let target = device ?? Store.shared.defaultDevice
         if isConnected, !(await isReachable()) { connect(to: target) }
-        for i in 0..<10 {
+        for i in 0..<5 {
             if isConnected { break }
             if i % 3 == 0 { knock() }
             if status != .connecting { connect(to: target) }

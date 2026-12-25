@@ -88,6 +88,31 @@ struct RemoteView: View {
             }
             .ignoresSafeArea()
         )
+        .actionCard(isPresented: $showPower) {
+            PowerCard(name: store.defaultDevice?.name ?? "הסטרימר", canReboot: store.useADB,
+                      off: { showPower = false; remote.press(.power) },
+                      reboot: { showPower = false; Task { await Maintenance.shared.reboot() } },
+                      cancel: { showPower = false })
+        }
+        .actionCard(isPresented: $wakeFailed) {
+            VStack(spacing: 18) {
+                Image(systemName: "powersleep").font(.system(size: 36, weight: .semibold)).foregroundStyle(.white).riseIn(0)
+                CardTitle(title: "הסטרימר ישן",
+                          message: "הוא מתנתק מהרשת כמה שניות אחרי כיבוי, ואז אפשר להדליק אותו רק מהשלט הרגיל.").riseIn(1)
+                CardButton(title: "הבנתי", primary: true) { wakeFailed = false }.riseIn(2)
+            }
+        }
+        .actionCard(isPresented: Binding(get: { launcher.pending != nil }, set: { if !$0 { launcher.pending = nil } })) {
+            if let app = launcher.pending {
+                ConfirmCard(title: "לעבור ל-\(app.name)?",
+                            message: nowPlaying.item.map { "\($0.title) ייעצר" },
+                            confirm: "מעבר",
+                            onConfirm: { launcher.pending = nil; remote.open(app) },
+                            onCancel: { launcher.pending = nil }) {
+                    SwitchIcons(from: remote.currentApp.flatMap { store.shortcut(forPackage: $0) }, to: app)
+                }
+            }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showKeyboard) {
             KeyboardSheet()
@@ -96,27 +121,6 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showShortcuts) { NavigationStack { ShortcutsEditor() } }
         .sheet(isPresented: $showGallery) { WidgetGallery() }
-        .confirmationDialog(store.defaultDevice?.name ?? "הסטרימר", isPresented: $showPower, titleVisibility: .visible) {
-            Button("כיבוי") { Task { await Maintenance.shared.powerOff() } }
-            if store.useADB {
-                Button("הפעלה מחדש") { Task { await Maintenance.shared.reboot() } }
-            }
-            Button("ביטול", role: .cancel) {}
-        }
-        .alert("הסטרימר לא עונה", isPresented: $wakeFailed) {
-            Button("אישור", role: .cancel) {}
-        } message: {
-            Text(store.keepNetwork
-                 ? "הוא התנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל."
-                 : "הוא מתנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל, ואז הפעל: הגדרות ← ניקוי ותחזוקה ← הדלקה מהאייפון.")
-        }
-        .confirmationDialog("לעזוב את \(remote.currentApp.map { friendlyName($0) } ?? "האפליקציה")?",
-                            isPresented: Binding(get: { launcher.pending != nil }, set: { if !$0 { launcher.pending = nil } }),
-                            titleVisibility: .visible, presenting: launcher.pending) { app in
-            Button("פתיחת \(app.name)") { remote.open(app) }
-            Button("ביטול", role: .cancel) {}
-        }
-        .onChange(of: remote.isOn) { _, on in if on { Maintenance.shared.releaseHold() } }
         .onReceive(NotificationCenter.default.publisher(for: .powerTapped)) { _ in powerTapped() }
         .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
@@ -142,7 +146,7 @@ struct RemoteView: View {
         }
         .animation(.easeInOut(duration: 0.3), value: nowPlaying.item)
         .onChange(of: remote.isConnected) { _, on in
-            if on { Maintenance.shared.autoCleanIfDue(); Maintenance.shared.releaseHold() }
+            if on { Maintenance.shared.autoCleanIfDue(); Maintenance.shared.undoStandbyExperiment() }
         }
         .onChange(of: remote.keyboardRequest) { _, _ in
             if phase == .active {

@@ -93,8 +93,6 @@ final class Store: ObservableObject {
     @Published var traktRefresh: String { didSet { d.set(traktRefresh, forKey: "traktRefresh") } }
     @Published var tmdbKey: String { didSet { d.set(tmdbKey, forKey: "tmdbKey") } }
     @Published var boostBeforeLaunch: Bool { didSet { d.set(boostBeforeLaunch, forKey: "boostBeforeLaunch") } }
-    /// Keep the streamer's network alive in standby, so the phone can turn it on.
-    @Published var keepNetwork: Bool { didSet { d.set(keepNetwork, forKey: "keepNetwork") } }
     @Published var autoClean: Bool { didSet { d.set(autoClean, forKey: "autoClean") } }
     @Published var autoCleanHours: Int { didSet { d.set(autoCleanHours, forKey: "autoCleanHours") } }
     @Published var fastAnimations: Bool { didSet { d.set(fastAnimations, forKey: "fastAnimations") } }
@@ -146,7 +144,6 @@ final class Store: ObservableObject {
         let savedTMDB = (ud.string(forKey: "tmdbKey") ?? "").trimmingCharacters(in: .whitespaces)
         tmdbKey = savedTMDB.isEmpty ? Store.builtInTMDBKey : savedTMDB
         boostBeforeLaunch = ud.bool(forKey: "boostBeforeLaunch")
-        keepNetwork = ud.bool(forKey: "keepNetwork")
         liquidGlass = ud.object(forKey: "liquidGlass") as? Bool ?? true
         autoClean = ud.bool(forKey: "autoClean")
         autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6

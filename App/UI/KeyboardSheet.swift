@@ -29,7 +29,8 @@ struct KeyboardSheet: View {
                     text = ""
                     typing?.type("")
                 } label: {
-                    Text("🧹").font(.system(size: 24)).frame(width: 50, height: 50)
+                    Image(systemName: "xmark").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 50, height: 50)
                         .glassKey(Circle())
                 }
                 .accessibilityLabel("ניקוי הכל")

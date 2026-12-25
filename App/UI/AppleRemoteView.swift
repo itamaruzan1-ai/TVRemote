@@ -53,16 +53,17 @@ struct AppleRemoteView: View {
                                 .frame(width: 170 * k, height: 46 * k)
                         }
                         Spacer(minLength: 8)
-                        mini("gobackward.10", .rewind)
-                        ForwardKey(k: k, tap: { remote.press(.fastForward) },
-                                   next: { Task { await np.nextEpisode(remote: remote) } })
+                        EpisodeKey(k: k, back: true, tap: { remote.press(.rewind) },
+                                   hold: { Task { await np.previousEpisode(remote: remote) } })
+                        EpisodeKey(k: k, back: false, tap: { remote.press(.fastForward) },
+                                   hold: { Task { await np.nextEpisode(remote: remote) } })
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                 }
                 .overlay {
-                    if let text = np.nextBanner {
-                        NextEpisodeBanner(text: text)
+                    if let banner = np.nextBanner {
+                        NextEpisodeBanner(text: banner.text, back: banner.back)
                             .transition(.scale(scale: 0.7).combined(with: .opacity))
                     }
                 }
@@ -89,17 +90,6 @@ struct AppleRemoteView: View {
         .environment(\.layoutDirection, .leftToRight)
         .opacity(remote.isConnected ? 1 : 0.4)
         .allowsHitTesting(remote.isConnected)
-    }
-
-    private func mini(_ symbol: String, _ key: Key) -> some View {
-        PressButton(repeats: true, action: { remote.press(key) }) { pressed in
-            Image(systemName: symbol)
-                .font(.system(size: 28 * k, weight: .regular))
-                .foregroundStyle(.white.opacity(pressed ? 1 : 0.8))
-                .frame(width: 54 * k, height: 54 * k)
-                .background(Circle().fill(Color.white.opacity(pressed ? 0.14 : 0)))
-                .scaleEffect(pressed ? 0.9 : 1)
-        }
     }
 
     private func round(_ symbol: String, _ size: CGFloat, _ glyph: CGFloat, _ action: @escaping () -> Void) -> some View {
@@ -207,21 +197,22 @@ struct PlayPauseKey: View {
     }
 }
 
-/// +10 seconds on a tap; hold it for the next episode – a ring fills while holding.
-struct ForwardKey: View {
+/// ±10 seconds on a tap; hold for the next/previous episode – a ring fills while holding.
+struct EpisodeKey: View {
     let k: CGFloat
+    let back: Bool
     let tap: () -> Void
-    let next: () -> Void
+    let hold: () -> Void
     @State private var fired = false
 
     var body: some View {
         PressButton(longDelay: 0.7, action: tap, longStart: {
             fired = true
-            next()
+            hold()
         }, longEnd: {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { fired = false }
         }) { pressed in
-            Image(systemName: fired ? "forward.end.fill" : "goforward.10")
+            Image(systemName: fired ? (back ? "backward.end.fill" : "forward.end.fill") : (back ? "gobackward.10" : "goforward.10"))
                 .font(.system(size: 28 * k, weight: .regular))
                 .foregroundStyle(.white.opacity(pressed ? 1 : 0.8))
                 .contentTransition(.symbolEffect(.replace))
@@ -233,6 +224,7 @@ struct ForwardKey: View {
                         .trim(from: 0, to: pressed ? 1 : 0)
                         .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                        .scaleEffect(x: back ? -1 : 1)
                         .opacity(pressed ? 1 : 0)
                         .animation(pressed ? .linear(duration: 0.55).delay(0.15) : .easeOut(duration: 0.15), value: pressed)
                 }
@@ -243,11 +235,12 @@ struct ForwardKey: View {
 
 struct NextEpisodeBanner: View {
     let text: String
+    var back = false
     @State private var slide = false
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "forward.end.fill")
+            Image(systemName: back ? "backward.end.fill" : "forward.end.fill")
                 .font(.system(size: 34, weight: .semibold))
                 .offset(x: slide ? 7 : -7)
                 .animation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true), value: slide)

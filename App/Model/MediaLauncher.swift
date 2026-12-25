@@ -65,6 +65,20 @@ enum MediaLauncher {
             .map(\.element)
     }
 
+    private static var liveCache: [String: [MediaMatch]] = [:]
+
+    /// Search while typing: one quick request, remembered so deleting a letter is instant.
+    /// nil = the request failed or a newer one replaced it.
+    static func liveSearch(_ query: String) async -> [MediaMatch]? {
+        let q = normalizeSpoken(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let hit = liveCache[q] { return hit }
+        guard let r = await searchTMDB(q), !Task.isCancelled else { return nil }
+        let ranked = rank(r, for: q)
+        if liveCache.count > 200 { liveCache.removeAll() }
+        liveCache[q] = ranked
+        return ranked
+    }
+
     static func search(_ query: String) async -> [MediaMatch] {
         let raw = await searchUnranked(normalizeSpoken(query))
         return rank(raw, for: normalizeSpoken(query))
@@ -100,6 +114,7 @@ enum MediaLauncher {
     private static func searchTMDBRetrying(_ q: String) async -> [MediaMatch]? {
         for attempt in 0..<3 {
             if let r = await searchTMDB(q) { return r }
+            if Task.isCancelled { return nil }
             try? await Task.sleep(nanoseconds: UInt64(700_000_000 * (attempt + 1)))
         }
         return nil

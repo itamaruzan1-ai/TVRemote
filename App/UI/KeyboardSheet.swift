@@ -1,58 +1,47 @@
 import SwiftUI
 
+/// Typing here appears on the TV letter by letter.
 struct KeyboardSheet: View {
     @EnvironmentObject var remote: RemoteSession
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var typing: LiveTyping?
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("מקלדת").font(.headline)
+                Text("הקלדה בטלוויזיה").font(.headline)
                 Spacer()
                 Button("סגירה") { dismiss() }
             }
-            Text("הקלדה עובדת כששדה טקסט פתוח בטלוויזיה (למשל חיפוש)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
             HStack(spacing: 10) {
-                TextField("מה לחפש?", text: $text)
+                TextField("מה לכתוב?", text: $text)
                     .focused($focused)
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
-                Button(action: send) {
-                    Image(systemName: "paperplane.fill")
-                        .frame(width: 46, height: 46)
-                        .background(Circle().fill(Color.accentColor))
-                        .foregroundStyle(.white)
+                    .submitLabel(.search)
+                    .onSubmit { typing?.submit(); focused = true }
+                    .padding(.horizontal, 16)
+                    .frame(height: 50)
+                    .glassKey(Capsule())
+                Button {
+                    Haptics.click()
+                    if text.isEmpty && remote.fieldText == nil { remote.clearText() }
+                    text = ""
+                    typing?.type("")
+                } label: {
+                    Text("🧹").font(.system(size: 24)).frame(width: 50, height: 50)
+                        .glassKey(Circle())
                 }
+                .accessibilityLabel("ניקוי הכל")
             }
-
-            Button {
-                Haptics.click()
-                remote.clearText()
-                text = ""
-            } label: {
-                Label("מחק הכל בטלוויזיה", systemImage: "xmark.circle.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .tint(.red)
         }
         .padding(20)
         .preferredColorScheme(.dark)
-        .onAppear { focused = true }
-    }
-
-    private func send() {
-        remote.sendText(text)
-        text = ""
+        .onAppear {
+            text = remote.fieldText ?? ""
+            typing = LiveTyping(remote: remote)
+            focused = true
+        }
+        .onChange(of: text) { _, new in typing?.type(new) }
     }
 }

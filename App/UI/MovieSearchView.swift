@@ -1,92 +1,130 @@
 import SwiftUI
 import AVKit
 
-/// Search a movie/series and play it in Nuvio on the TV.
+/// Search a movie/series and play it in Nuvio on the TV. Everything grows from the bottom,
+/// where the thumb is: the search box, then the best match (or the latest search) above it.
 struct MovieSearchView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var results: [MediaMatch] = []
     @State private var loading = false
+    @State private var searched = false
     @State private var playing: String?
     @ObservedObject private var recent = RecentTitles.shared
     @FocusState private var focused: Bool
 
+    private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var showsRecent: Bool { trimmed.isEmpty }
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            VStack(spacing: 0) {
+                if showsRecent && recent.items.isEmpty {
+                    hint("הסרטים שתפעיל יופיעו כאן")
+                } else if !showsRecent && results.isEmpty && searched && !loading {
+                    hint("לא מצאתי \"\(trimmed)\"")
+                } else {
+                    list
+                }
+                if showsRecent && !recent.items.isEmpty {
                     HStack {
-                        TextField("שם הסרט או הסדרה", text: $query)
-                            .focused($focused)
-                            .submitLabel(.search)
-                            .onSubmit(run)
-                        if loading { ProgressView() }
-                        if !query.isEmpty {
-                            Button {
-                                query = ""
-                                results = []
-                                focused = true
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                        }
+                        Text("חיפושים אחרונים").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("נקה") { withAnimation { recent.clear() } }.font(.footnote)
                     }
-                } footer: {
-                    if store.tmdbKey.isEmpty {
-                        Text("בלי מפתח TMDB החיפוש עובד רק באנגלית. הוסף מפתח בהגדרות ← מתנגן עכשיו כדי לחפש בעברית.")
-                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
                 }
-                if results.isEmpty && query.isEmpty && !recent.items.isEmpty {
-                    Section {
-                        ForEach(recent.items) { m in
-                            Button { play(m) } label: { recentRow(m) }
-                        }
-                        .onDelete { recent.remove(at: $0) }
-                    } header: {
-                        HStack {
-                            Text("חיפושים אחרונים")
-                            Spacer()
-                            Button("נקה") { recent.clear() }
-                                .font(.subheadline)
-                        }
-                    } footer: {
-                        Text("לחיצה מפעילה שוב. החלק שמאלה כדי למחוק.")
-                    }
-                }
-                ForEach(results) { m in
-                    Button { play(m) } label: {
-                        HStack(spacing: 12) {
-                            Poster(url: m.poster)
-                                .frame(width: 46, height: 69)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(m.title).font(.headline).foregroundStyle(.primary)
-                                Text([m.year, m.type == "series" ? "סדרה" : "סרט"].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if let o = m.overview, !o.isEmpty {
-                                    Text(o).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                            }
-                            Spacer()
-                            if playing == m.id { ProgressView() } else {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 40))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                    }
-                }
+                searchBar
             }
             .navigationTitle("חיפוש סרט")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("סגירה") { dismiss() } } }
-            .onAppear { focused = true }
+            .task(id: trimmed) { await live() }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// Upside down (and each row turned back), so it starts at the bottom and scrolls up.
+    private var list: some View {
+        List {
+            if showsRecent {
+                ForEach(recent.items) { m in
+                    Button { play(m) } label: { recentRow(m) }.scaleEffect(y: -1)
+                }
+                .onDelete { recent.remove(at: $0) }
+            } else {
+                ForEach(results) { m in
+                    Button { play(m) } label: { resultRow(m) }.scaleEffect(y: -1)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .scaleEffect(y: -1)
+        .clipped()
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("שם הסרט או הסדרה", text: $query)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onSubmit { focused = false; Task { await full() } }
+            if loading { ProgressView() }
+            if !query.isEmpty {
+                Button {
+                    Haptics.click()
+                    query = ""
+                    focused = true
+                } label: {
+                    Text("🧹").font(.system(size: 22)).frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("ניקוי הכל")
+            }
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(height: 54)
+        .glassKey(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private func resultRow(_ m: MediaMatch) -> some View {
+        HStack(spacing: 12) {
+            Poster(url: m.poster)
+                .frame(width: 46, height: 69)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(m.title).font(.headline).foregroundStyle(.primary)
+                Text([m.year, m.type == "series" ? "סדרה" : "סרט"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                if let o = m.overview, !o.isEmpty {
+                    Text(o).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer()
+            if playing == m.id { ProgressView() } else {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
     }
 
     private func recentRow(_ m: MediaMatch) -> some View {
@@ -117,14 +155,41 @@ struct MovieSearchView: View {
         }
     }
 
-    private func run() {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Runs on every letter; a newer letter cancels it.
+    private func live() async {
+        guard trimmed.count >= 2 else {
+            results = []
+            searched = false
+            loading = false
+            return
+        }
+        searched = false
+        loading = true
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        guard !Task.isCancelled else { return }
+        let found = await MediaLauncher.liveSearch(trimmed)
+        guard !Task.isCancelled else { return }
+        if let found, !found.isEmpty {
+            results = found
+            loading = false
+            searched = true
+            return
+        }
+        // Nothing yet: if the typing stopped, try the wider search (similar names, English catalog).
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        guard !Task.isCancelled else { return }
+        await full()
+    }
+
+    private func full() async {
+        let q = trimmed
         guard !q.isEmpty else { return }
         loading = true
-        Task {
-            results = await MediaLauncher.search(query)
-            loading = false
-        }
+        let found = await MediaLauncher.search(q)
+        guard q == trimmed, !Task.isCancelled else { return }
+        results = found
+        loading = false
+        searched = true
     }
 
     private func play(_ m: MediaMatch) {
@@ -246,3 +311,9 @@ struct SiriSettings: View {
         .padding(.vertical, 2)
     }
 }
+
+#if DEBUG
+extension MovieSearchView {
+    init(demoQuery: String) { self.init(); _query = State(initialValue: demoQuery) }
+}
+#endif

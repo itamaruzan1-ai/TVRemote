@@ -64,6 +64,25 @@ final class NowPlaying: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        // The TV went to sleep or disconnected. A short drop-out comes right back, so wait a little.
+        let stopped = Date()
+        stoppedAt = stopped
+        Task {
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard stoppedAt == stopped, timer == nil else { return }
+            clear()
+        }
+    }
+
+    private var stoppedAt: Date?
+    private var misses = 0
+
+    private func clear() {
+        misses = 0
+        lastKey = nil
+        item = nil
+        playback = nil
+        isPlaying = false
     }
 
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
@@ -133,6 +152,7 @@ final class NowPlaying: ObservableObject {
 
         // 2) ADB – the media session of the app that is open.
         if let info {
+            misses = 0
             let key = "adb:\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
             if key != lastKey {
                 lastKey = key
@@ -145,8 +165,71 @@ final class NowPlaying: ObservableObject {
             return
         }
 
-        lastKey = nil
-        item = nil
+        // Nothing is playing. Once may be the gap between episodes; leaving the app is final.
+        misses += 1
+        if misses >= 2 || AppLauncher.isHome(remote.currentApp) { clear() }
+    }
+
+    // MARK: next episode
+
+    /// Text of the "next episode" banner while it is on screen.
+    @Published private(set) var nextBanner: String?
+
+    /// Nuvio has no key for it, so press its own "next episode" button: open the player
+    /// controls (focus lands on play/pause) – the button is always the one to its right.
+    func nextEpisode(remote: RemoteSession) async {
+        guard nextBanner == nil else { return }
+        guard let now = item, now.isTV, let s = now.season, let e = now.episode,
+              remote.currentApp?.contains("nuvio") == true else {
+            await flashBanner("זמין כשמתנגן פרק ב-Nuvio")
+            return
+        }
+        nextBanner = "עובר לפרק הבא…"
+        if let id = now.tmdbID, await aired(id, s, e) != nil {      // TMDB knows this series
+            if await aired(id, s, e + 1) == true {
+                nextBanner = "עונה \(s) · פרק \(e + 1)"
+            } else if await aired(id, s + 1, 1) == true {
+                nextBanner = "עונה \(s + 1) · פרק 1"
+            } else {
+                await flashBanner("אין עדיין פרק הבא")
+                return
+            }
+        }
+        if playback?.playing == false {
+            remote.press(.play)
+            isPlaying = true
+        }
+        // The sequence starts from a clean screen; Nuvio hides its controls 3 seconds after a key.
+        let quiet = 3.8 - Date().timeIntervalSince(remote.lastKeyAt)
+        if quiet > 0 { try? await Task.sleep(nanoseconds: UInt64(quiet * 1_000_000_000)) }
+        remote.press(.down)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        remote.press(.right)
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        remote.press(.center)
+        let before = lastKey
+        for _ in 0..<8 {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await refresh(remote: remote)
+            if lastKey != before { break }
+        }
+        nextBanner = nil
+    }
+
+    private func flashBanner(_ text: String) async {
+        nextBanner = text
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
+        nextBanner = nil
+    }
+
+    /// true: aired, false: known but not aired yet, nil: TMDB has no such episode.
+    private func aired(_ id: Int, _ season: Int, _ episode: Int) async -> Bool? {
+        guard let ep = await tmdb("/tv/\(id)/season/\(season)/episode/\(episode)") else { return nil }
+        guard let date = ep["air_date"] as? String, !date.isEmpty else { return false }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return date <= f.string(from: Date())
     }
 
     // MARK: Trakt
@@ -307,3 +390,14 @@ final class NowPlaying: ObservableObject {
         return t.trimmingCharacters(in: .whitespaces)
     }
 }
+
+#if DEBUG
+extension NowPlaying {
+    func demo() {
+        item = NowPlayingItem(title: "גולסטאר", subtitle: "עונה 13 · פרק 15", posterURL: nil, key: "demo",
+                              tmdbID: 64064, isTV: true, season: 13, episode: 15)
+        isPlaying = true
+    }
+    func demoBanner() { nextBanner = "עונה 13 · פרק 16" }
+}
+#endif

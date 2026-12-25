@@ -37,7 +37,7 @@ struct NowPlayingBar: View {
             }
             .padding(8)
             .padding(.trailing, 6)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+            .glassKey(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .animation(.easeInOut(duration: 0.3), value: item)
         }
         .buttonStyle(TileStyle())

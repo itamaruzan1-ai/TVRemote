@@ -71,6 +71,7 @@ final class Store: ObservableObject {
     @Published var style: ControlStyle { didSet { d.set(style.rawValue, forKey: "style") } }
     @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     @Published var layout: [LayoutItem] { didSet { save(layout, "layout") } }
+    @Published var liquidGlass: Bool { didSet { d.set(liquidGlass, forKey: "liquidGlass") } }
     @Published var appleStyle: Bool { didSet { d.set(appleStyle, forKey: "appleStyle") } }
     @Published var hardwareVolume: Bool { didSet { d.set(hardwareVolume, forKey: "hardwareVolume") } }
     @Published var showShortcutsTitle: Bool { didSet { d.set(showShortcutsTitle, forKey: "showShortcutsTitle") } }
@@ -146,6 +147,7 @@ final class Store: ObservableObject {
         tmdbKey = savedTMDB.isEmpty ? Store.builtInTMDBKey : savedTMDB
         boostBeforeLaunch = ud.bool(forKey: "boostBeforeLaunch")
         keepNetwork = ud.bool(forKey: "keepNetwork")
+        liquidGlass = ud.object(forKey: "liquidGlass") as? Bool ?? true
         autoClean = ud.bool(forKey: "autoClean")
         autoCleanHours = ud.object(forKey: "autoCleanHours") as? Int ?? 6
         fastAnimations = ud.bool(forKey: "fastAnimations")

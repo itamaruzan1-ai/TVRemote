@@ -44,6 +44,8 @@ final class FramedTLS {
         let tcp = NWProtocolTCP.Options()
         tcp.enableKeepalive = true
         tcp.keepaliveIdle = 10
+        tcp.keepaliveInterval = 4
+        tcp.keepaliveCount = 3
         tcp.connectionTimeout = 6
         tcp.noDelay = true
         let params = NWParameters(tls: tls, tcp: tcp)

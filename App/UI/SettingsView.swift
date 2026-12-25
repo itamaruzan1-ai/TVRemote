@@ -224,6 +224,13 @@ struct AppearanceSettings: View {
                     Text("גרור ווידג׳טים, משוך את ⤡ לשינוי גודל, + להוספה.")
                 }
             }
+            if #available(iOS 26.0, *) {
+                Section {
+                    Toggle("זכוכית (Liquid Glass)", isOn: $store.liquidGlass)
+                } footer: {
+                    Text("אם השלט מרגיש לך איטי – כבה.")
+                }
+            }
             Section("גודל הכפתורים · \(Int((store.buttonScale * 100).rounded()))%") {
                 Slider(value: $store.buttonScale, in: 0.8...1.3, step: 0.05)
             }

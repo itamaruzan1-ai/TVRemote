@@ -7,7 +7,7 @@ enum Key: Int {
     case up = 19, down = 20, left = 21, right = 22, center = 23
     case volUp = 24, volDown = 25, power = 26
     case enter = 66, del = 67, menu = 82, search = 84
-    case playPause = 85, next = 87, previous = 88, rewind = 89, fastForward = 90
+    case playPause = 85, play = 126, next = 87, previous = 88, rewind = 89, fastForward = 90
     case mute = 164, info = 165, captions = 175, settings = 176, assist = 219, wakeup = 224
 }
 
@@ -61,26 +61,39 @@ final class RemoteSession: ObservableObject {
         k.start()
     }
 
-    /// Turns a sleeping TV on. False when it can't be reached over the network.
+    /// What the TV itself said about being on, on the current connection.
+    private var powerReport: Bool?
+
+    /// A TV that fell asleep leaves a dead connection behind – ask the port, not the status.
+    @MainActor
+    func isReachable() async -> Bool {
+        guard isConnected, let host = device?.host else { return false }
+        return await PortProbe.isOpen(host, 6466)
+    }
+
+    /// Turns a sleeping TV on. True only when the TV reports that it is on.
     @MainActor
     func wake() async -> Bool {
         guard !isWaking else { return true }
         isWaking = true
         defer { isWaking = false; knocker?.cancel(); knocker = nil }
+        let target = device ?? Store.shared.defaultDevice
+        if isConnected, !(await isReachable()) { connect(to: target) }
         for i in 0..<10 {
             if isConnected { break }
             if i % 3 == 0 { knock() }
-            if status != .connecting { connect(to: device ?? Store.shared.defaultDevice) }
+            if status != .connecting { connect(to: target) }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
         guard isConnected else { return false }
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
-        if !isOn {
-            press(.wakeup)
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if !isOn { press(.power) }
+        for key in [nil, Key.wakeup, Key.power] {
+            if let key { press(key) }
+            for _ in 0..<6 {
+                if powerReport == true { return true }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
         }
-        return true
+        return powerReport == true
     }
 
     // MARK: lifecycle
@@ -95,6 +108,8 @@ final class RemoteSession: ObservableObject {
 
         status = .connecting
         gotConfigure = false
+        powerReport = nil
+        fieldText = nil
         generation += 1
         let gen = generation
         let l = FramedTLS(host: dev.host, port: 6466, identity: identity, queue: queue)
@@ -200,7 +215,7 @@ final class RemoteSession: ObservableObject {
         }
         if let start = m.msg(40) {
             let on = (start.int(1) ?? 0) != 0
-            DispatchQueue.main.async { self.isOn = on }
+            DispatchQueue.main.async { self.isOn = on; self.powerReport = on }
         }
         if let ime = m.msg(20), let pkg = ime.msg(1)?.string(12), !pkg.isEmpty {
             DispatchQueue.main.async { self.currentApp = pkg }
@@ -209,13 +224,16 @@ final class RemoteSession: ObservableObject {
         if let inject = m.msg(20) {
             if let c = inject.msg(1)?.int(1), c != 0 { imeCounter = c; hasImeCounter = true }
             if let f = inject.msg(2)?.int(1), f != 0 { fieldCounter = f; hasFieldCounter = true }
+            if let field = inject.msg(2) { setField(field.string(2) ?? "") }
         }
         if let show = m.msg(22), let status = show.msg(2) {
             if let f = status.int(1) { fieldCounter = f; hasFieldCounter = true }
+            setField(status.string(2) ?? "")
         }
         if let edit = m.msg(21) {
             if !hasImeCounter, let c = edit.int(1) { imeCounter = c }
             if !hasFieldCounter, let f = edit.int(2) { fieldCounter = f }
+            if (edit.int(1) ?? 0) == 0 { setField(nil) }        // the TV closed its keyboard
         }
 
         // The TV shows its keyboard (a text field got focus).
@@ -233,6 +251,13 @@ final class RemoteSession: ObservableObject {
         }
     }
 
+    /// The text in the TV's focused field, as the TV reports it (nil: no field open).
+    @Published private(set) var fieldText: String?
+
+    private func setField(_ text: String?) {
+        DispatchQueue.main.async { if self.fieldText != text { self.fieldText = text } }
+    }
+
     // MARK: outgoing
 
     private func send(_ build: @escaping (inout PB) -> Void) {
@@ -241,7 +266,10 @@ final class RemoteSession: ObservableObject {
         }
     }
 
+    private(set) var lastKeyAt = Date.distantPast
+
     func press(_ key: Key, _ dir: Direction = .short) {
+        lastKeyAt = Date()
         send { $0.msg(10) { k in
             k.int(1, key.rawValue)
             k.int(2, dir.rawValue)
@@ -319,3 +347,82 @@ extension RemoteSession {
         }
     }
 }
+
+/// Mirrors the phone's text box to the TV while typing. The TV only inserts at the cursor,
+/// so every change becomes Deletes for the end that changed plus an insert of the new end,
+/// one step at a time – each one waits until the TV reports the result.
+@MainActor
+final class LiveTyping {
+    private let remote: RemoteSession
+    private var target = ""
+    private var sent = ""
+    private var running = false
+    private var blind = false           // the TV doesn't report the text (e.g. passwords)
+
+    init(remote: RemoteSession) {
+        self.remote = remote
+        sent = remote.fieldText ?? ""
+        target = sent
+    }
+
+    func type(_ text: String) {
+        target = text
+        guard !running else { return }
+        running = true
+        Task {
+            await run()
+            running = false
+        }
+    }
+
+    /// Finishes sending and presses the TV keyboard's Enter.
+    func submit() {
+        Task {
+            for _ in 0..<40 where running { try? await Task.sleep(nanoseconds: 50_000_000) }
+            remote.press(.enter)
+        }
+    }
+
+    private func run() async {
+        var failures = 0
+        while true {
+            let goal = target
+            let old = blind ? sent : (remote.fieldText ?? sent)
+            if old == goal { sent = goal; return }
+            let common = old.commonPrefix(with: goal)
+            let deletes = old.count - common.count
+            for _ in 0..<deletes {
+                remote.press(.del)
+                try? await Task.sleep(nanoseconds: 15_000_000)
+            }
+            if deletes > 0 { await wait(for: common) }
+            let tail = String(goal.dropFirst(common.count))
+            if !tail.isEmpty { remote.sendText(tail) }
+            sent = goal
+            if await wait(for: goal) { failures = 0 } else {
+                failures += 1
+                if failures >= 2 { blind = true }
+                if blind && target == goal { return }
+            }
+        }
+    }
+
+    @discardableResult
+    private func wait(for text: String) async -> Bool {
+        for _ in 0..<(blind ? 4 : 30) {
+            if remote.fieldText == text { return true }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return false
+    }
+}
+
+#if DEBUG
+extension RemoteSession {
+    func demo() {
+        status = .connected
+        currentApp = "com.nuvio.tv"
+        volume = (6, 15, false)
+    }
+}
+#endif

@@ -23,6 +23,11 @@ public class TVMedia {
         Field cur = at.getDeclaredField("sCurrentActivityThread");
         cur.setAccessible(true);
         cur.set(null, t);
+        try {   // registers the media service on Android 11+
+            java.lang.reflect.Method init = at.getDeclaredMethod("initializeMainlineModules");
+            init.setAccessible(true);
+            init.invoke(null);
+        } catch (NoSuchMethodException ignored) { }
         try {
             Field sys = at.getDeclaredField("mSystemThread");
             sys.setAccessible(true);

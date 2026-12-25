@@ -1,4 +1,5 @@
 set -x
+adb wait-for-device; sleep 25
 adb push out/helper.jar /data/local/tmp/h.jar; adb push out/test.jar /data/local/tmp/t.jar
 adb shell 'getprop ro.build.version.release; settings get global low_power_standby_enabled; settings get global wifi_sleep_policy'
 adb shell 'CLASSPATH=/data/local/tmp/t.jar nohup app_process / FakePlayer > /data/local/tmp/fake.log 2>&1 &' 

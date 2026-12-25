@@ -4,10 +4,45 @@ import CoreImage
 
 enum Theme {
     static let bg = Color.black
-    static let surface = Color(white: 0.10)
-    static let button = Color(white: 0.165)
+    /// Measured on Apple's remote: 28,28,30.
+    static let button = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
+    static let surface = button
     static let buttonPressed = Color(white: 0.30)
     static let glyph = Color.white.opacity(0.92)
+}
+
+extension View {
+    /// Liquid Glass on iOS 26 and up; a flat fill on older systems or when it is turned off.
+    /// The press effect stays ours, so keys react at once.
+    @ViewBuilder
+    func glassKey<S: Shape>(_ shape: S, pressed: Bool = false) -> some View {
+        if #available(iOS 26.0, *), Store.shared.liquidGlass {
+            self.glassEffect(.regular.tint(pressed ? Color.white.opacity(0.2) : Theme.button.opacity(0.6)), in: shape)
+        } else {
+            self.background(shape.fill(pressed ? Theme.buttonPressed : Theme.button))
+        }
+    }
+}
+
+/// Opening an app from the remote: asks first when another app is on screen.
+@MainActor
+final class AppLauncher: ObservableObject {
+    static let shared = AppLauncher()
+    @Published var pending: AppShortcut?
+
+    nonisolated static func isHome(_ pkg: String?) -> Bool {
+        guard let pkg else { return true }
+        return ["launcher", "setupwraith", "backdrop", "dream"].contains { pkg.contains($0) }
+    }
+
+    func request(_ s: AppShortcut) {
+        let remote = RemoteSession.shared
+        if AppLauncher.isHome(remote.currentApp) || remote.currentApp == s.effectivePackage {
+            remote.open(s)
+        } else {
+            pending = s
+        }
+    }
 }
 
 enum Haptics {
@@ -31,13 +66,16 @@ struct PressButton<Label: View>: View {
     var longStart: (() -> Void)?
     var longEnd: (() -> Void)?
     var label: (Bool) -> Label
+    var longDelay: Double
 
     init(repeats: Bool = false,
+         longDelay: Double = 0.55,
          action: @escaping () -> Void,
          longStart: (() -> Void)? = nil,
          longEnd: (() -> Void)? = nil,
          @ViewBuilder label: @escaping (Bool) -> Label) {
         self.repeats = repeats
+        self.longDelay = longDelay
         self.action = action
         self.longStart = longStart
         self.longEnd = longEnd
@@ -74,7 +112,7 @@ struct PressButton<Label: View>: View {
                 }
             }
         } else if longStart != nil {
-            timer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { _ in
+            timer = Timer.scheduledTimer(withTimeInterval: longDelay, repeats: false) { _ in
                 longFired = true
                 Haptics.strong()
                 longStart?()
@@ -106,13 +144,11 @@ struct CircleKey: View {
 
     var body: some View {
         PressButton(repeats: repeats, action: action) { pressed in
-            ZStack {
-                Circle().fill(pressed ? Theme.buttonPressed : Theme.button)
-                Image(systemName: symbol)
-                    .font(.system(size: glyphSize, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
-            .frame(width: size, height: size)
+            Image(systemName: symbol)
+                .font(.system(size: glyphSize, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: size, height: size)
+                .glassKey(Circle(), pressed: pressed)
             .scaleEffect(pressed ? 0.93 : 1)
         }
         .frame(width: size, height: size)
@@ -179,13 +215,11 @@ struct KeyTile: View {
         GeometryReader { geo in
             let m = min(geo.size.width, geo.size.height)
             PressButton(repeats: repeats, action: action) { pressed in
-                ZStack {
-                    RoundedRectangle(cornerRadius: m / 2, style: .continuous)
-                        .fill(pressed ? Theme.buttonPressed : Theme.button)
-                    Image(systemName: symbol)
-                        .font(.system(size: max(14, m * 0.32), weight: .semibold))
-                        .foregroundStyle(tint)
-                }
+                Image(systemName: symbol)
+                    .font(.system(size: max(14, m * 0.32), weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .glassKey(RoundedRectangle(cornerRadius: m / 2, style: .continuous), pressed: pressed)
                 .scaleEffect(pressed ? 0.94 : 1)
             }
         }
@@ -305,7 +339,7 @@ struct ShortcutsStrip: View {
         ForEach(store.shortcuts) { s in
             Button {
                 Haptics.click()
-                remote.open(s)
+                AppLauncher.shared.request(s)
             } label: {
                 AppTile(shortcut: s, size: iconH, showName: store.showAppNames, shape: store.tileShape)
             }

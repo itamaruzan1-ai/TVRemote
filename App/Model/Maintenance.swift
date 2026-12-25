@@ -84,26 +84,34 @@ final class Maintenance: ObservableObject {
     @Published var wakeReport: String?
     @Published var wakeTesting = false
 
-    /// Turns Android's network-off standby off (or puts the original values back).
+    /// Turns the streamer off. With "turn on from the iPhone" a small helper first keeps its
+    /// network awake; it runs only while the streamer is off.
+    func powerOff() async {
+        if store.keepNetwork, store.useADB, let host { _ = await ADB.shared.startHold(host: host) }
+        RemoteSession.shared.press(.power)
+    }
+
+    func powerToggle() async {
+        if RemoteSession.shared.isOn { await powerOff() } else { _ = await RemoteSession.shared.wake() }
+    }
+
+    /// The streamer is on again – the helper is not needed.
+    func releaseHold() {
+        guard store.keepNetwork, store.useADB, let host else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)   // let the TV report its real state first
+            let r = RemoteSession.shared
+            guard r.isConnected, r.isOn, !wakeTesting, await ADB.shared.isAwake(host: host) else { return }
+            await ADB.shared.stopHold(host: host)
+        }
+    }
+
+    /// Checks that the streamer lets the helper keep it awake.
     func setKeepNetwork(_ on: Bool) async -> Bool {
         guard let host else { return false }
-        let d = UserDefaults.standard
-        for (name, wanted) in [("low_power_standby_enabled", "0"), ("wifi_sleep_policy", "2")] {
-            let saved = "original_" + name
-            if on {
-                guard let old = await ADB.shared.shell("settings get global \(name)", host: host) else { return false }
-                if d.string(forKey: saved) == nil {
-                    d.set(old.trimmingCharacters(in: .whitespacesAndNewlines), forKey: saved)
-                }
-                guard await ADB.shared.shell("settings put global \(name) \(wanted)", host: host) != nil else { return false }
-            } else {
-                let old = d.string(forKey: saved).flatMap { Int($0) }
-                let cmd = old.map { "settings put global \(name) \($0)" } ?? "settings delete global \(name)"
-                guard await ADB.shared.shell(cmd, host: host) != nil else { return false }
-                d.removeObject(forKey: saved)
-            }
-        }
-        return true
+        let ok = on ? await ADB.shared.startHold(host: host) : true
+        await ADB.shared.stopHold(host: host)
+        return ok
     }
 
     /// Turns the TV off, watches for a minute whether it stays on the network, and turns it on again.
@@ -112,7 +120,8 @@ final class Maintenance: ObservableObject {
         wakeTesting = true
         defer { wakeTesting = false }
         wakeReport = "מכבה את הסטרימר…"
-        let facts = await ADB.shared.shell("echo Android $(getprop ro.build.version.release) $(getprop ro.product.model); echo standby=$(settings get global low_power_standby_enabled) wifi=$(settings get global wifi_sleep_policy); dumpsys power | grep -E 'mIsEnabled|mSupportedConfig|mStandbyTimeoutConfig'", host: host) ?? "ADB לא ענה"
+        let facts = await ADB.shared.shell("echo Android $(getprop ro.build.version.release) $(getprop ro.product.model)", host: host) ?? "ADB לא ענה"
+        let held = store.keepNetwork ? await ADB.shared.startHold(host: host) : false
         let remote = RemoteSession.shared
         remote.press(.power)
         let start = Date()
@@ -124,12 +133,15 @@ final class Maintenance: ObservableObject {
             if await PortProbe.isOpen(host, 5555) { lost = nil } else if lost == nil { lost = t }
         }
         wakeReport = "מנסה להדליק…"
-        let ok = await remote.wake()
+        var ok = await remote.wake()
+        if ok { ok = await ADB.shared.isAwake(host: host) }     // ask Android itself, not the remote
         wakeReport = [
-            ok ? "✓ ההדלקה מהאייפון עובדת" : "✗ הסטרימר לא נדלק מהאייפון",
+            ok ? "✓ הסטרימר נדלק מהאייפון" : "✗ הסטרימר לא נדלק מהאייפון",
             lost.map { "התנתק מהרשת אחרי כ-\($0) שנ׳" } ?? "נשאר ברשת כל הדקה",
             facts.trimmingCharacters(in: .whitespacesAndNewlines),
+            "נעילה: \(store.keepNetwork ? (held ? "פעילה" : "נכשלה") : "כבויה")",
         ].joined(separator: "\n")
+        if ok { await ADB.shared.stopHold(host: host) }
     }
 
     func reboot() async {

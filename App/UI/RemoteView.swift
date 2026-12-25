@@ -15,6 +15,7 @@ struct RemoteView: View {
     @State private var editing = false
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
+    @ObservedObject private var launcher = AppLauncher.shared
 
     private var pollNowPlaying: Bool {
         store.nowPlaying && remote.isConnected && (phase == .active || store.nowPlayingCenter) &&
@@ -90,13 +91,13 @@ struct RemoteView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showKeyboard) {
             KeyboardSheet()
-                .presentationDetents([.height(250)])
+                .presentationDetents([.height(170)])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showShortcuts) { NavigationStack { ShortcutsEditor() } }
         .sheet(isPresented: $showGallery) { WidgetGallery() }
         .confirmationDialog(store.defaultDevice?.name ?? "הסטרימר", isPresented: $showPower, titleVisibility: .visible) {
-            Button("כיבוי") { remote.press(.power) }
+            Button("כיבוי") { Task { await Maintenance.shared.powerOff() } }
             if store.useADB {
                 Button("הפעלה מחדש") { Task { await Maintenance.shared.reboot() } }
             }
@@ -109,6 +110,13 @@ struct RemoteView: View {
                  ? "הוא התנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל."
                  : "הוא מתנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל, ואז הפעל: הגדרות ← ניקוי ותחזוקה ← הדלקה מהאייפון.")
         }
+        .confirmationDialog("לעזוב את \(remote.currentApp.map { friendlyName($0) } ?? "האפליקציה")?",
+                            isPresented: Binding(get: { launcher.pending != nil }, set: { if !$0 { launcher.pending = nil } }),
+                            titleVisibility: .visible, presenting: launcher.pending) { app in
+            Button("פתיחת \(app.name)") { remote.open(app) }
+            Button("ביטול", role: .cancel) {}
+        }
+        .onChange(of: remote.isOn) { _, on in if on { Maintenance.shared.releaseHold() } }
         .onReceive(NotificationCenter.default.publisher(for: .powerTapped)) { _ in powerTapped() }
         .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
@@ -134,7 +142,7 @@ struct RemoteView: View {
         }
         .animation(.easeInOut(duration: 0.3), value: nowPlaying.item)
         .onChange(of: remote.isConnected) { _, on in
-            if on { Maintenance.shared.autoCleanIfDue() }
+            if on { Maintenance.shared.autoCleanIfDue(); Maintenance.shared.releaseHold() }
         }
         .onChange(of: remote.keyboardRequest) { _, _ in
             if phase == .active {
@@ -170,10 +178,12 @@ struct RemoteView: View {
 
     /// On: ask what to do. Asleep or unreachable: turn it on.
     private func powerTapped() {
-        if remote.isConnected {
-            if remote.isOn { showPower = true } else { remote.press(.power) }
-        } else {
-            Task { if !(await remote.wake()) { wakeFailed = true } }
+        Task {
+            if remote.isOn, await remote.isReachable() {
+                showPower = true
+            } else if !(await remote.wake()) {
+                wakeFailed = true
+            }
         }
     }
 
@@ -237,7 +247,7 @@ struct RemoteView: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 52)
-                .background(Capsule().fill(Color(white: 0.17)))
+                .glassKey(Capsule())
             }
             Spacer(minLength: 0)
             CircleKey(symbol: "power", size: 52, glyphSize: 19) { powerTapped() }
@@ -259,7 +269,7 @@ struct RemoteView: View {
                         .offset(x: 8, y: 4)
                 }
                 .frame(width: 62, height: 62)
-                .background(Circle().fill(Theme.button))
+                .glassKey(Circle())
             }
     }
 
@@ -269,7 +279,7 @@ struct RemoteView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(width: 42, height: 42)
-                .background(Circle().fill(Theme.button))
+                .glassKey(Circle())
         }
     }
 

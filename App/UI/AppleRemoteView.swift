@@ -10,7 +10,7 @@ struct AppleRemoteView: View {
     /// Used when the TV doesn't report its volume level.
     @State private var localLevel = 7
 
-    private let surface = Color(white: 0.13)
+    @ObservedObject private var np = NowPlaying.shared
 
     private var volumeLevel: Int {
         if let v = remote.volume, v.max > 0 {
@@ -23,8 +23,6 @@ struct AppleRemoteView: View {
         remote.press(d > 0 ? .volUp : .volDown)
         localLevel = min(15, max(0, volumeLevel + d))
     }
-    private let key = Color(white: 0.2)
-
     private var k: CGFloat { CGFloat(store.buttonScale) }
 
     var body: some View {
@@ -32,7 +30,8 @@ struct AppleRemoteView: View {
             HStack(spacing: 12) {
                 if store.appleVolume == .side {
                     VolumeBar(level: volumeLevel, vertical: true,
-                              up: { changeVolume(+1) }, down: { changeVolume(-1) })
+                              up: { changeVolume(+1) }, down: { changeVolume(-1) },
+                              muted: remote.volume?.muted ?? false, mute: { remote.press(.mute) })
                         .frame(width: 58 * k)
                         .frame(maxHeight: 300 * k)
                 }
@@ -41,23 +40,33 @@ struct AppleRemoteView: View {
                              onSelect: { remote.press(.center) },
                              onLongStart: { remote.press(.center, .startLong) },
                              onLongEnd: { remote.press(.center, .endLong) },
-                             fill: surface,
+                             fill: Theme.surface,
                              cornerRadius: 34)
 
                     HStack(spacing: 6 * k) {
                         if store.appleVolume == .bar {
                             VolumeBar(level: volumeLevel,
                                       up: { changeVolume(+1) },
-                                      down: { changeVolume(-1) })
+                                      down: { changeVolume(-1) },
+                                      muted: remote.volume?.muted ?? false,
+                                      mute: { remote.press(.mute) })
                                 .frame(width: 170 * k, height: 46 * k)
                         }
                         Spacer(minLength: 8)
                         mini("gobackward.10", .rewind)
-                        mini("goforward.10", .fastForward)
+                        ForwardKey(k: k, tap: { remote.press(.fastForward) },
+                                   next: { Task { await np.nextEpisode(remote: remote) } })
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
                 }
+                .overlay {
+                    if let text = np.nextBanner {
+                        NextEpisodeBanner(text: text)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(response: 0.4, dampingFraction: 0.7), value: np.nextBanner)
             }
             .padding(.horizontal, 20)
 
@@ -95,13 +104,11 @@ struct AppleRemoteView: View {
 
     private func round(_ symbol: String, _ size: CGFloat, _ glyph: CGFloat, _ action: @escaping () -> Void) -> some View {
         PressButton(action: action) { pressed in
-            ZStack {
-                Circle().fill(pressed ? Theme.buttonPressed : key)
-                Image(systemName: symbol)
-                    .font(.system(size: glyph, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: size, height: size)
+            Image(systemName: symbol)
+                .font(.system(size: glyph, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .glassKey(Circle(), pressed: pressed)
             .scaleEffect(pressed ? 0.94 : 1)
         }
         .frame(width: size, height: size)
@@ -114,6 +121,8 @@ struct VolumeBar: View {
     var vertical = false
     let up: () -> Void
     let down: () -> Void
+    var muted = false
+    var mute: () -> Void = {}
     private let fillColor = Color(red: 0.42, green: 0.56, blue: 0.58)
 
     var body: some View {
@@ -132,12 +141,25 @@ struct VolumeBar: View {
                 layout {
                     side(vertical ? "plus" : "minus", vertical ? up : down, m)
                     Spacer(minLength: 0)
-                    VStack(spacing: 0) {
-                        Text("VOL").font(.system(size: 12, weight: .bold))
-                        Text("\(level)").font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit()
+                    // Hold the middle to mute.
+                    PressButton(longDelay: 1.0, action: {}, longStart: mute) { pressed in
+                        VStack(spacing: 0) {
+                            if muted {
+                                Image(systemName: "speaker.slash.fill").font(.system(size: 20, weight: .bold))
+                                    .transition(.scale.combined(with: .opacity))
+                            } else {
+                                Text("VOL").font(.system(size: 12, weight: .bold))
+                                Text("\(level)").font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit()
+                                    .contentTransition(.numericText())
+                            }
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(minWidth: 44, maxHeight: vertical ? nil : .infinity)
+                        .scaleEffect(pressed ? 0.8 : 1)
+                        .animation(.easeOut(duration: pressed ? 1.0 : 0.2), value: pressed)
+                        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: muted)
+                        .animation(.easeOut(duration: 0.15), value: level)
                     }
-                    .foregroundStyle(.white.opacity(0.85))
-                    .allowsHitTesting(false)
                     Spacer(minLength: 0)
                     side(vertical ? "minus" : "plus", vertical ? down : up, m)
                 }
@@ -169,21 +191,74 @@ struct PlayPauseKey: View {
     let glyph: CGFloat
     let action: () -> Void
     @ObservedObject private var np = NowPlaying.shared
-    private let key = Color(white: 0.2)
 
     var body: some View {
         PressButton(action: action) { pressed in
-            ZStack {
-                Circle().fill(pressed ? Theme.buttonPressed : key)
-                Image(systemName: np.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: glyph, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(.spring(response: 0.35, dampingFraction: 0.65), value: np.isPlaying)
-            }
-            .frame(width: size, height: size)
+            Image(systemName: np.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: glyph, weight: .semibold))
+                .foregroundStyle(.white)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.spring(response: 0.35, dampingFraction: 0.65), value: np.isPlaying)
+                .frame(width: size, height: size)
+                .glassKey(Circle(), pressed: pressed)
             .scaleEffect(pressed ? 0.94 : 1)
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// +10 seconds on a tap; hold it for the next episode – a ring fills while holding.
+struct ForwardKey: View {
+    let k: CGFloat
+    let tap: () -> Void
+    let next: () -> Void
+    @State private var fired = false
+
+    var body: some View {
+        PressButton(longDelay: 0.7, action: tap, longStart: {
+            fired = true
+            next()
+        }, longEnd: {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { fired = false }
+        }) { pressed in
+            Image(systemName: fired ? "forward.end.fill" : "goforward.10")
+                .font(.system(size: 28 * k, weight: .regular))
+                .foregroundStyle(.white.opacity(pressed ? 1 : 0.8))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: fired)
+                .frame(width: 54 * k, height: 54 * k)
+                .background(Circle().fill(Color.white.opacity(pressed ? 0.14 : 0)))
+                .overlay {
+                    Circle()
+                        .trim(from: 0, to: pressed ? 1 : 0)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .opacity(pressed ? 1 : 0)
+                        .animation(pressed ? .linear(duration: 0.55).delay(0.15) : .easeOut(duration: 0.15), value: pressed)
+                }
+                .scaleEffect(fired ? 1.15 : (pressed ? 0.94 : 1))
+        }
+    }
+}
+
+struct NextEpisodeBanner: View {
+    let text: String
+    @State private var slide = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "forward.end.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .offset(x: slide ? 7 : -7)
+                .animation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true), value: slide)
+            Text(text).font(.system(size: 17, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
+        .glassKey(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .environment(\.layoutDirection, .rightToLeft)
+        .allowsHitTesting(false)
+        .onAppear { slide = true }
     }
 }

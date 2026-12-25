@@ -16,7 +16,7 @@ enum ControlBridge {
         case .volUp: r.press(.volUp)
         case .volDown: r.press(.volDown)
         case .mute: r.press(.mute)
-        case .power: r.press(.power)
+        case .power: await Maintenance.shared.powerToggle()
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
@@ -38,7 +38,19 @@ final class AudioKeeper {
     private var player: AVAudioPlayer?
 
     private var holding = false
-    var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || Store.shared.nowPlayingCenter }
+    /// The Now Playing card is on screen (something is really being watched).
+    private(set) var cardActive = false
+    var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || cardActive }
+
+    func setCard(_ on: Bool) {
+        guard on != cardActive else { return }
+        cardActive = on
+        apply()
+        if !on && !wantsKeepAlive {
+            // Lets go of the audio session – that is what removes the card.
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
 
     /// Keeps the app running (silent audio) only while a play job is in progress.
     func hold(_ on: Bool) {
@@ -48,7 +60,7 @@ final class AudioKeeper {
 
     func apply() {
         let s = AVAudioSession.sharedInstance()
-        if Store.shared.nowPlayingCenter {
+        if cardActive {
             try? s.setCategory(.playback)                       // needed to own the Now Playing card
         } else if Store.shared.keyboardNotify || holding {
             try? s.setCategory(.playback, options: [.mixWithOthers])
@@ -94,17 +106,35 @@ final class NowPlayingCenter {
     private var artworkKey: String?
     private var artwork: MPMediaItemArtwork?
 
+    // Paused for 15 minutes = not watching any more.
+    private var pausedSince: Date?
+    private var pausedTooLong: Bool { pausedSince.map { Date().timeIntervalSince($0) > 15 * 60 } ?? false }
+
+    private func watchPause() {
+        if NowPlaying.shared.playback?.playing == false {
+            if pausedSince == nil { pausedSince = Date() }
+        } else {
+            pausedSince = nil
+        }
+    }
+
     func update(_ item: NowPlayingItem?) {
         let center = MPNowPlayingInfoCenter.default()
-        guard Store.shared.nowPlayingCenter else {
-            center.nowPlayingInfo = nil
-            unregister()
+        watchPause()
+        guard Store.shared.nowPlayingCenter, let item, !pausedTooLong else {
+            if registered {
+                center.nowPlayingInfo = nil
+                center.playbackState = .stopped
+                unregister()
+            }
+            AudioKeeper.shared.setCard(false)
             return
         }
+        AudioKeeper.shared.setCard(true)
         register()
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: item?.title ?? (RemoteSession.shared.currentApp.map { _ in "Nuvio" } ?? "שלט"),
-            MPMediaItemPropertyArtist: item?.subtitle ?? (Store.shared.defaultDevice?.name ?? "טלוויזיה"),
+            MPMediaItemPropertyTitle: item.title,
+            MPMediaItemPropertyArtist: item.subtitle ?? (Store.shared.defaultDevice?.name ?? "טלוויזיה"),
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
         ]
         let position = NowPlaying.shared.playback
@@ -114,17 +144,17 @@ final class NowPlayingCenter {
             info[MPNowPlayingInfoPropertyPlaybackRate] = position.playing ? 1.0 : 0.0
         }
         MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled = position != nil
-        if let a = artwork, artworkKey == item?.key { info[MPMediaItemPropertyArtwork] = a }
+        if let a = artwork, artworkKey == item.key { info[MPMediaItemPropertyArtwork] = a }
         center.nowPlayingInfo = info
         center.playbackState = position?.playing == false ? .paused : .playing
 
-        if let item, artworkKey != item.key, let url = item.posterURL {
+        if artworkKey != item.key, let url = item.posterURL {
             artworkKey = item.key
             Task {
                 guard let img = await IconService.download(url) else { return }
                 let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
                 self.artwork = art
-                var i = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                guard var i = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
                 i[MPMediaItemPropertyArtwork] = art
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = i
             }

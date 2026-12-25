@@ -1,0 +1,40 @@
+name: UI preview
+on:
+  push:
+    branches: [ui-preview]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for simulator
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          brew install xcodegen >/dev/null; xcodegen generate
+          xcrun simctl list devices available | grep -E "iOS|iPhone" | head -40
+          xcodebuild -project TVRemote.xcodeproj -scheme TVRemote -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          grep -E "error:|BUILD (S|F)" build.log | sort -u | head -40
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Screenshots
+        run: |
+          D=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(tuple(int(x) for x in k.split('iOS-')[1].split('-')),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if 'iPhone' in v['name'] and 'Pro' in v['name'] and 'Max' not in v['name']]
+          c.sort(); print(c[-1][2]); print(c[-1],file=sys.stderr)")
+          xcrun simctl boot $D; xcrun simctl bootstatus $D -b >/dev/null
+          xcrun simctl ui $D appearance dark
+          xcrun simctl install $D build/Build/Products/Debug-iphonesimulator/TVRemote.app
+          mkdir shots
+          xcrun simctl launch $D com.gabriel.tvremote -demo main -AppleLanguages "(he)" -AppleLocale he_IL; sleep 40
+          for s in main banner confirm search results keyboard settings; do
+            xcrun simctl terminate $D com.gabriel.tvremote || true
+            xcrun simctl launch $D com.gabriel.tvremote -demo $s -AppleLanguages "(he)" -AppleLocale he_IL
+            sleep 16; xcrun simctl io $D screenshot shots/$s.png
+          done
+          cd shots; sips -Z 1300 *.png >/dev/null
+          git init -q; git checkout -q -b ui-shots; git add .; git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ui-shots

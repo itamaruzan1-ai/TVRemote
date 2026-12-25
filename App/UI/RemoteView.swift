@@ -42,7 +42,9 @@ struct RemoteView: View {
             }
 
             if store.nowPlaying, remote.isConnected, !editing, let item = nowPlaying.item {
-                NowPlayingBar(item: item)
+                NowPlayingBar(item: item, onChoose: { sn, ep in
+                    Task { await nowPlaying.chooseEpisode(season: sn, episode: ep) }
+                })
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -198,13 +200,13 @@ struct RemoteView: View {
                         .foregroundStyle(.black)
                         .frame(width: 22, height: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
                     Text(store.defaultDevice?.name ?? "אין טלוויזיה")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 52)

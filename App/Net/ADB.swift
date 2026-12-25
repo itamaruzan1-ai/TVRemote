@@ -289,9 +289,14 @@ final class ADB: ObservableObject {
 
     /// Title of what is playing in the given app, from the Android media session.
     func mediaTitle(package pkg: String?, host h: String) async -> String? {
+        await mediaInfo(package: pkg, host: h)?.title
+    }
+
+    /// Title of what's playing, plus season/episode when the app puts them in its metadata.
+    func mediaInfo(package pkg: String?, host h: String) async -> MediaInfo? {
         guard let out = await shell("dumpsys media_session", host: h, timeout: 6) else { return nil }
         var currentPkg: String?
-        var fallback: String?
+        var fallback: MediaInfo?
         for raw in out.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("package=") {
@@ -301,8 +306,10 @@ final class ADB: ObservableObject {
                 if let comma = t.range(of: ", ") { t = String(t[..<comma.lowerBound]) }
                 t = t.trimmingCharacters(in: .whitespaces)
                 guard !t.isEmpty, t != "null" else { continue }
-                if let pkg, currentPkg == pkg { return t }
-                if fallback == nil { fallback = t }
+                let ep = parseEpisodeTag(line)
+                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1)
+                if let pkg, currentPkg == pkg { return info }
+                if fallback == nil { fallback = info }
             }
         }
         return pkg == nil ? fallback : nil
@@ -394,4 +401,30 @@ enum ADBKey {
             else { a[i] = UInt32(d); borrow = 0 }
         }
     }
+}
+
+
+struct MediaInfo {
+    var title: String
+    var season: Int?
+    var episode: Int?
+}
+
+/// Finds "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.
+func parseEpisodeTag(_ text: String) -> (Int, Int)? {
+    let patterns = [
+        #"S(\d{1,2})\s*[.\-_ ]?E(\d{1,3})"#,
+        #"עונה\s*(\d{1,2}).{0,20}?פרק\s*(\d{1,3})"#,
+        #"Season\s*(\d{1,2}).{0,20}?Episode\s*(\d{1,3})"#,
+        #"\b(\d{1,2})x(\d{2})\b"#,
+    ]
+    for p in patterns {
+        guard let re = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              m.numberOfRanges == 3,
+              let r1 = Range(m.range(at: 1), in: text), let r2 = Range(m.range(at: 2), in: text),
+              let a = Int(text[r1]), let b = Int(text[r2]), a > 0, b > 0 else { continue }
+        return (a, b)
+    }
+    return nil
 }

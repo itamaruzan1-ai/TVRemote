@@ -1,9 +1,16 @@
 import SwiftUI
 
-/// "מתנגן עכשיו" strip with poster – tap for the Hebrew synopsis.
+/// "מתנגן עכשיו" strip with poster – tap the ⓘ for the synopsis of the episode.
 struct NowPlayingBar: View {
     let item: NowPlayingItem
+    var onChoose: (Int, Int) -> Void = { _, _ in }
     @State private var showDetail = false
+
+    private var subtitle: String? {
+        if let sub = item.subtitle { return sub }
+        if item.isTV { return "סדרה · לחץ ⓘ לבחירת עונה ופרק" }
+        return nil
+    }
 
     var body: some View {
         Button { showDetail = true } label: {
@@ -19,11 +26,12 @@ struct NowPlayingBar: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    if let sub = item.subtitle {
+                    if let sub = subtitle {
                         Text(sub)
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(1)
+                            .contentTransition(.opacity)
                     }
                 }
                 Spacer(minLength: 0)
@@ -34,10 +42,11 @@ struct NowPlayingBar: View {
             .padding(8)
             .padding(.trailing, 6)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+            .animation(.easeInOut(duration: 0.3), value: item.subtitle)
         }
         .buttonStyle(TileStyle())
         .sheet(isPresented: $showDetail) {
-            NowPlayingDetail(item: item)
+            NowPlayingDetail(item: item, onChoose: onChoose)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -46,6 +55,17 @@ struct NowPlayingBar: View {
 
 struct NowPlayingDetail: View {
     let item: NowPlayingItem
+    var onChoose: (Int, Int) -> Void = { _, _ in }
+
+    @State private var season: Int
+    @State private var episode: Int
+
+    init(item: NowPlayingItem, onChoose: @escaping (Int, Int) -> Void = { _, _ in }) {
+        self.item = item
+        self.onChoose = onChoose
+        _season = State(initialValue: item.season ?? 1)
+        _episode = State(initialValue: item.episode ?? 1)
+    }
 
     var body: some View {
         ScrollView {
@@ -75,8 +95,12 @@ struct NowPlayingDetail: View {
                 .padding(.bottom, 50)
 
                 VStack(alignment: .leading, spacing: 12) {
+                    if let s = item.subtitle {
+                        Text(s)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                    }
                     HStack(spacing: 10) {
-                        if let s = item.subtitle { Text(s) }
                         if let r = item.rating, r > 0 {
                             Label(String(format: "%.1f", r), systemImage: "star.fill")
                                 .foregroundStyle(.yellow)
@@ -97,6 +121,12 @@ struct NowPlayingDetail: View {
                         .foregroundStyle(.white.opacity(0.9))
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.3), value: item.overview)
+
+                    if item.isTV {
+                        episodePicker
+                    }
                 }
                 .padding(.horizontal)
             }
@@ -104,6 +134,31 @@ struct NowPlayingDetail: View {
         }
         .background(Color.black)
         .preferredColorScheme(.dark)
+    }
+
+    private var episodePicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("בחירת עונה ופרק")
+                .font(.subheadline.bold())
+                .foregroundStyle(.white.opacity(0.8))
+            Stepper("עונה \(season)", value: $season, in: 1...40)
+            Stepper("פרק \(episode)", value: $episode, in: 1...60)
+            Button {
+                onChoose(season, episode)
+            } label: {
+                Text("הצג את הפרק הזה")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(Capsule().fill(Color.white))
+            }
+            .buttonStyle(TileStyle())
+            .padding(.top, 4)
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface))
     }
 }
 

@@ -62,7 +62,7 @@ struct AppleRemoteView: View {
             .padding(.horizontal, 20)
 
             HStack(spacing: 22 * k) {
-                round("playpause.fill", 80 * k, 26 * k) { remote.press(.playPause) }
+                PlayPauseKey(size: 80 * k, glyph: 26 * k) { remote.press(.playPause) }
                 round("chevron.left", 124 * k, 42 * k) { remote.press(.back) }
                 round("house.fill", 80 * k, 26 * k) { remote.press(.home) }
             }
@@ -157,5 +157,32 @@ struct VolumeBar: View {
                 .frame(maxWidth: vertical ? .infinity : nil, maxHeight: vertical ? nil : .infinity)
                 .background(Color.white.opacity(pressed ? 0.15 : 0))
         }
+    }
+}
+
+/// Play ↔ pause: the glyph morphs when pressed, and the press feels springy.
+struct PlayPauseKey: View {
+    let size: CGFloat
+    let glyph: CGFloat
+    let action: () -> Void
+    @State private var paused = false
+    private let key = Color(white: 0.2)
+
+    var body: some View {
+        PressButton(action: {
+            action()
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.65)) { paused.toggle() }
+        }) { pressed in
+            ZStack {
+                Circle().fill(pressed ? Theme.buttonPressed : key)
+                Image(systemName: paused ? "pause.fill" : "play.fill")
+                    .font(.system(size: glyph, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .frame(width: size, height: size)
+            .scaleEffect(pressed ? 0.94 : 1)
+        }
+        .frame(width: size, height: size)
     }
 }

@@ -21,6 +21,17 @@ struct NowPlayingItem: Equatable {
     var hasInfo: Bool { overview != nil && (!isTV || episode != nil) }
 }
 
+/// Where the TV is inside the movie or episode.
+struct PlaybackPosition: Equatable {
+    var package: String
+    var position: Double
+    var duration: Double
+    var playing: Bool
+    var date = Date()
+
+    var current: Double { min(duration, position + (playing ? Date().timeIntervalSince(date) : 0)) }
+}
+
 /// Figures out what is playing (Trakt "watching now", or the TV's media session via ADB)
 /// and enriches it with Hebrew title, poster and synopsis from TMDB.
 @MainActor
@@ -31,6 +42,10 @@ final class NowPlaying: ObservableObject {
 
     private var timer: Timer?
     @Published private(set) var isPlaying = false
+    @Published private(set) var playback: PlaybackPosition?
+    private var durationKey: String?
+    private var duration: Double = 0
+    private var durationReads = 0
     private var lastKey: String?
     private var store: Store { Store.shared }
 
@@ -51,13 +66,48 @@ final class NowPlaying: ObservableObject {
         timer = nil
     }
 
+    private func updatePlayback(_ info: MediaInfo?, host: String) async {
+        guard let info, let pkg = info.package, let pos = info.position else { playback = nil; return }
+        let key = "\(pkg):\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
+        if key != durationKey {
+            durationKey = key
+            duration = 0
+            durationReads = 0
+        }
+        // The length is read twice per title: right after an episode change the TV may still report the old one.
+        if durationReads < 2, let d = await ADB.shared.mediaDuration(package: pkg, host: host), key == durationKey {
+            duration = d
+            durationReads += 1
+        }
+        playback = duration > 0
+            ? PlaybackPosition(package: pkg, position: pos, duration: duration, playing: info.playing) : nil
+    }
+
+    /// Jump to a point in the movie (dragging the bar in Control Center).
+    func seek(to seconds: Double, remote: RemoteSession) async {
+        guard var p = playback, let host = store.defaultDevice?.host else { return }
+        p.position = min(max(0, seconds), p.duration)
+        p.date = Date()
+        playback = p
+        _ = await ADB.shared.seek(package: p.package, to: p.position, host: host)
+        await refreshSoon(remote: remote)
+    }
+
+    func refreshSoon(remote: RemoteSession) async {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await refresh(remote: remote)
+    }
+
     /// Flip the play/pause glyph right away, then correct it from the TV's real state.
     func playPausePressed(remote: RemoteSession) {
         isPlaying.toggle()
-        Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            await refresh(remote: remote)
+        if var p = playback {
+            p.position = p.current
+            p.date = Date()
+            p.playing = isPlaying
+            playback = p
         }
+        Task { await refreshSoon(remote: remote) }
     }
 
     func refresh(remote: RemoteSession) async {
@@ -67,6 +117,9 @@ final class NowPlaying: ObservableObject {
         if store.useADB, let host = store.defaultDevice?.host {
             info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host)
             isPlaying = info?.playing ?? false
+            await updatePlayback(info, host: host)
+        } else {
+            playback = nil
         }
 
         // 1) Trakt – Nuvio scrobbles there.

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import UIKit
 
 struct DeviceInfo: Equatable {
@@ -78,6 +79,59 @@ final class Maintenance: ObservableObject {
         }
     }
 
+    // MARK: turning on from the phone
+
+    @Published var wakeReport: String?
+    @Published var wakeTesting = false
+
+    /// Turns Android's network-off standby off (or puts the original values back).
+    func setKeepNetwork(_ on: Bool) async -> Bool {
+        guard let host else { return false }
+        let d = UserDefaults.standard
+        for (name, wanted) in [("low_power_standby_enabled", "0"), ("wifi_sleep_policy", "2")] {
+            let saved = "original_" + name
+            if on {
+                guard let old = await ADB.shared.shell("settings get global \(name)", host: host) else { return false }
+                if d.string(forKey: saved) == nil {
+                    d.set(old.trimmingCharacters(in: .whitespacesAndNewlines), forKey: saved)
+                }
+                guard await ADB.shared.shell("settings put global \(name) \(wanted)", host: host) != nil else { return false }
+            } else {
+                let old = d.string(forKey: saved).flatMap { Int($0) }
+                let cmd = old.map { "settings put global \(name) \($0)" } ?? "settings delete global \(name)"
+                guard await ADB.shared.shell(cmd, host: host) != nil else { return false }
+                d.removeObject(forKey: saved)
+            }
+        }
+        return true
+    }
+
+    /// Turns the TV off, watches for a minute whether it stays on the network, and turns it on again.
+    func testWake() async {
+        guard let host, !wakeTesting else { return }
+        wakeTesting = true
+        defer { wakeTesting = false }
+        wakeReport = "מכבה את הסטרימר…"
+        let facts = await ADB.shared.shell("echo Android $(getprop ro.build.version.release) $(getprop ro.product.model); echo standby=$(settings get global low_power_standby_enabled) wifi=$(settings get global wifi_sleep_policy); dumpsys power | grep -E 'mIsEnabled|mSupportedConfig|mStandbyTimeoutConfig'", host: host) ?? "ADB לא ענה"
+        let remote = RemoteSession.shared
+        remote.press(.power)
+        let start = Date()
+        var lost: Int?
+        while Date().timeIntervalSince(start) < 60 {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            let t = Int(Date().timeIntervalSince(start))
+            wakeReport = "כבוי \(t) שניות מתוך 60…"
+            if await PortProbe.isOpen(host, 5555) { lost = nil } else if lost == nil { lost = t }
+        }
+        wakeReport = "מנסה להדליק…"
+        let ok = await remote.wake()
+        wakeReport = [
+            ok ? "✓ ההדלקה מהאייפון עובדת" : "✗ הסטרימר לא נדלק מהאייפון",
+            lost.map { "התנתק מהרשת אחרי כ-\($0) שנ׳" } ?? "נשאר ברשת כל הדקה",
+            facts.trimmingCharacters(in: .whitespacesAndNewlines),
+        ].joined(separator: "\n")
+    }
+
     func reboot() async {
         guard let host else { return }
         lastResult = "הסטרימר מופעל מחדש…"
@@ -136,5 +190,32 @@ final class Maintenance: ObservableObject {
         let due = store.lastAutoClean.map { Date().timeIntervalSince($0) > Double(store.autoCleanHours) * 3600 } ?? true
         guard due else { return }
         Task { await clean(silent: true) }
+    }
+}
+
+/// Is a TCP port answering?
+enum PortProbe {
+    static func isOpen(_ host: String, _ port: UInt16) async -> Bool {
+        let queue = DispatchQueue(label: "probe")
+        let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        return await withCheckedContinuation { cont in
+            var done = false
+            func finish(_ ok: Bool) {
+                guard !done else { return }
+                done = true
+                c.stateUpdateHandler = nil
+                c.cancel()
+                cont.resume(returning: ok)
+            }
+            c.stateUpdateHandler = { st in
+                switch st {
+                case .ready: finish(true)
+                case .failed, .waiting: finish(false)
+                default: break
+                }
+            }
+            c.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + 3) { finish(false) }
+        }
     }
 }

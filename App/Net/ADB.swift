@@ -292,26 +292,69 @@ final class ADB: ObservableObject {
         await mediaInfo(package: pkg, host: h)?.title
     }
 
+    // MARK: seeking (Helper/TVMedia.java – a tiny file run on the TV, nothing is installed)
+
+    private func helper(_ args: String, host h: String) async -> [String]? {
+        let path = "/data/local/tmp/tvremote_media_1.jar"
+        let cmd = "[ -s \(path) ] || echo \(Self.helperJar) | base64 -d > \(path); CLASSPATH=\(path) app_process / TVMedia \(args) 2>&1"
+        guard let out = await shell(cmd, host: h, timeout: 8),
+              let line = out.split(separator: "\n").first(where: { $0.hasPrefix("TVR ") }) else { return nil }
+        return line.split(separator: " ").dropFirst().map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private static func safe(_ pkg: String) -> String {
+        pkg.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_") }
+    }
+
+    /// Length in seconds of what is playing in that app.
+    func mediaDuration(package pkg: String, host h: String) async -> Double? {
+        guard let ms = (await helper("get \(Self.safe(pkg))", host: h))?.first.flatMap(Double.init), ms > 0 else { return nil }
+        return ms / 1000
+    }
+
+    /// Jumps to an exact position.
+    func seek(package pkg: String, to seconds: Double, host h: String) async -> Bool {
+        (await helper("seek \(Self.safe(pkg)) \(Int(seconds * 1000))", host: h))?.first == "ok"
+    }
+
+    private static let helperJar = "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"
+
     /// Title of what's playing, plus season/episode when the app puts them in its metadata.
     func mediaInfo(package pkg: String?, host h: String) async -> MediaInfo? {
-        guard let out = await shell("dumpsys media_session", host: h, timeout: 6) else { return nil }
+        guard let out = await shell("dumpsys media_session; echo; cat /proc/uptime", host: h, timeout: 6) else { return nil }
+        // Milliseconds since the TV booted – the clock that "updated=" uses.
+        let now = (out.split(separator: "\n").last?.split(separator: " ").first).flatMap { Double($0) }.map { $0 * 1000 }
         var currentPkg: String?
         var fallback: MediaInfo?
         var playing = false
+        var position: Double?
         for raw in out.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("package=") {
                 currentPkg = String(line.dropFirst(8))
                 playing = false
+                position = nil
             } else if line.contains("state=PlaybackState {state=") {
                 playing = ["{state=3", "{state=6", "{state=PLAYING", "{state=BUFFERING"].contains { line.contains($0) }
+                func number(_ name: String) -> Double? {
+                    guard let r = line.range(of: ", \(name)=") else { return nil }
+                    return Double(line[r.upperBound...].prefix { $0.isNumber || $0 == "." || $0 == "-" })
+                }
+                if let pos = number("position") {
+                    var ms = pos
+                    if let now, let at = number("updated"), let speed = number("speed"), speed > 0, now > at {
+                        ms += (now - at) * speed
+                    }
+                    position = max(0, ms / 1000)
+                }
             } else if line.contains("metadata:"), let r = line.range(of: "description=") {
                 var t = String(line[r.upperBound...])
                 if let comma = t.range(of: ", ") { t = String(t[..<comma.lowerBound]) }
                 t = t.trimmingCharacters(in: .whitespaces)
                 guard !t.isEmpty, t != "null" else { continue }
                 let ep = parseEpisodeTag(line)
-                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing)
+                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
+                                     package: currentPkg, position: position)
                 if let pkg, currentPkg == pkg { return info }
                 if fallback == nil { fallback = info }
             }
@@ -413,6 +456,8 @@ struct MediaInfo {
     var season: Int?
     var episode: Int?
     var playing = false
+    var package: String?
+    var position: Double?        // seconds
 }
 
 /// Finds "S13:E16" (what Nuvio sends), "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.

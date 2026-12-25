@@ -106,11 +106,17 @@ final class NowPlayingCenter {
             MPMediaItemPropertyTitle: item?.title ?? (RemoteSession.shared.currentApp.map { _ in "Nuvio" } ?? "שלט"),
             MPMediaItemPropertyArtist: item?.subtitle ?? (Store.shared.defaultDevice?.name ?? "טלוויזיה"),
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
-            MPNowPlayingInfoPropertyIsLiveStream: true,
         ]
+        let position = NowPlaying.shared.playback
+        if let position {
+            info[MPMediaItemPropertyPlaybackDuration] = position.duration
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position.current
+            info[MPNowPlayingInfoPropertyPlaybackRate] = position.playing ? 1.0 : 0.0
+        }
+        MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled = position != nil
         if let a = artwork, artworkKey == item?.key { info[MPMediaItemPropertyArtwork] = a }
         center.nowPlayingInfo = info
-        center.playbackState = .playing
+        center.playbackState = position?.playing == false ? .paused : .playing
 
         if let item, artworkKey != item.key, let url = item.posterURL {
             artworkKey = item.key
@@ -131,7 +137,14 @@ final class NowPlayingCenter {
         let c = MPRemoteCommandCenter.shared()
         let press: (Key) -> MPRemoteCommandHandlerStatus = { key in
             Task { @MainActor in
-                if await MediaLauncher.ensureConnected() { RemoteSession.shared.press(key) }
+                guard await MediaLauncher.ensureConnected() else { return }
+                let r = RemoteSession.shared
+                r.press(key)
+                if key == .playPause {
+                    NowPlaying.shared.playPausePressed(remote: r)
+                } else {
+                    await NowPlaying.shared.refreshSoon(remote: r)
+                }
             }
             return .success
         }
@@ -147,6 +160,15 @@ final class NowPlayingCenter {
         c.skipBackwardCommand.isEnabled = true
         c.skipBackwardCommand.preferredIntervals = [10]
         c.skipBackwardCommand.addTarget { _ in press(.rewind) }
+        c.changePlaybackPositionCommand.addTarget { event in
+            guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let seconds = e.positionTime
+            Task { @MainActor in
+                guard await MediaLauncher.ensureConnected() else { return }
+                await NowPlaying.shared.seek(to: seconds, remote: RemoteSession.shared)
+            }
+            return .success
+        }
         c.nextTrackCommand.isEnabled = false
         c.previousTrackCommand.isEnabled = false
     }
@@ -155,7 +177,8 @@ final class NowPlayingCenter {
         guard registered else { return }
         registered = false
         let c = MPRemoteCommandCenter.shared()
-        [c.togglePlayPauseCommand, c.playCommand, c.pauseCommand, c.skipForwardCommand, c.skipBackwardCommand]
+        [c.togglePlayPauseCommand, c.playCommand, c.pauseCommand, c.skipForwardCommand, c.skipBackwardCommand,
+         c.changePlaybackPositionCommand]
             .forEach { $0.removeTarget(nil); $0.isEnabled = false }
     }
 }

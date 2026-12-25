@@ -88,6 +88,37 @@ struct MaintenanceView: View {
                 }
 
                 Section {
+                    Toggle("הדלקה מהאייפון", isOn: Binding(
+                        get: { store.keepNetwork },
+                        set: { on in
+                            store.keepNetwork = on
+                            Task {
+                                if !(await m.setKeepNetwork(on)) {
+                                    store.keepNetwork = !on
+                                    m.wakeReport = "ההגדרה לא נשמרה – ה-ADB לא ענה"
+                                }
+                            }
+                        }))
+                    Button {
+                        Task { await m.testWake() }
+                    } label: {
+                        HStack {
+                            Label("בדיקת כיבוי והדלקה (דקה)", systemImage: "power")
+                            if m.wakeTesting { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(m.wakeTesting)
+                    if let r = m.wakeReport {
+                        Text(r).font(.footnote).foregroundStyle(.secondary)
+                        if !m.wakeTesting {
+                            Button("העתקת התוצאה") { UIPasteboard.general.string = r }
+                        }
+                    }
+                } footer: {
+                    Text("משאיר את הרשת של הסטרימר פעילה גם בכיבוי, כדי שאפשר יהיה להדליק אותו מהאייפון. צורך מעט יותר חשמל בכיבוי ולא משפיע על המהירות. כיבוי ההגדרה מחזיר את המצב המקורי.")
+                }
+
+                Section {
                     Toggle("ניקוי אוטומטי כשהשלט מתחבר", isOn: $store.autoClean)
                     if store.autoClean {
                         Picker("לכל היותר פעם ב-", selection: $store.autoCleanHours) {

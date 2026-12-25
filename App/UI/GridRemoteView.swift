@@ -220,7 +220,9 @@ struct WidgetContent: View {
         case .screenshot:
             ScreenshotTile()
         case .power:
-            KeyTile(symbol: "power", tint: Color(red: 1, green: 0.35, blue: 0.35)) { remote.press(.power) }
+            KeyTile(symbol: "power", tint: Color(red: 1, green: 0.35, blue: 0.35)) {
+                NotificationCenter.default.post(name: .powerTapped, object: nil)
+            }
         default:
             if let k = item.kind.key {
                 KeyTile(symbol: item.kind.symbol, repeats: item.kind.repeats) { remote.press(k) }

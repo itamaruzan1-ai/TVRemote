@@ -6,6 +6,8 @@ struct RemoteView: View {
     @Environment(\.scenePhase) private var phase
 
     @State private var showSettings = false
+    @State private var showPower = false
+    @State private var wakeFailed = false
     @State private var showKeyboard = false
     @State private var showShortcuts = false
     @State private var showGallery = false
@@ -93,6 +95,22 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showShortcuts) { NavigationStack { ShortcutsEditor() } }
         .sheet(isPresented: $showGallery) { WidgetGallery() }
+        .confirmationDialog(store.defaultDevice?.name ?? "הסטרימר", isPresented: $showPower, titleVisibility: .visible) {
+            Button("כיבוי") { remote.press(.power) }
+            if store.useADB {
+                Button("הפעלה מחדש") { Task { await Maintenance.shared.reboot() } }
+            }
+            Button("ביטול", role: .cancel) {}
+        }
+        .alert("הסטרימר לא עונה", isPresented: $wakeFailed) {
+            Button("אישור", role: .cancel) {}
+        } message: {
+            Text(store.keepNetwork
+                 ? "הוא התנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל."
+                 : "הוא מתנתק מהרשת בכיבוי. הדלק אותו מהשלט הרגיל, ואז הפעל: הגדרות ← ניקוי ותחזוקה ← הדלקה מהאייפון.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .powerTapped)) { _ in powerTapped() }
+        .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {
@@ -148,6 +166,17 @@ struct RemoteView: View {
         }
     }
 
+    // MARK: power
+
+    /// On: ask what to do. Asleep or unreachable: turn it on.
+    private func powerTapped() {
+        if remote.isConnected {
+            if remote.isOn { showPower = true } else { remote.press(.power) }
+        } else {
+            Task { if !(await remote.wake()) { wakeFailed = true } }
+        }
+    }
+
     // MARK: top bars
 
     private var topBar: some View {
@@ -158,7 +187,7 @@ struct RemoteView: View {
             Spacer()
             CircleKey(symbol: "power", size: 42, glyphSize: 17,
                       tint: remote.isConnected ? Color(red: 1, green: 0.33, blue: 0.33) : .white.opacity(0.4)) {
-                remote.press(.power)
+                powerTapped()
             }
         }
     }
@@ -211,7 +240,7 @@ struct RemoteView: View {
                 .background(Capsule().fill(Color(white: 0.17)))
             }
             Spacer(minLength: 0)
-            CircleKey(symbol: "power", size: 52, glyphSize: 19) { remote.press(.power) }
+            CircleKey(symbol: "power", size: 52, glyphSize: 19) { powerTapped() }
         }
         .environment(\.layoutDirection, .leftToRight)
     }
@@ -315,6 +344,7 @@ struct RemoteView: View {
     }
 
     private var statusText: String {
+        if remote.isWaking { return "מדליק…" }
         switch remote.status {
         case .connected:
             if let app = remote.currentApp { return "מחובר · \(friendlyName(app))" }
@@ -356,7 +386,7 @@ struct RemoteView: View {
                     .buttonStyle(.borderedProminent)
             case .offline(let msg):
                 Image(systemName: "wifi.exclamationmark").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                Text(msg.isEmpty ? "לא מחובר" : msg).foregroundStyle(.white.opacity(0.9))
+                Text(remote.isWaking ? "מדליק את הסטרימר…" : (msg.isEmpty ? "לא מחובר" : msg)).foregroundStyle(.white.opacity(0.9))
                 Text("מנסה שוב אוטומטית…").font(.footnote).foregroundStyle(.white.opacity(0.5))
                 Button("נסה עכשיו") { remote.connect(to: store.defaultDevice) }
                     .buttonStyle(.bordered)
@@ -402,4 +432,5 @@ struct TileStyle: ButtonStyle {
 
 extension Notification.Name {
     static let startLayoutEditing = Notification.Name("startLayoutEditing")
+    static let powerTapped = Notification.Name("powerTapped")
 }

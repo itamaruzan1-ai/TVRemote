@@ -269,6 +269,7 @@ enum MediaLauncher {
         let remote = RemoteSession.shared
         if remote.isConnected { return true }
         remote.connect(to: store.defaultDevice)
+        remote.knock()
         for _ in 0..<48 {
             if remote.isConnected { return true }
             try? await Task.sleep(nanoseconds: 250_000_000)

@@ -8,7 +8,7 @@ enum Key: Int {
     case volUp = 24, volDown = 25, power = 26
     case enter = 66, del = 67, menu = 82, search = 84
     case playPause = 85, next = 87, previous = 88, rewind = 89, fastForward = 90
-    case mute = 164, info = 165, captions = 175, settings = 176, assist = 219
+    case mute = 164, info = 165, captions = 175, settings = 176, assist = 219, wakeup = 224
 }
 
 enum Direction: Int { case startLong = 1, endLong = 2, short = 3 }
@@ -45,6 +45,43 @@ final class RemoteSession: ObservableObject {
     private var generation = 0
 
     var isConnected: Bool { status == .connected }
+
+    // MARK: waking
+
+    @Published private(set) var isWaking = false
+    private var knocker: FramedTLS?
+
+    /// In standby newer Android TVs close the remote port and listen only on 6465.
+    /// Connecting there brings the remote service back.
+    func knock() {
+        guard let host = device?.host, let identity = CertUtil.identity else { return }
+        knocker?.cancel()
+        let k = FramedTLS(host: host, port: 6465, identity: identity, queue: queue)
+        knocker = k
+        k.start()
+    }
+
+    /// Turns a sleeping TV on. False when it can't be reached over the network.
+    @MainActor
+    func wake() async -> Bool {
+        guard !isWaking else { return true }
+        isWaking = true
+        defer { isWaking = false; knocker?.cancel(); knocker = nil }
+        for i in 0..<10 {
+            if isConnected { break }
+            if i % 3 == 0 { knock() }
+            if status != .connecting { connect(to: device ?? Store.shared.defaultDevice) }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        guard isConnected else { return false }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        if !isOn {
+            press(.wakeup)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if !isOn { press(.power) }
+        }
+        return true
+    }
 
     // MARK: lifecycle
 

@@ -957,7 +957,7 @@ private struct Showcase: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.title2.bold()).padding(.horizontal, 20)
+            Text(title).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 20)
             if items.isEmpty {
                 Shimmer(corner: 24).frame(width: width, height: width * 1.5).frame(maxWidth: .infinity)
                 Shimmer().frame(width: 170, height: 18).frame(maxWidth: .infinity)

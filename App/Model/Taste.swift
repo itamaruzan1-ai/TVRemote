@@ -689,10 +689,10 @@ final class Taste: ObservableObject {
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
                 : await Self.official(h.id, kind)
             let what = kind == .movie ? ("הסרטים המובילים", "הסרטים החמים") : ("הסדרות המובילות", "הסדרות החמות")
-            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (ten.count >= 5 ? Self.inCountry(h.id) : " עכשיו")
+            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (ten.count >= 5 ? "" : " עכשיו")
             page.ten = ten.count >= 5 ? ten : await Self.hotNow(h.id, offer, kind)
             if let c = await TopCharts.shared.chart(h.id, movies: kind == .movie) {
-                page.note = c.trouble.map { "הדירוג היומי: " + $0 } ?? "הדירוג: Streaming Availability API"
+                page.note = c.trouble.map { "הדירוג היומי: " + $0 } ?? "הדירוג\(Self.inCountry(h.id)): Streaming Availability API"
             }
         }
         if page.ten.isEmpty { page.ten = Array(popular.prefix(10)) }
@@ -909,7 +909,7 @@ final class Taste: ObservableObject {
                 var ten = id == "top10" ? items : charts[id] ?? []
                 var name = title
                 if ten.count >= 5 {
-                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" + Self.inCountry(id) }
+                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" }
                 } else if id != "top10" {
                     // No published ranking today: what is hot there now.
                     ten = hots[id] ?? []
@@ -1133,7 +1133,7 @@ final class Taste: ObservableObject {
         }
     }
 
-    private static func inCountry(_ hub: String) -> String { TopCharts.services[hub]?.country == "il" ? " בישראל" : "" }
+    private static func inCountry(_ hub: String) -> String { TopCharts.services[hub]?.country == "il" ? " בישראל" : " בארה״ב" }
 
     /// The titles of a ranking, each with its place. One that isn't found leaves its place empty.
     nonisolated private static func charted(_ names: [IsraelHeat.Charted], _ kind: WatchKind) async -> [Candidate] {

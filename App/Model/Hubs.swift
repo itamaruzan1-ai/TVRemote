@@ -199,7 +199,7 @@ struct Hub: Identifiable {
                 .films("מאחורי הקסם", .titles(["Harry Potter 20th Anniversary: Return to Hogwarts|2022"])),
                 .shows("הסדרה", .titles(["Harry Potter|2026"])),
             ]),
-            Brand(id: "warner", title: "Warner Bros.", movies: .lists("with_companies=174"), logo: ("company/174", "Warner"), shelves: [
+            Brand(id: "warner", title: "Warner Bros.", movies: .lists("with_companies=174"), shelves: [
                 .films("שר הטבעות וההוביט", .sagas(["The Lord of the Rings Collection", "The Hobbit Collection"])),
                 .films("מטריקס, מקס הזועם וחולית", .sagas(["The Matrix Collection", "Mad Max Collection", "Dune Collection"])),
                 .films("לזמן את הרוע ו״זה״", .sagas(["The Conjuring Collection", "Annabelle Collection", "It Collection"])),

@@ -56,7 +56,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: "\u2800"      # an invisible letter: no word under the widgets
+        CFBundleDisplayName: "שלט"
         CFBundleDevelopmentRegion: he
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

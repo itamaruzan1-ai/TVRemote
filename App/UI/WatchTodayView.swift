@@ -9,6 +9,8 @@ struct WatchTodayView: View {
     @StateObject private var flow = PlayFlow()
     @State private var tab: Tab = .discover
     @State private var filter: WatchFilter = .all       // kept here: it outlives a switch between movies and series
+    @State private var hub: String?                     // the page of one streaming service
+    @State private var brand: String?                   // and of one studio in it
     @Namespace private var bar
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var trip: FlightPage.Trip?
@@ -19,8 +21,12 @@ struct WatchTodayView: View {
         ZStack {
         NavigationStack(path: $path) {
             ZStack {
-                if tab == .discover {
-                    DiscoverView(kind: kind, filter: $filter, open: open, play: { flow.ask($0) })
+                if tab == .discover, let h = Hub.find(hub) {
+                    HubView(hub: h, kind: kind, chosen: $hub, brand: $brand, open: open, play: { flow.ask($0) })
+                        .id(h.id + kind.rawValue)
+                        .transition(.opacity)
+                } else if tab == .discover {
+                    DiscoverView(kind: kind, filter: $filter, hub: $hub, open: open, play: { flow.ask($0) })
                         .id(kind)
                         .transition(.opacity)
                 } else {
@@ -419,6 +425,227 @@ private struct PosterTile: View {
     }
 }
 
+// MARK: - shelves
+
+/// One shelf: a title and a row of posters. In a ranking each poster has its number behind it.
+private struct RailRow: View {
+    let id: String
+    let title: String
+    let items: [MediaMatch]
+    var logo: URL?
+    var badge: String?
+    var symbol: String?
+    var places: [String: Int] = [:]
+    let open: (MediaMatch, String) -> Void
+    let play: (MediaMatch) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if let symbol { Image(systemName: symbol).font(.title3) }
+                if let badge {
+                    ChannelBadge(logo: logo, number: badge)
+                } else if let logo {
+                    Poster(url: logo)
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                Text(title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(items) { m in
+                        numbered(m)
+                            .scrollTransition(axis: .horizontal) { v, phase in
+                                v.scaleEffect(phase.isIdentity ? 1 : 0.88).opacity(phase.isIdentity ? 1 : 0.5)
+                            }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 206)
+        }
+        .task(id: places) { await Novelty.shared.look(items.filter { places[$0.id] != nil }) }
+    }
+
+    @ViewBuilder private func numbered(_ m: MediaMatch) -> some View {
+        if let place = places[m.id] {
+            HStack(alignment: .top, spacing: -18) {          // a little of the digit is behind the poster
+                tile(m).zIndex(1)
+                OutlineNumber(number: place, height: 112).padding(.top, 58)
+            }
+        } else {
+            tile(m)
+        }
+    }
+
+    private func tile(_ m: MediaMatch) -> some View {
+        PosterTile(match: m, spot: id + m.id, width: 116, open: { open(m, id + m.id) }, play: { play(m) })
+    }
+}
+
+// MARK: - a page for one service
+
+/// The services' own icons. The chosen one stands out, and a tap on it goes back.
+private struct ServiceRow: View {
+    let kind: WatchKind
+    @Binding var chosen: String?
+    @State private var logos: [String: URL] = [:]
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(Hub.all) { h in
+                        Button {
+                            Haptics.tick()
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { chosen = chosen == h.id ? nil : h.id }
+                        } label: {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(h.tint)
+                                Text(h.title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(4)
+                                if let l = logos[h.id] { Poster(url: l) }
+                            }
+                            .frame(width: 62, height: 62)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(.white.opacity(chosen == h.id ? 0.95 : 0.14), lineWidth: chosen == h.id ? 2.5 : 1))
+                            .opacity(chosen == nil || chosen == h.id ? 1 : 0.55)
+                        }
+                        .buttonStyle(TileStyle())
+                        .id(h.id)
+                        .accessibilityLabel(h.title)
+                        .accessibilityAddTraits(chosen == h.id ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .onAppear { if let chosen { proxy.scrollTo(chosen, anchor: .center) } }
+        }
+        .task { logos = await Taste.shared.hubLogos(kind) }
+    }
+}
+
+/// One streaming service, arranged like its own app: leaders, brands, shelves.
+private struct HubView: View {
+    let hub: Hub
+    let kind: WatchKind
+    @Binding var chosen: String?
+    @Binding var brand: String?
+    let open: (MediaMatch, String) -> Void
+    let play: (MediaMatch) -> Void
+
+    @State private var page: Taste.HubPage?
+    @State private var front: String?
+
+    private var brands: [Hub.Brand] { hub.brands.filter { $0.source(kind) != nil } }
+    private var inside: Hub.Brand? { brands.first { $0.id == brand } }
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            top
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    if let page, page.ten.isEmpty {
+                        Text("אין כרגע חיבור לרשימות של \(hub.title)").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).padding(.top, 120)
+                    } else {
+                        Showcase(title: page?.title ?? inside?.title ?? hub.title, items: page?.ten ?? [], front: $front, open: open, play: play)
+                    }
+                    if inside == nil && !brands.isEmpty { tiles }
+                    ForEach(page?.rails ?? []) { r in
+                        RailRow(id: r.id, title: r.title, items: r.items.map(\.match), open: open, play: play)
+                    }
+                }
+                .padding(.vertical, 10)
+            }
+            .id(brand)                      // a brand starts from its top
+            .transition(.opacity)
+            .scrollIndicators(.hidden)
+            .sharpScrollEdges()
+        }
+        .background {
+            LinearGradient(stops: [.init(color: hub.tint, location: 0), .init(color: hub.tint.opacity(0.35), location: 0.45), .init(color: .clear, location: 0.85)],
+                           startPoint: .top, endPoint: .bottom)
+                .background(Color.black)
+                .ignoresSafeArea()
+        }
+        .task(id: brand) {
+            page = nil
+            front = nil
+            let p = await Taste.shared.hub(hub, brand: inside, kind)
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.82)) {
+                page = p
+                front = p.ten.first?.id
+            }
+        }
+        .onChange(of: chosen) { _, _ in brand = nil }
+    }
+
+    /// Back, and the other services beside it.
+    private var top: some View {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.tick()
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { if inside != nil { brand = nil } else { chosen = nil } }
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(.white.opacity(0.14)))
+            }
+            .buttonStyle(TileStyle())
+            .padding(.leading, 20)
+            .accessibilityLabel(inside != nil ? "חזרה ל-\(hub.title)" : "חזרה לגילוי")
+            ServiceRow(kind: kind, chosen: $chosen)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var tiles: some View {
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(brands) { b in
+                Button {
+                    Haptics.tick()
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { brand = b.id }
+                } label: { BrandTile(brand: b) }
+                    .buttonStyle(TileStyle())
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+}
+
+/// A studio's name in white on a quiet tile.
+private struct BrandTile: View {
+    let brand: Hub.Brand
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+            if let image {
+                Image(uiImage: image).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
+                    .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 16)
+            } else {
+                Text(brand.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(8)
+            }
+        }
+        .frame(height: 66)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .task { if let u = await Taste.shared.brandLogo(brand) { image = await Pictures.shared.load(u) } }
+        .accessibilityLabel(brand.title)
+    }
+}
+
 // MARK: - discovery
 
 /// What is popular today in a turning row of posters, categories to wander through, and shelves.
@@ -426,6 +653,7 @@ private struct PosterTile: View {
 private struct DiscoverView: View {
     let kind: WatchKind
     @Binding var filter: WatchFilter
+    @Binding var hub: String?
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
@@ -469,7 +697,13 @@ private struct DiscoverView: View {
                     Showcase(title: home ? (kind == .movie ? "10 הסרטים המובילים היום" : "10 הסדרות המובילות היום") : filter == .israeli && kind == .series ? "חמים עכשיו" : "\(filter.emoji) \(filter.title) – המובילים",
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
-                    if home { shelves }
+                    if home {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("שירותי הסטרימינג").font(.title3.bold()).padding(.horizontal, 20)
+                            ServiceRow(kind: kind, chosen: $hub)
+                        }
+                        shelves
+                    }
                     if boxShelf.count >= 3 { rail("box", "שוברי הקופות", boxShelf.map(\.match)) }
                     ForEach(israelRails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo, badge: r.badge) }
                     if !grid.isEmpty || !home {
@@ -653,46 +887,7 @@ private struct DiscoverView: View {
 
     private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil, symbol: String? = nil,
                       places: [String: Int] = [:]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                if let symbol { Image(systemName: symbol).font(.title3) }
-                if let badge {
-                    ChannelBadge(logo: logo, number: badge)
-                } else if let logo {
-                    Poster(url: logo)
-                        .frame(width: 30, height: 30)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                Text(title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .padding(.horizontal, 20)
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(items) { m in
-                        numbered(tile(m, in: id, width: 116), places[m.id])
-                            .scrollTransition(axis: .horizontal) { v, phase in
-                                v.scaleEffect(phase.isIdentity ? 1 : 0.88).opacity(phase.isIdentity ? 1 : 0.5)
-                            }
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: 206)
-        }
-        .task(id: places) { await Novelty.shared.look(items.filter { places[$0.id] != nil }) }
-    }
-
-    /// A title of a ranking has its number standing behind the poster, a little of it hidden.
-    @ViewBuilder private func numbered(_ poster: some View, _ place: Int?) -> some View {
-        if let place {
-            HStack(alignment: .top, spacing: -18) {
-                poster.zIndex(1)
-                OutlineNumber(number: place, height: 112).padding(.top, 58)
-            }
-        } else {
-            poster
-        }
+        RailRow(id: id, title: title, items: items, logo: logo, badge: badge, symbol: symbol, places: places, open: open, play: play)
     }
 
     private func tile(_ m: MediaMatch, in rail: String, width: CGFloat?) -> some View {

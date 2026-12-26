@@ -613,6 +613,125 @@ final class Taste: ObservableObject {
     ]
     private var providers: [WatchKind: [(id: Int, name: String, logo: String?)]] = [:]
 
+    // MARK: the page of one service
+
+    struct HubPage {
+        var title = ""
+        var ten: [Candidate] = []
+        var rails: [Rail] = []
+    }
+    private var hubKept: [String: (date: Date, page: HubPage)] = [:]
+    private var hubLogoKept: [String: URL] = [:]
+
+    /// The logos of all the services, as TMDB has them.
+    func hubLogos(_ kind: WatchKind) async -> [String: URL] {
+        await loadProviders(kind)
+        var out: [String: URL] = [:]
+        for h in Hub.all { if let s = Self.services[h.id], let l = lookup(s, kind).logo { out[h.id] = l } }
+        return out
+    }
+
+    /// The brand's logo, only when the number really belongs to that brand.
+    func brandLogo(_ b: Hub.Brand) async -> URL? {
+        guard let l = b.logo else { return nil }
+        if let k = hubLogoKept[l.path] { return k }
+        guard let d = await TMDB.get("/\(l.path)"), let name = d["name"] as? String, name.localizedCaseInsensitiveContains(l.name),
+              let path = d["logo_path"] as? String, let url = URL(string: "https://image.tmdb.org/t/p/w300\(path)") else { return nil }
+        hubLogoKept[l.path] = url
+        return url
+    }
+
+    /// The ten leaders and the shelves of a service, or of one brand in it.
+    func hub(_ h: Hub, brand: Hub.Brand?, _ kind: WatchKind) async -> HubPage {
+        let key = h.id + "|" + (brand?.id ?? "") + "|" + kind.rawValue
+        if let k = hubKept[key], Date().timeIntervalSince(k.date) < 6 * 3600 { return k.page }
+        guard let service = Self.services[h.id] else { return HubPage() }
+        await loadProviders(kind)
+        let offer = lookup(service, kind).query.components(separatedBy: "&sort_by").first ?? ""
+        let k = kind.tmdb, votes = kind == .movie ? 60 : 15
+
+        /// A list with what it didn't say itself: the most popular first, and not by titles nobody voted for.
+        func full(_ q: String) -> String {
+            q + (q.contains("sort_by") ? "" : "&sort_by=popularity.desc") + (q.contains("vote_count.gte") ? "" : "&vote_count.gte=\(votes)")
+        }
+        func load(_ source: Hub.Source) async -> [Candidate] {
+            switch source {
+            case .lists(let q): return await Self.twoPages(k, full(q))
+            case .service(let q): return await Self.twoPages(k, full(offer + "&" + q))
+            case .sagas(let names): return kind == .movie ? await Self.sagas(names) : []
+            }
+        }
+
+        var page = HubPage(), plans: [(String, Hub.Source)] = []
+        var popular: [Candidate] = []
+        if let brand, let source = brand.source(kind) {
+            popular = await load(source)
+            page.title = "המובילים של \(brand.title)"
+            if case .lists(let q) = source {
+                let old = kind == .movie ? "primary_release_date.lte=2003-12-31" : "first_air_date.lte=2008-12-31"
+                plans = [
+                    ("חדשים", .lists(q + "&" + Hub.since(1100, kind))),
+                    ("האהובים ביותר", .lists(q + "&sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 1000 : 150)")),
+                    ("שכולם ראו", .lists(q + "&sort_by=vote_count.desc")),
+                    ("קלאסיקות", .lists(q + "&" + old)),
+                ]
+            }
+        } else {
+            popular = await Self.twoPages(k, full(offer))
+            plans = h.shelves(kind).map { ($0.title, $0.source) }
+            let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
+                : Self.chartNames[h.id] == nil ? [] : await Self.charted(await IsraelHeat.chart(Self.chartNames[h.id] ?? "", kind), kind)
+            let what = kind == .movie ? ("הסרטים המובילים", "הסרטים הפופולריים") : ("הסדרות המובילות", "הסדרות הפופולריות")
+            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(h.title)" + (h.id == "netflix" && ten.count >= 5 ? " ישראל" : "")
+            if ten.count >= 5 { page.ten = ten }
+        }
+        if page.ten.isEmpty { page.ten = Array(popular.prefix(10)) }
+
+        var got: [Int: [Candidate]] = [:]
+        await withTaskGroup(of: (Int, [Candidate]).self) { group in
+            for (i, plan) in plans.enumerated() { group.addTask { (i, await load(plan.1)) } }
+            for await (i, list) in group { got[i] = list }
+        }
+        // A title stands on the first shelf that has it.
+        var used = Set(page.ten.map(\.id))
+        func rail(_ i: Int, _ title: String, _ items: [Candidate]) {
+            var mine = Set<String>()
+            let left = items.filter { !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(20)
+            guard left.count >= 4 else { return }
+            used.formUnion(left.map(\.id))
+            page.rails.append(Rail(id: "hub\(key)\(i)", title: title, items: Array(left)))
+        }
+        for (i, plan) in plans.enumerated() { rail(i, plan.0, got[i] ?? []) }
+        rail(99, brand == nil ? "עוד פופולריים" : "עוד מ-\(brand?.title ?? "")", popular)
+        if !page.ten.isEmpty { hubKept[key] = (Date(), page) }
+        return page
+    }
+
+    nonisolated private static func twoPages(_ kind: String, _ query: String) async -> [Candidate] {
+        async let a = discover(kind, query, page: 1)
+        async let b = discover(kind, query, page: 2)
+        return await a + b
+    }
+
+    /// The films of whole series, by the name of the series, each in its order.
+    nonisolated private static func sagas(_ names: [String]) async -> [Candidate] {
+        await withTaskGroup(of: (Int, [Candidate]).self) { group in
+            for (i, name) in names.enumerated() {
+                group.addTask {
+                    let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+                    guard let found = await TMDB.get("/search/collection?query=\(q)")?["results"] as? [[String: Any]],
+                          let id = (found.first { ($0["name"] as? String) == name } ?? found.first)?["id"] as? Int,
+                          let parts = await TMDB.get("/collection/\(id)?language=he-IL")?["parts"] as? [[String: Any]] else { return (i, []) }
+                    return (i, parts.compactMap { Candidate($0, kind: "movie") }.filter { $0.votes > 20 }
+                        .sorted { ($0.match.year ?? "") < ($1.match.year ?? "") })
+                }
+            }
+            var got: [Int: [Candidate]] = [:]
+            for await (i, list) in group { got[i] = list }
+            return got.sorted { $0.key < $1.key }.flatMap(\.value)
+        }
+    }
+
     private func loadProviders(_ kind: WatchKind) async {
         guard providers[kind] == nil, let j = await TMDB.get("/watch/providers/\(kind.tmdb)?watch_region=US"),
               let list = j["results"] as? [[String: Any]] else { return }

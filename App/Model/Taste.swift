@@ -13,6 +13,7 @@ struct Candidate: Identifiable, Hashable {
     /// Hebrew, or made in Israel: some Israeli shows are listed under another language.
     let isIsraeli: Bool
     var reason: String?
+    var place: Int?             // in a ranking
 
     static func == (a: Candidate, b: Candidate) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
@@ -91,7 +92,7 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "נצפים עכשיו בנטפליקס ישראל"),
+        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
         ("buzz", "מדוברים בישראל עכשיו"), ("wish", "אקשן, הרפתקה ונוסטלגיה"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
@@ -296,6 +297,7 @@ final class Taste: ObservableObject {
         let items: [Candidate]
         var badge: String?       // a channel: its number, where the logo doesn't come
         var shelf = ""          // its place in Shelves
+        var ranked = false      // the first ten carry their numbers
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -681,7 +683,7 @@ final class Taste: ObservableObject {
         func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
         let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
         var plans: [Plan?] = [
-            list("top10", "נצפים עכשיו בנטפליקס ישראל", ""),
+            list("top10", kind == .movie ? "10 הסרטים המובילים בנטפליקס ישראל" : "10 הסדרות המובילות בנטפליקס ישראל", ""),
             kind == .movie ? list("buzz", "מדוברים בישראל עכשיו", "") : nil,
             service("netflix"), service("apple"), list("he", "ישראלי", ""),
             service("hbo"), list("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", fresh), service("disney"), service("mgm"),
@@ -709,7 +711,7 @@ final class Taste: ObservableObject {
         let all = plans.compactMap { $0 }.filter { !off.contains(shelf($0.id)) }.enumerated()
             .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }.map(\.element)
 
-        var got: [String: [Candidate]] = [:]
+        var got: [String: [Candidate]] = [:], charts: [String: [Candidate]] = [:]
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
@@ -726,17 +728,34 @@ final class Taste: ObservableObject {
                     continue
                 }
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
+                if let name = Self.chartNames[id] {
+                    group.addTask { (id, 0, await Self.charted(await IsraelHeat.chart(name, kind), kind)) }
+                }
             }
             var pages: [String: [Int: [Candidate]]] = [:]
             for await (id, page, items) in group { pages[id, default: [:]][page] = items }
+            charts = pages.compactMapValues { $0[0] }
             for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
         }
         func rail(_ id: String, _ title: String, _ logo: URL?, _ items: [Candidate]) -> Rail? {
             // A ranking is shown whole, whatever stands elsewhere.
-            if id == "top10" {
-                guard items.count >= 4 else { return nil }
-                used.formUnion(items.map(\.id))
-                return Rail(id: kind.rawValue + id, title: title, logo: logo, items: items, shelf: id)
+            if id == "top10" || (id != "netflix" && Self.services[id] != nil) {
+                var ten = id == "top10" ? items : charts[id] ?? []
+                var name = title
+                if ten.count >= 5 {
+                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.services[id]?.title ?? "")" }
+                } else if id != "top10" {
+                    // No published ranking today: the ten most popular of the service, by TMDB.
+                    ten = items.prefix(10).enumerated().map { i, c in var c = c; c.place = i + 1; return c }
+                    name = "10 \(kind == .movie ? "הסרטים הפופולריים" : "הסדרות הפופולריות") ב-\(Self.services[id]?.title ?? "")"
+                }
+                guard ten.count >= 4 else { return nil }
+                used.formUnion(ten.map(\.id))
+                // The rest of what is popular there goes on after the ten, without numbers.
+                var met = Set(ten.map(\.id))
+                let more = id == "top10" ? [] : items.filter { !skip.contains($0.id) && !used.contains($0.id) && met.insert($0.id).inserted }.prefix(10)
+                used.formUnion(more.map(\.id))
+                return Rail(id: kind.rawValue + id, title: name, logo: logo, items: ten + more, shelf: id, ranked: true)
             }
             var mine = Set<String>()
             // Israeli titles have a page of their own; these shelves are of the rest of the world.
@@ -869,19 +888,34 @@ final class Taste: ObservableObject {
 
     /// What Israel watches on Netflix this week, in Netflix's order.
     nonisolated private static func netflixIsrael(_ kind: WatchKind) async -> [Candidate] {
-        let names = await IsraelHeat.netflix(kind)
-        return await withTaskGroup(of: (Int, Candidate?).self) { group in
-            for (i, name) in names.enumerated() {
+        await charted(await IsraelHeat.netflix(kind).enumerated().map { .init(place: $0.offset + 1, name: $0.element, year: nil) }, kind)
+    }
+
+    /// The services with a published daily ranking, by their name there.
+    nonisolated private static let chartNames = ["apple": "apple-tv", "hbo": "hbo-max", "disney": "disney", "prime": "amazon-prime",
+                                                 "paramount": "paramount-plus", "hulu": "hulu"]
+
+    /// The titles of a ranking, each with its place. One that isn't found leaves its place empty.
+    nonisolated private static func charted(_ names: [IsraelHeat.Charted], _ kind: WatchKind) async -> [Candidate] {
+        await withTaskGroup(of: (Int, Candidate?).self) { group in
+            for t in names {
                 group.addTask {
-                    let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
-                    // Several titles share a name: the one people look up now is the one on the list.
+                    func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+                    let q = t.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? t.name
                     let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
-                    return (i, found.prefix(8).max { $0.popularity < $1.popularity })
+                    // Several titles share a name: the exact one of the right year, else the one people look up now.
+                    let exact = found.filter { plain($0.original) == plain(t.name) }
+                    let dated = exact.filter { c in t.year.map { abs((c.match.year.flatMap(Int.init) ?? 0) - $0) <= 1 } ?? false }
+                    let from = !dated.isEmpty ? dated : !exact.isEmpty ? exact : Array(found.prefix(8))
+                    var best = from.max { $0.popularity < $1.popularity }
+                    best?.place = t.place
+                    return (t.place, best)
                 }
             }
             var got: [Int: Candidate] = [:]
             for await (i, c) in group { got[i] = c }
-            return got.sorted { $0.key < $1.key }.map(\.value)
+            var once = Set<String>()
+            return got.sorted { $0.key < $1.key }.map(\.value).filter { once.insert($0.id).inserted }
         }
     }
 

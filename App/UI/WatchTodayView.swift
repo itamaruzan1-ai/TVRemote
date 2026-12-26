@@ -627,19 +627,21 @@ private struct DiscoverView: View {
             .padding(.horizontal, 20)
         }
         ForEach(rows(mine)) { r in
-            rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil)
+            rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places)
         }
     }
 
     private struct Row: Identifiable {
         let id: String, shelf: String, title: String, logo: URL?, items: [MediaMatch]
+        var places: [String: Int] = [:]
     }
 
     /// The shelves from the net and the ones of the phone itself, in the chosen order.
     private func rows(_ mine: [MediaMatch]) -> [Row] {
         let order = Shelves.order, off = Shelves.hidden
         var out = taste.rails.map { r in
-            Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match))
+            Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match),
+                places: r.ranked ? Dictionary(r.items.compactMap { c in c.place.map { (c.id, $0) } }) { a, _ in a } : [:])
         }
         if !mine.isEmpty { out.append(Row(id: "mine", shelf: "mine", title: "הרשימה שלי", logo: nil, items: mine)) }
         let again = taste.again(kind)
@@ -649,7 +651,8 @@ private struct DiscoverView: View {
             .sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
     }
 
-    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil, symbol: String? = nil) -> some View {
+    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil, symbol: String? = nil,
+                      places: [String: Int] = [:]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 if let symbol { Image(systemName: symbol).font(.title3) }
@@ -666,7 +669,7 @@ private struct DiscoverView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { m in
-                        tile(m, in: id, width: 116)
+                        numbered(tile(m, in: id, width: 116), places[m.id])
                             .scrollTransition(axis: .horizontal) { v, phase in
                                 v.scaleEffect(phase.isIdentity ? 1 : 0.88).opacity(phase.isIdentity ? 1 : 0.5)
                             }
@@ -676,6 +679,19 @@ private struct DiscoverView: View {
             }
             .scrollIndicators(.hidden)
             .frame(height: 206)
+        }
+        .task(id: places) { await Novelty.shared.look(items.filter { places[$0.id] != nil }) }
+    }
+
+    /// A title of a ranking has its number standing behind the poster, a little of it hidden.
+    @ViewBuilder private func numbered(_ poster: some View, _ place: Int?) -> some View {
+        if let place {
+            HStack(alignment: .top, spacing: -18) {
+                poster.zIndex(1)
+                OutlineNumber(number: place, height: 112).padding(.top, 58)
+            }
+        } else {
+            poster
         }
     }
 

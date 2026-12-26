@@ -483,6 +483,36 @@ enum IsraelHeat {
         return [:]
     }
 
+    struct Charted: Sendable { let place: Int; let name: String; let year: Int? }
+
+    /// The day's top ten of a streaming service in the world, as FlixPatrol publishes it.
+    /// Empty when the page can't be read or is not of these days.
+    static func chart(_ service: String, _ kind: WatchKind) async -> [Charted] {
+        guard let html = await page("https://flixpatrol.com/top10/\(service)/"),
+              let day = matches("\\bon\\s+(?:<[^>]*>\\s*)*([A-Z][a-z]+ \\d{1,2}, 20\\d\\d)", in: html).first else { return [] }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMMM d, yyyy"
+        guard let date = f.date(from: day), Date().timeIntervalSince(date) < 6 * 86400 else { return [] }
+        // From the heading of this kind to the next heading.
+        let head = kind == .movie ? "Movies" : "TV Shows"
+        for part in matches("TOP\\s+\(head)\\s*(?:<[^>]*>\\s*)*on\\b(.*?)(?=TOP\\s+(?:Movies|TV Shows)|$)", in: html) {
+            var out: [Charted] = [], met = Set<String>()
+            for link in matches("(href=\"(?:https://flixpatrol\\.com)?/title/[^\"]+\"[^>]*>.*?)</a>", in: part) {
+                guard let slug = matches("/title/([^\"/]+)", in: link).first, met.insert(slug).inserted else { continue }
+                let text = plain(link.replacingOccurrences(of: "^[^>]*>", with: "", options: .regularExpression))
+                    .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
+                // A number after the name tells it from an older one of the same name.
+                let year = matches("-((?:19[3-9]|20[0-3])\\d)(?:-\\d)?$", in: slug).first.flatMap(Int.init)
+                out.append(Charted(place: out.count + 1, name: text ?? slug.replacingOccurrences(of: "-(?:19[3-9]|20[0-3])\\d(?:-\\d)?$", with: "", options: .regularExpression)
+                    .replacingOccurrences(of: "-", with: " "), year: year))
+                if out.count == 10 { break }
+            }
+            if out.count >= 5 { return out }
+        }
+        return []
+    }
+
     /// Netflix's own weekly top ten in Israel, in English, first to last. Empty when the page can't be read.
     static func netflix(_ kind: WatchKind) async -> [String] {
         guard let html = await page("https://www.netflix.com/tudum/top10/israel" + (kind == .series ? "/tv" : "")) else { return [] }

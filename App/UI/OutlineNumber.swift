@@ -12,6 +12,7 @@ struct OutlineNumber: View {
         let p = path, box = p.boundingRect
         p.stroke(.white, style: StrokeStyle(lineWidth: 1.8, lineJoin: .miter))      // empty inside
             .frame(width: box.width, height: box.height)
+            .environment(\.layoutDirection, .leftToRight)      // drawn shapes are mirrored in a Hebrew screen
             .accessibilityHidden(true)
     }
 

@@ -50,7 +50,7 @@ enum IsraelHeat {
     static func interest(_ names: [String], _ kind: WatchKind) async -> [String: Double] {
         let kinds = kind == .series ? ["סדרת טלוויזיה", "תוכנית טלוויזיה", "תכנית טלוויזיה"] : ["סרט"]
         let words = kind == .series ? ["סדרת", "תוכנית", "תכנית", "סדרה", "television", "TV "] : ["סרט", "film"]
-        let titles = Array(Set(names.filter { !$0.contains("|") && !$0.isEmpty })).flatMap { n in [n] + kinds.map { "\(n) (\($0))" } }
+        let titles = Array(Set(names.filter { !$0.contains("|") && !$0.contains("&") && !$0.isEmpty })).flatMap { n in [n] + kinds.map { "\(n) (\($0))" } }
         var days: [String: [Double]] = [:], told: [String: String] = [:]
         await withTaskGroup(of: [[String: Any]].self) { group in
             for start in stride(from: 0, to: titles.count, by: 50) {

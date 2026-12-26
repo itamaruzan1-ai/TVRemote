@@ -169,7 +169,7 @@ private final class PosterArt: ObservableObject {
     }
 }
 
-/// Popcorn bursts out from behind the poster while the TV gets ready.
+/// Popcorn bursts out from behind the poster and fills the bottom of the screen while the TV gets ready.
 /// When the movie really plays, the poster turns once, grows, and lands on "now playing" in the remote.
 private struct LaunchShow: View {
     let match: MediaMatch
@@ -401,14 +401,14 @@ private struct LaunchShow: View {
     }
 }
 
-/// Kernels fly out in bursts from behind the poster and fall off the screen. All of it is behind the poster: nothing ever covers the picture.
+/// Kernels fly out in bursts from behind the poster. Some fall off the screen, others fill a heap at the bottom. All of it is behind the poster: nothing ever covers the picture.
 private struct PopcornStorm: View {
     let start: Date
     let stop: Date?
     let now: Date
     let origin: Double
 
-    private static let perWave = 14         // about a third of them never pop
+    private static let perWave = 9          // about a third of them never pop
 
     /// Different in every launch, steady while it runs.
     static func seed(_ start: Date) -> Double {
@@ -437,9 +437,10 @@ private struct PopcornStorm: View {
             let t = now.timeIntervalSince(start) - 0.35
             let last = stop.map { $0.timeIntervalSince(start) - 0.35 } ?? .infinity
             guard t > 0 else { return }
-            let kernels = KernelArt.images.map { ctx.resolve(Image(uiImage: $0)) }
+            let kernels = KernelArt.images[0].map { ctx.resolve(Image(uiImage: $0)) }
             let waves = Self.waves(until: min(t, last))
             shower(ctx, size, t, last, waves, kernels)
+            heap(ctx, size, t, last)
             atGlass(ctx, size, t, last, kernels)
         }
         .allowsHitTesting(false)
@@ -468,6 +469,64 @@ private struct PopcornStorm: View {
             c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
             if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
             c.draw(kernels[k % 3], in: KernelArt.large)
+        }
+    }
+
+    // MARK: the heap
+
+    private struct Place { let x, y, angle, scale: Double; let kind, shade: Int }
+    private static var cache: (seed: Double, size: CGSize, places: [Place])?
+    private static let heapPerWave = 5
+
+    /// Every place in the finished heap: close rows under a gentle mound, lowest first, a little uneven.
+    /// Kernels take them in this order, so it is solid at every moment. Worked out once per launch.
+    private static func places(_ size: CGSize, _ seed: Double) -> [Place] {
+        if let c = cache, c.seed == seed, c.size == size { return c.places }
+        let w = Double(size.width), h = Double(size.height)
+        var list: [(order: Double, place: Place)] = []
+        var n = 0
+        for row in 0..<13 {
+            let up = 4 + Double(row) * 12
+            var x = row % 2 == 0 ? -6.0 : 3.5
+            while x < w + 8 {
+                let u = (x / w - 0.5) * 2
+                let top = 54 + 80 * pow(max(0, cos(u * .pi / 2)), 0.95) + 5 * sin(x * 0.045 + 1.7)
+                if up < top {
+                    let order = up + 30 * random(n, 41, seed) - 26 * cos(u * 1.4)
+                    list.append((order, Place(x: x + 8 * (random(n, 42, seed) - 0.5), y: h - up - 7 * (random(n, 43, seed) - 0.5),
+                                              angle: 360 * random(n, 44, seed), scale: 0.86 + 0.42 * random(n, 45, seed),
+                                              kind: n % 3, shade: up < 24 ? 2 : up < 52 ? 1 : 0)))
+                }
+                n += 1
+                x += 19
+            }
+        }
+        let places = list.sorted { $0.order < $1.order }.map(\.place)
+        cache = (seed, size, places)
+        return places
+    }
+
+    private func heap(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double) {
+        let images = KernelArt.images.map { $0.map { ctx.resolve(Image(uiImage: $0)) } }
+        let gravity = size.height * 1.6
+        for (i, p) in Self.places(size, Self.seed(start)).enumerated() {
+            let wave = i / Self.heapPerWave
+            let begins = Self.time(ofWave: wave)
+            if begins > t { break }
+            let launch = begins + 0.16 * random(wave, 32) + 0.25 * random(i, 46)
+            let s = t - launch
+            guard s > 0, launch <= last else { continue }
+            let flight = 1.0 + 0.6 * random(i, 47)
+            let u = min(s, flight)
+            let up = (origin - p.y + 0.5 * gravity * flight * flight) / flight
+            var y = origin - up * u + 0.5 * gravity * u * u
+            let landed = s - flight
+            if landed > 0, landed < 0.2 { y -= 5 * sin(landed / 0.2 * .pi) }
+            var c = ctx
+            c.translateBy(x: size.width / 2 + (p.x - size.width / 2) * u / flight, y: y)
+            c.rotate(by: .degrees(p.angle + 500 * (random(i, 48) - 0.5) * (u - flight)))
+            c.scaleBy(x: p.scale, y: p.scale)
+            c.draw(images[landed > 0 ? p.shade : 0][p.kind], in: KernelArt.small)
         }
     }
 
@@ -505,7 +564,7 @@ private struct PopcornPop: View {
             Canvas { ctx, size in
                 let t = timeline.date.timeIntervalSince(start) - 0.22
                 guard t > 0, t < 1.5 else { return }
-                let kernels = KernelArt.images.map { ctx.resolve(Image(uiImage: $0)) }
+                let kernels = KernelArt.images[0].map { ctx.resolve(Image(uiImage: $0)) }
                 for i in 0..<16 {
                     let s = t - Double(i % 5) * 0.04
                     guard s > 0 else { continue }
@@ -537,11 +596,16 @@ private enum KernelArt {
     static let small = CGRect(x: -20, y: -20, width: 40, height: 40)
     static let large = CGRect(x: -80, y: -80, width: 160, height: 160)
 
-    static let images: [UIImage] = (0..<3).map(draw)
+    /// [shade][kind]: deeper in the heap is a little darker.
+    static let images: [[UIImage]] = [1.0, 0.93, 0.86].map { light in (0..<3).map { draw($0, light) } }
 
-    private static func draw(_ kind: Int) -> UIImage {
-        let cream = UIColor(red: 1, green: 0.96, blue: 0.82, alpha: 1)
-        let butter = UIColor(red: 1, green: 0.84, blue: 0.45, alpha: 1)
+    private static func draw(_ kind: Int, _ light: CGFloat) -> UIImage {
+        let cream = UIColor(red: light, green: 0.96 * light, blue: 0.82 * light, alpha: 1)
+        let butter = UIColor(red: light, green: 0.84 * light, blue: 0.45 * light, alpha: 1)
+        var dots: [(size: CGFloat, x: CGFloat, y: CGFloat, color: UIColor)] = [
+            (15, 1, 3, butter), (16, -7, -2, cream), (kind == 1 ? 18 : 14, 6, -5, cream),
+        ]
+        if kind != 2 { dots.append((13, 0, -9, cream)) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = false
@@ -549,15 +613,21 @@ private enum KernelArt {
             let c = r.cgContext
             c.translateBy(x: 80, y: 80)
             c.scaleBy(x: 4, y: 4)
-            func dot(_ size: CGFloat, _ x: CGFloat, _ y: CGFloat, _ color: UIColor) {
-                color.setFill()
-                c.fillEllipse(in: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
+            // A soft brown edge underneath, so kernels stand apart in the heap.
+            let brown = [UIColor(red: 0.25, green: 0.11, blue: 0.03, alpha: 0.55).cgColor,
+                         UIColor(red: 0.25, green: 0.11, blue: 0.03, alpha: 0).cgColor] as CFArray
+            if let shadow = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: brown, locations: [0, 1]) {
+                for d in dots {
+                    let at = CGPoint(x: d.x, y: d.y)
+                    c.drawRadialGradient(shadow, startCenter: at, startRadius: d.size * 0.375,
+                                         endCenter: at, endRadius: d.size / 2 + 3.2, options: [.drawsBeforeStartLocation])
+                }
             }
-            dot(15, 1, 3, butter)
-            dot(16, -7, -2, cream)
-            dot(kind == 1 ? 18 : 14, 6, -5, cream)
-            if kind != 2 { dot(13, 0, -9, cream) }
-            dot(6, kind == 0 ? 2 : -3, 0, butter.withAlphaComponent(0.7))
+            dots.append((6, kind == 0 ? 2 : -3, 0, butter.withAlphaComponent(0.7)))
+            for d in dots {
+                d.color.setFill()
+                c.fillEllipse(in: CGRect(x: d.x - d.size / 2, y: d.y - d.size / 2, width: d.size, height: d.size))
+            }
         }
     }
 }

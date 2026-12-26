@@ -11,6 +11,12 @@ enum IsraelHeat {
         ("בודקת", 4), ("מטכליסטים", 4), ("מטכ\"ליסטים", 4), ("הבוזגלוס", 3.5), ("חיים של קוקו", 3), ("אל עצמי", 3),
         ("לא קרה כלום", 3), ("הישרדות", 3),
     ]
+    /// The cinema of 2025-2026: the box office, the Ophir awards (best film: "עצמאות") and Israeli cinema day.
+    private static let films: [(String, Double)] = [
+        ("קופה ראשית – הסרט", 5), ("עצמאות", 5), ("האהבות שלנו", 4), ("לשחרר את שולי סאן", 4), ("חינה אמריקאית", 3.5), ("הבדחן", 3.5),
+        ("ההילולה 2", 3.5), ("ההילולה 2: החתונה", 3.5), ("גבעה 338", 3), ("שמים וארץ", 2.5), ("תמונות יפואיות 2", 2.5), ("מאמא", 2.5),
+        ("הביתה!", 2.5), ("ואהבת", 2.5), ("בחורים טובים 3", 2.5), ("פינק ליידי", 2.5), ("לקרוא את לוליטה בטהרן", 2), ("ליגה של גדולים", 2),
+    ]
     /// TMDB numbers of shows that a search by name could miss.
     static let known: [String: Int] = ["הבריחה": 336913]
     private static let pressSince = Date(timeIntervalSince1970: 1_798_243_200)      // 26.12.2026
@@ -18,15 +24,17 @@ enum IsraelHeat {
     /// Name → how hot. Names are cleaned with `key`.
     static func signs(_ kind: WatchKind) async -> [String: Sign] {
         var out: [String: Sign] = [:]
-        if kind == .series {
+        do {
             let fade = max(0, 1 - Date().timeIntervalSince(pressSince) / (200 * 86400))
-            for (name, w) in press where fade > 0 { out[key(name)] = Sign(weight: w * fade, sure: true) }
+            for (name, w) in kind == .series ? press : films where fade > 0 { out[key(name)] = Sign(weight: w * fade, sure: true) }
         }
         async let read = wikipedia(kind)
         async let rated = kind == .series ? ratings() : [:]
         async let keshet = kind == .series ? mako() : []
         async let public11 = kind == .series ? kan() : []
         async let reshet = kind == .series ? reshet13() : []
+        async let sold = kind == .movie ? tickets() : [:]
+        async let showing = kind == .movie ? inCinemas() : []
         async let searched = trends()
         for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
         for list in await [keshet, public11] {
@@ -36,6 +44,9 @@ enum IsraelHeat {
         }
         // On air now, not ranked: less than a place among the most watched.
         for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 2.5), sure: true) }
+        for (name, s) in await sold { out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false)) }
+        // Every film on show in the country, so only names that are known to be Israeli gain from it.
+        for name in await showing { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 2, sure: out[name]?.sure ?? false) }
         // Actors and singers are in it too, so it lifts titles that are there and never looks one up by itself.
         for (name, volume) in await searched {
             out[name] = Sign(weight: (out[name]?.weight ?? 0) + min(4, 1 + 0.8 * log10(max(1, Double(volume) / 100))), sure: out[name]?.sure ?? false)
@@ -48,7 +59,8 @@ enum IsraelHeat {
 
     /// The other way round: for titles already in hand, how much Israel reads about each in two weeks, and is it rising.
     static func interest(_ names: [String], _ kind: WatchKind) async -> [String: Double] {
-        let kinds = kind == .series ? ["סדרת טלוויזיה", "תוכנית טלוויזיה", "תכנית טלוויזיה"] : ["סרט"]
+        let year = Calendar.current.component(.year, from: Date())
+        let kinds = kind == .series ? ["סדרת טלוויזיה", "תוכנית טלוויזיה", "תכנית טלוויזיה"] : ["סרט", "סרט, \(year)", "סרט, \(year - 1)"]
         let words = kind == .series ? ["סדרת", "תוכנית", "תכנית", "סדרה", "television", "TV "] : ["סרט", "film"]
         let titles = Array(Set(names.filter { !$0.contains("|") && !$0.contains("&") && !$0.isEmpty })).flatMap { n in [n] + kinds.map { "\(n) (\($0))" } }
         var days: [String: [Double]] = [:], told: [String: String] = [:]
@@ -107,7 +119,10 @@ enum IsraelHeat {
         r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
                    forHTTPHeaderField: "User-Agent")
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return String(decoding: d, as: UTF8.self)
+        if let s = String(data: d, encoding: .utf8) { return s }
+        // Older Israeli sites still write in the Windows alphabet.
+        let hebrew = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.windowsHebrew.rawValue)))
+        return String(data: d, encoding: hebrew) ?? String(decoding: d, as: UTF8.self)
     }
 
     private static func plain(_ html: String) -> String {
@@ -191,6 +206,34 @@ enum IsraelHeat {
             if !out.contains(name) { out.append(name) }
         }
         return Array(out.prefix(8))
+    }
+
+    /// The hundred Israeli films with the most tickets sold, kept up to date on the Hebrew Wikipedia.
+    /// A million tickets weigh about 4, a hundred thousand 1.5; an old success counts for half.
+    private static func tickets() async -> [String: Sign] {
+        let name = "מאה_הסרטים_הישראליים_הנצפים_ביותר_בכל_הזמנים"
+        guard let path = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let html = await page("https://he.wikipedia.org/wiki/" + path) else { return [:] }
+        let now = Calendar.current.component(.year, from: Date())
+        var out: [String: Sign] = [:]
+        for row in matches("<tr[^>]*>(.*?)</tr>", in: html) {
+            let cells = matches("<td[^>]*>(.*?)</td>", in: row).map {
+                plain($0).split(separator: "\n").joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // number, name, director, year, tickets
+            guard cells.count >= 5, let year = Int(cells[3].prefix(4)), (1930...now + 1).contains(year),
+                  let sold = Double(cells[4].prefix { $0.isNumber || $0 == "," }.filter(\.isNumber)), sold > 1000 else { continue }
+            let w = max(0, 2.2 * log10(sold / 20000)) * (now - year > 10 ? 0.5 : 1)
+            out[key(cells[1])] = Sign(weight: w, sure: now - year <= 10)
+        }
+        return out
+    }
+
+    /// Names on the page of what is on in the cinemas. Everything written there comes along; only exact names count.
+    private static func inCinemas() async -> [String] {
+        guard let html = await page("https://www.seret.co.il/movies/index.asp?catCase=2") else { return [] }
+        let names = plain(html).split(separator: "\n").map { key(String($0)) }.filter { $0.count > 1 && $0.count < 45 }
+        return Array(Set(names))
     }
 
     /// What Israel searched for on Google this week, entertainment only: name → how many searches.

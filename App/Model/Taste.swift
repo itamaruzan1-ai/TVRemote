@@ -774,6 +774,15 @@ final class Taste: ObservableObject {
             for q in [WatchFilter.israeliKnown, WatchFilter.israeliHot] {
                 for n in pages { group.addTask { await discover(kind.tmdb, q, page: n) } }
             }
+            // This year's films and last year's: hardly anyone voted for them yet.
+            if kind == .movie && page == 1 {
+                let from = Calendar.current.component(.year, from: Date()) - 1
+                for n in 1...3 {
+                    group.addTask {
+                        await discover("movie", "with_origin_country=IL&with_original_language=he&with_runtime.gte=65&primary_release_date.gte=\(from)-01-01&sort_by=popularity.desc", page: n)
+                    }
+                }
+            }
             for await list in group { for c in list { all[c.id] = c } }
         }
         func names(_ c: Candidate) -> [String] { [IsraelHeat.key(c.match.title), IsraelHeat.key(c.original)] }
@@ -806,6 +815,13 @@ final class Taste: ObservableObject {
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))
             let told = c.match.overview?.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
+            if kind == .movie {
+                // What was in the cinemas lately leads. A new film nobody heard of gets nothing for being new.
+                let warm = heat[c.id] ?? 0
+                let fresh = warm > 0.8 || c.votes >= 8 ? max(0, 3 - age) : -1.5
+                return 0.6 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
+                    - 0.12 * min(age, 30) + (told ? 0.5 : 0) + warm + (age < 3 ? fresh : 0)
+            }
             return 1.2 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
                 - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (heat[c.id] ?? 0)
         }

@@ -740,7 +740,9 @@ final class Taste: ObservableObject {
                 return Rail(id: kind.rawValue + id, title: title, logo: logo, items: items, shelf: id)
             }
             var mine = Set<String>()
-            let left = items.filter { !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
+            // Israeli titles have a page of their own; these shelves are of the rest of the world.
+            let world = ["wish", "moods"].contains(shelf(id))
+            let left = items.filter { !(world && $0.isIsraeli) && !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
             guard left.count >= 4 else { return nil }
             used.formUnion(left.map(\.id))
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))
@@ -927,13 +929,27 @@ final class Taste: ObservableObject {
     func israeliShelves() async -> [Rail] {
         _ = await Self.israeli(.series, page: 1)
         var out = Self.israelRails + (await Self.years(.series))
-        let old = await israeliClassics()
+        let grew = await nostalgia(.series), mine = Set(grew.map(\.id))
+        if grew.count >= 4 { out.append(Rail(id: "ilnostalgia", title: "נוסטלגיה", items: grew)) }
+        let old = await israeliClassics().filter { !mine.contains($0.id) }
         if old.count >= 4 { out.append(Rail(id: "ilclassic", title: "קלאסיקות שכולם מכירים", items: Array(old.prefix(18)))) }
         return out
     }
 
     /// The shelves of the Israeli films, year after year.
-    func israeliFilmYears() async -> [Rail] { await Self.years(.movie) }
+    func israeliFilmYears() async -> [Rail] {
+        let grew = await nostalgia(.movie)
+        return (await Self.years(.movie)) + (grew.count >= 4 ? [Rail(id: "ilnostalgiafilms", title: "נוסטלגיה", items: grew)] : [])
+    }
+
+    /// Israeli titles of the years up to 2008, by a fixed list.
+    private func nostalgia(_ kind: WatchKind) async -> [Candidate] {
+        if let k = nostalgiaKept[kind] { return k }
+        let items = await Self.found(IsraelHeat.nostalgia(kind), kind.tmdb) { $0.isIsraeli && ($0.match.year.flatMap(Int.init) ?? 9999) <= 2008 }
+        if !items.isEmpty { nostalgiaKept[kind] = items }
+        return items
+    }
+    private var nostalgiaKept: [WatchKind: [Candidate]] = [:]
 
     /// A shelf for each year: series, this one and the two before; films, down to 2020. A new year adds itself once it has enough.
     private static func years(_ kind: WatchKind) async -> [Rail] {

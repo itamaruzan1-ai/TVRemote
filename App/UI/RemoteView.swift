@@ -377,11 +377,11 @@ struct RemoteView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
-            if let at = sleep.at {
+            if let time = sleep.label {
                 Button { showPower = true } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "moon.fill")
-                        Text(at.formatted(date: .omitted, time: .shortened)).monospacedDigit()
+                        Text(time).monospacedDigit()
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color(red: 0.72, green: 0.7, blue: 1))

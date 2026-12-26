@@ -7,12 +7,34 @@ final class SleepTimer: ObservableObject {
 
     enum Mode: Equatable { case minutes(Int), end }
 
-    @Published private(set) var mode: Mode?
-    @Published private(set) var at: Date?           // when it turns off
+    @Published private(set) var mode: Mode? { didSet { save() } }
+    @Published private(set) var at: Date? { didSet { save() } }          // when it turns off
     @Published private(set) var failed = false
 
     private static let file = "/data/local/tmp/tvremote_sleep"
     private var moving = false
+    private let key = "sleepTimer"
+
+    /// The streamer goes on counting when the app is closed, so the app has to remember that too.
+    init() {
+        guard let v = UserDefaults.standard.array(forKey: key) as? [Double], v.count == 2, v[1] > Date().timeIntervalSince1970 else { return }
+        mode = v[0] > 0 ? .minutes(Int(v[0])) : .end
+        at = Date(timeIntervalSince1970: v[1])
+    }
+
+    private func save() {
+        guard let mode, let at else { UserDefaults.standard.removeObject(forKey: key); return }
+        var n = 0
+        if case .minutes(let m) = mode { n = m }
+        UserDefaults.standard.set([Double(n), at.timeIntervalSince1970], forKey: key)
+    }
+
+    /// "23:40", or "at the end" while a pause makes the time unknown.
+    var label: String? {
+        guard let at else { return nil }
+        if mode == .end && !NowPlaying.shared.isPlaying { return "בסוף" }
+        return at.formatted(date: .omitted, time: .shortened)
+    }
 
     func set(_ m: Mode) async {
         failed = false

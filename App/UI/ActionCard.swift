@@ -166,7 +166,7 @@ struct PowerCard: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "moon.fill").foregroundStyle(Color(red: 0.62, green: 0.6, blue: 1))
-                    Text(sleep.at.map { "ייכבה ב-\($0.formatted(date: .omitted, time: .shortened))" } ?? "טיימר שינה")
+                    Text(sleep.label.map { $0 == "בסוף" ? "ייכבה בסוף" : "ייכבה ב-\($0)" } ?? "טיימר שינה")
                         .contentTransition(.numericText())
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)

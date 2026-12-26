@@ -109,6 +109,9 @@ struct NowPlayingDetail: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                         .animation(.easeInOut(duration: 0.3), value: item.overview)
+                    if item.autoTranslated {
+                        Text("תורגם אוטומטית מאנגלית").font(.caption).foregroundStyle(.white.opacity(0.45))
+                    }
                 }
                 .padding(.horizontal)
             }

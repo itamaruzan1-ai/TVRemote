@@ -369,7 +369,10 @@ struct TitlePage: View {
             if let n = d["number_of_seasons"] as? Int, n > 0 { facts = [n == 1 ? "עונה אחת" : "\(n) עונות"] }
         }
         if overview == nil, let en = await TMDB.get(path + "?language=en-US"),
-           let o = en["overview"] as? String, !o.isEmpty { overview = o }
+           let o = en["overview"] as? String, !o.isEmpty {
+            overview = o
+            if let he = await HebrewText.translate(o) { withAnimation(.easeInOut(duration: 0.3)) { overview = he } }
+        }
     }
 }
 

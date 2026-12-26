@@ -1,11 +1,13 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 struct NowPlayingItem: Equatable {
     var title: String
     var originalTitle: String?
     var subtitle: String?        // year, or "עונה 1 · פרק 3 – name"
     var overview: String?
+    var autoTranslated = false
     var posterURL: URL?
     var backdropURL: URL?
     var rating: Double?
@@ -52,10 +54,17 @@ final class NowPlaying: ObservableObject {
     func start(remote: RemoteSession) {
         stop()
         guard store.nowPlaying else { item = nil; return }
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self, weak remote] _ in
+        var seconds = 0
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak remote] _ in
+            seconds += 1
+            let n = seconds
             Task { @MainActor in
                 guard let self, let remote else { return }
-                await self.refresh(remote: remote)
+                if n % 15 == 0 { await self.refresh(remote: remote); return }
+                // While you look at the remote: play/pause every other second, every second after a key.
+                guard self.item != nil, UIApplication.shared.applicationState == .active,
+                      n % 2 == 0 || Date().timeIntervalSince(remote.lastKeyAt) < 3 else { return }
+                await self.quickState(remote: remote)
             }
         }
         Task { await refresh(remote: remote) }
@@ -85,6 +94,35 @@ final class NowPlaying: ObservableObject {
         isPlaying = false
     }
 
+    private var expected: (playing: Bool, date: Date)?
+    private var checking = false
+
+    /// The TV needs a moment to act on play/pause; until then what was pressed counts.
+    private func settled(_ playing: Bool) -> Bool {
+        if let e = expected {
+            if e.playing != playing, Date().timeIntervalSince(e.date) < 2.5 { return e.playing }
+            expected = nil
+        }
+        return playing
+    }
+
+    /// Only play/pause and position – one short question to the TV.
+    private func quickState(remote: RemoteSession) async {
+        guard store.useADB, remote.isConnected, !checking, let host = store.defaultDevice?.host else { return }
+        checking = true
+        defer { checking = false }
+        guard let info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host) else { return }
+        let playing = settled(info.playing)
+        if isPlaying != playing { isPlaying = playing }
+        guard var p = playback, p.package == info.package, let pos = info.position else { return }
+        // Publish only real changes: a pause, or a jump.
+        guard p.playing != playing || abs(p.current - pos) > 3 else { return }
+        p.position = pos
+        p.playing = playing
+        p.date = Date()
+        playback = p
+    }
+
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
         guard let info, let pkg = info.package, let pos = info.position else { playback = nil; return }
         let key = "\(pkg):\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
@@ -99,7 +137,7 @@ final class NowPlaying: ObservableObject {
             durationReads += 1
         }
         playback = duration > 0
-            ? PlaybackPosition(package: pkg, position: pos, duration: duration, playing: info.playing) : nil
+            ? PlaybackPosition(package: pkg, position: pos, duration: duration, playing: settled(info.playing)) : nil
     }
 
     /// Jump to a point in the movie (dragging the bar in Control Center).
@@ -120,6 +158,7 @@ final class NowPlaying: ObservableObject {
     /// Flip the play/pause glyph right away, then correct it from the TV's real state.
     func playPausePressed(remote: RemoteSession) {
         isPlaying.toggle()
+        expected = (isPlaying, Date())
         if var p = playback {
             p.position = p.current
             p.date = Date()
@@ -135,7 +174,7 @@ final class NowPlaying: ObservableObject {
         var info: MediaInfo?
         if store.useADB, let host = store.defaultDevice?.host {
             info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host)
-            isPlaying = info?.playing ?? false
+            isPlaying = settled(info?.playing ?? false)
             await updatePlayback(info, host: host)
         } else {
             playback = nil
@@ -146,6 +185,7 @@ final class NowPlaying: ObservableObject {
             if w.key != lastKey {
                 lastKey = w.key
                 item = await enrich(w)
+                translateOverview()
             }
             return
         }
@@ -161,6 +201,7 @@ final class NowPlaying: ObservableObject {
                                     season: info.season, episode: info.episode, episodeTitle: nil,
                                     poster: nil, key: key)
                 item = await enrich(base)
+                translateOverview()
             }
             return
         }
@@ -168,6 +209,16 @@ final class NowPlaying: ObservableObject {
         // Nothing is playing. Once may be the gap between episodes; leaving the app is final.
         misses += 1
         if misses >= 2 || AppLauncher.isHome(remote.currentApp) { clear() }
+    }
+
+    /// No one wrote this synopsis in Hebrew: show the English one, then swap in a translation.
+    private func translateOverview() {
+        guard let now = item, let text = now.overview, !HebrewText.isHebrew(text) else { return }
+        Task {
+            guard let he = await HebrewText.translate(text), item?.key == now.key else { return }
+            item?.overview = he
+            item?.autoTranslated = true
+        }
     }
 
     // MARK: next episode
@@ -404,6 +455,11 @@ final class NowPlaying: ObservableObject {
                     item.overview = text(ep["overview"])
                     item.backdropURL = img(ep["still_path"], "w780") ?? item.backdropURL
                     item.runtime = ep["runtime"] as? Int ?? item.runtime
+                }
+                if item.overview == nil, let tid = w.traktID, !store.traktClientID.isEmpty,
+                   let (data, code) = await Trakt.get("/shows/\(tid)/seasons/\(s)/episodes/\(e)/translations/he", auth: false), code == 200,
+                   let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                    item.overview = list.lazy.compactMap { text($0["overview"]) }.first
                 }
                 if item.overview == nil, let en = await tmdb(path, ["language": "en-US"]) {
                     item.overview = text(en["overview"])

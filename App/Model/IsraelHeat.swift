@@ -35,6 +35,8 @@ enum IsraelHeat {
         async let reshet = kind == .series ? reshet13() : []
         async let sold = kind == .movie ? tickets() : [:]
         async let showing = kind == .movie ? inCinemas() : []
+        async let wanted = kind == .movie ? lookedUp() : []
+        async let latest = kind == .series ? newSeries() : []
         async let searched = trends()
         for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
         for list in await [keshet, public11] {
@@ -45,6 +47,14 @@ enum IsraelHeat {
         // On air now, not ranked: less than a place among the most watched.
         for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 2.5), sure: true) }
         for (name, s) in await sold { out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false)) }
+        for (i, t) in (await wanted).enumerated() {
+            let k = key(t.hebrew)
+            out[k] = Sign(weight: (out[k]?.weight ?? 0) + 3.5 - 0.1 * Double(i), sure: out[k]?.sure ?? false)
+        }
+        for t in (await latest).prefix(15) {
+            let k = key(t.hebrew)
+            out[k] = Sign(weight: max(out[k]?.weight ?? 0, 1.5), sure: true)
+        }
         // Every film on show in the country, so only names that are known to be Israeli gain from it.
         for name in await showing { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 2, sure: out[name]?.sure ?? false) }
         // Actors and singers are in it too, so it lifts titles that are there and never looks one up by itself.
@@ -238,6 +248,39 @@ enum IsraelHeat {
             out[key(s.name)] = Sign(weight: w, sure: now - s.year <= 10)
         }
         return out
+    }
+
+    /// A title on seret.co.il, under its two names.
+    struct Listed: Sendable { let hebrew: String; let english: String }
+
+    /// What visitors of the site looked up most in the past week: films that are on now, or soon. First to last.
+    static func lookedUp() async -> [Listed] {
+        Array(await listed("https://www.seret.co.il/movies/index.asp?catCase=19", "s_movies\\.asp\\?MID=").prefix(20))
+    }
+
+    /// The Israeli series, newest first.
+    static func newSeries() async -> [Listed] {
+        Array(await listed("https://www.seret.co.il/series/israeliseries.asp", "s_series\\.asp\\?SID=").prefix(28))
+    }
+
+    /// In the lists each title is linked twice, once in each language. The menus have only the Hebrew name.
+    private static func listed(_ address: String, _ link: String) async -> [Listed] {
+        guard let html = await page(address),
+              let re = try? NSRegularExpression(pattern: "<a\\b[^>]*" + link + "(\\d+)[^>]*>(.*?)</a>", options: [.dotMatchesLineSeparators, .caseInsensitive]) else { return [] }
+        var order: [String] = [], hebrew: [String: String] = [:], english: [String: String] = [:]
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let a = Range(m.range(at: 1), in: html), let b = Range(m.range(at: 2), in: html) else { continue }
+            let id = String(html[a])
+            let name = plain(String(html[b])).split(separator: "\n").joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard name.count > 1, name.count < 80 else { continue }
+            if name.range(of: "\\p{Hebrew}", options: .regularExpression) != nil {
+                if hebrew[id] == nil { hebrew[id] = name }
+            } else if name.range(of: "[A-Za-z]", options: .regularExpression) != nil, english[id] == nil {
+                english[id] = name
+                order.append(id)
+            }
+        }
+        return order.compactMap { id in hebrew[id].map { Listed(hebrew: $0, english: english[id] ?? "") } }
     }
 
     /// Names on the page of what is on in the cinemas. Everything written there comes along; only exact names count.

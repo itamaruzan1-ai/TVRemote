@@ -91,7 +91,7 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "מומלץ בשבילך"), ("like", "כי ראית / כי אהבת"), ("netflix", "Netflix"), ("apple", "Apple TV"),
+        ("mine", "הרשימה שלי"), ("you", "מומלץ בשבילך"), ("like", "כי ראית / כי אהבת"), ("buzz", "מדוברים בישראל עכשיו"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
         ("hulu", "Hulu"), ("genres", "ז׳אנרים לפי הטעם שלך"),
@@ -101,7 +101,13 @@ enum Shelves {
     static var order: [String] {
         let saved = (UserDefaults.standard.string(forKey: orderKey) ?? "").split(separator: ",").map(String.init)
         let known = all.map(\.id)
-        return saved.filter(known.contains) + known.filter { !saved.contains($0) }
+        var out = saved.filter(known.contains)
+        // A shelf that is new since the last arrangement goes where it stands by default, after its neighbour.
+        for (i, id) in known.enumerated() where !out.contains(id) {
+            let before = known[..<i].last { out.contains($0) }.flatMap { out.firstIndex(of: $0) }
+            out.insert(id, at: before.map { $0 + 1 } ?? 0)
+        }
+        return out
     }
     static var hidden: Set<String> { Set((UserDefaults.standard.string(forKey: hiddenKey) ?? "").split(separator: ",").map(String.init)) }
     /// Changes with every rearrangement.
@@ -640,6 +646,7 @@ final class Taste: ObservableObject {
         func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
         let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
         var plans: [Plan?] = [
+            kind == .movie ? list("buzz", "מדוברים בישראל עכשיו", "") : nil,
             service("netflix"), service("apple"), list("he", "ישראלי", ""),
             service("hbo"), list("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", fresh), service("disney"), service("mgm"),
             list("best", "הטובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)"),
@@ -663,6 +670,10 @@ final class Taste: ObservableObject {
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
+                if id == "buzz" {
+                    group.addTask { (id, 1, await Self.lookedUp()) }
+                    continue
+                }
                 if id == "he" {
                     group.addTask { (id, 1, await Self.israeli(kind, page: 1)) }
                     continue
@@ -835,6 +846,46 @@ final class Taste: ObservableObject {
         let lead = sorted.filter { recent($0) == 0 } + sorted.filter { recent($0) == 1 }
         let led = Set(lead.map(\.id))
         return lead + sorted.filter { !led.contains($0.id) }
+    }
+
+    /// The films Israelis look up this week.
+    nonisolated private static func lookedUp() async -> [Candidate] {
+        let year = Calendar.current.component(.year, from: Date())
+        return await found(await IsraelHeat.lookedUp(), "movie") { ($0.match.year.flatMap(Int.init) ?? 0) >= year - 2 }
+    }
+
+    /// Titles by their Hebrew name, else by the English one, in the order of the list.
+    nonisolated private static func found(_ names: [IsraelHeat.Listed], _ kind: String,
+                                          where fits: @escaping @Sendable (Candidate) -> Bool) async -> [Candidate] {
+        await withTaskGroup(of: (Int, Candidate?).self) { group in
+            for (i, t) in names.enumerated() {
+                group.addTask {
+                    let he = IsraelHeat.key(t.hebrew), en = IsraelHeat.key(t.english).lowercased()
+                    func search(_ s: String) async -> [Candidate] {
+                        guard !s.isEmpty else { return [] }
+                        let q = s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
+                        return await list("/search/\(kind)?query=\(q)", kind: kind).filter(fits)
+                    }
+                    if let c = await search(t.hebrew).first(where: { IsraelHeat.key($0.match.title) == he || IsraelHeat.key($0.original) == he }) { return (i, c) }
+                    let more = await search(t.english)
+                    return (i, more.first { IsraelHeat.key($0.original).lowercased() == en } ?? more.first)
+                }
+            }
+            var got: [Int: Candidate] = [:]
+            for await (i, c) in group { got[i] = c }
+            var once = Set<String>()
+            return got.sorted { $0.key < $1.key }.map(\.value).filter { once.insert($0.id).inserted }
+        }
+    }
+
+    private var newKept: (date: Date, items: [Candidate])?
+
+    /// New Israeli series, newest first.
+    func newIsraeli() async -> [Candidate] {
+        if let k = newKept, Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
+        let items = await Self.found(await IsraelHeat.newSeries(), "tv") { $0.isIsraeli }
+        if !items.isEmpty { newKept = (Date(), items) }
+        return items
     }
 
     private var boxKept: (date: Date, items: [Candidate])?

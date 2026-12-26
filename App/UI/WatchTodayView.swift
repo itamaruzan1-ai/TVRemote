@@ -363,6 +363,25 @@ private struct SearchPage: View {
 }
 
 /// A poster with its name; holding it plays, saves or tells more.
+/// "עונה חדשה" at the foot of a poster.
+private struct NewLabel: View {
+    let id: String
+    let size: CGFloat
+    @ObservedObject private var novelty = Novelty.shared
+
+    var body: some View {
+        if let text = novelty.labels[id] {
+            Text(text)
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, size * 0.75)
+                .padding(.vertical, size * 0.32)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6, style: .continuous).fill(Color(red: 0.82, green: 0.13, blue: 0.17)))
+                .transition(.opacity)
+        }
+    }
+}
+
 private struct PosterTile: View {
     let match: MediaMatch
     let spot: String
@@ -379,6 +398,7 @@ private struct PosterTile: View {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay { Poster(url: match.poster, points: 115) }
+                    .overlay(alignment: .bottom) { NewLabel(id: match.id, size: 11) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .spot(spot)
                 VStack(alignment: .leading, spacing: 1) {
@@ -589,8 +609,6 @@ private struct DiscoverView: View {
     @ViewBuilder
     private var shelves: some View {
         let mine = taste.wantList.filter { $0.type == kind.rawValue }
-        let order = Shelves.order, mineAt = order.firstIndex(of: "mine") ?? 0
-        let cut = taste.rails.firstIndex { (order.firstIndex(of: $0.shelf) ?? 99) > mineAt } ?? taste.rails.count
         if taste.rails.isEmpty {
             ForEach(0..<2, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 12) {
@@ -608,9 +626,50 @@ private struct DiscoverView: View {
             }
             .padding(.horizontal, 20)
         }
-        ForEach(taste.rails[..<cut]) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
-        if !mine.isEmpty && !Shelves.hidden.contains("mine") { rail("mine", "הרשימה שלי", mine) }
-        ForEach(taste.rails[cut...]) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
+        ForEach(rows(mine)) { r in
+            if r.shelf == "top10" { ranking(r) } else { rail(r.id, r.title, r.items, logo: r.logo) }
+        }
+    }
+
+    private struct Row: Identifiable {
+        let id: String, shelf: String, title: String, logo: URL?, items: [MediaMatch]
+        var places: [Int] = []
+    }
+
+    /// The shelves from the net and the ones of the phone itself, in the chosen order.
+    private func rows(_ mine: [MediaMatch]) -> [Row] {
+        let order = Shelves.order, off = Shelves.hidden
+        var out = taste.rails.map { r in
+            Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match), places: r.items.enumerated().map { $1.place ?? $0 + 1 })
+        }
+        if !mine.isEmpty { out.append(Row(id: "mine", shelf: "mine", title: "הרשימה שלי", logo: nil, items: mine)) }
+        let again = taste.again(kind)
+        if again.count >= 4 { out.append(Row(id: "again" + kind.rawValue, shelf: "again", title: "לצפות שוב", logo: nil, items: again)) }
+        func place(_ r: Row) -> Int { order.firstIndex(of: r.shelf) ?? 99 }
+        return out.filter { !off.contains($0.shelf) }.enumerated()
+            .sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
+    }
+
+    /// A published top ten: each poster with its number standing behind it.
+    private func ranking(_ r: Row) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(r.title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(zip(r.items, r.places)), id: \.0.id) { m, n in
+                        HStack(alignment: .top, spacing: -18) {
+                            tile(m, in: r.id, width: 116).zIndex(1)
+                            OutlineNumber(number: n, height: 112).padding(.top, 58)
+                        }
+                        .accessibilityLabel("מקום \(n), \(m.title)")
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 206)
+        }
+        .task(id: r.items.map(\.id)) { await Novelty.shared.look(r.items) }
     }
 
     private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil) -> some View {
@@ -694,15 +753,17 @@ private struct Showcase: View {
             }
         }
         .sensoryFeedback(.selection, trigger: front) { old, new in old != nil && new != nil }
+        .task(id: items.map(\.id)) { await Novelty.shared.look(items.map(\.match)) }
     }
 
     private var cards: some View {
         GeometryReader { g in
             ScrollView(.horizontal) {
                 // From the left with the order reversed, so the first is on the right (see the search rail).
-                HStack(spacing: 6) {
+                HStack(spacing: 78) {
                     ForEach(Array(items.enumerated()).reversed(), id: \.element.id) { i, c in
                         card(c, place: i + 1)
+                            .zIndex(Double(i))      // a number goes behind the next poster too
                             .scrollTransition(.interactive, axis: .horizontal) { v, phase in
                                 v.scaleEffect(1 - abs(phase.value) * 0.16)
                                     .rotation3DEffect(.degrees(phase.value * -30), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
@@ -728,23 +789,20 @@ private struct Showcase: View {
             Color(white: 0.13)
                 .frame(width: width, height: width * 1.5)
                 .overlay { Poster(url: c.match.poster, points: width) }
-                .overlay {
-                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.68), endPoint: .bottom)
-                }
-                .overlay(alignment: .bottomLeading) {
-                    Text("\(place)")
-                        .font(.system(size: 74, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
-                        .padding(.leading, 14)
-                        .padding(.bottom, -2)
-                }
+                .overlay(alignment: .bottom) { NewLabel(id: c.id, size: 14) }
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.14)))
                 .spot("show" + c.id)
         }
         .buttonStyle(TileStyle())
         .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        // The number stands behind the poster and looks out on its left.
+        .background(alignment: .bottomLeading) {
+            // Two digits are drawn smaller, to stay inside the screen.
+            let tall = min(150, 150 * 136 / max(1, OutlineNumber.width(place, height: 150)))
+            OutlineNumber(number: place, height: tall)
+                .offset(x: 30 - OutlineNumber.width(place, height: tall), y: -8)
+        }
         .accessibilityLabel("מקום \(place), \(c.match.title)")
     }
 

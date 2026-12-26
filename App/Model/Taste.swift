@@ -13,6 +13,7 @@ struct Candidate: Identifiable, Hashable {
     /// Hebrew, or made in Israel: some Israeli shows are listed under another language.
     let isIsraeli: Bool
     var reason: String?
+    var place: Int?             // in a published ranking
 
     static func == (a: Candidate, b: Candidate) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
@@ -91,10 +92,11 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "מומלץ בשבילך"), ("like", "כי ראית / כי אהבת"), ("buzz", "מדוברים בישראל עכשיו"), ("netflix", "Netflix"), ("apple", "Apple TV"),
+        ("mine", "הרשימה שלי"), ("you", "מומלץ בשבילך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
+        ("buzz", "מדוברים בישראל עכשיו"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
-        ("hulu", "Hulu"), ("genres", "ז׳אנרים לפי הטעם שלך"),
+        ("again", "לצפות שוב"), ("hulu", "Hulu"), ("genres", "ז׳אנרים לפי הטעם שלך"),
     ]
     static let orderKey = "shelfOrder", hiddenKey = "shelfHidden"
 
@@ -679,6 +681,7 @@ final class Taste: ObservableObject {
         func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
         let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
         var plans: [Plan?] = [
+            list("top10", kind == .movie ? "10 הסרטים המובילים בנטפליקס ישראל" : "10 הסדרות המובילות בנטפליקס ישראל", ""),
             kind == .movie ? list("buzz", "מדוברים בישראל עכשיו", "") : nil,
             service("netflix"), service("apple"), list("he", "ישראלי", ""),
             service("hbo"), list("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", fresh), service("disney"), service("mgm"),
@@ -690,8 +693,14 @@ final class Taste: ObservableObject {
             service("hulu"),
         ]
         plans += genres.map { list("g\($0.0)", $0.1, "with_genres=\($0.0)&sort_by=popularity.desc&" + floor) }
+        // Three moods a day, others tomorrow.
+        let moods = Self.moods(kind), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        plans += (0..<3).map { i in
+            let m = moods[(day * 3 + i) % moods.count]
+            return list("mood\(i)", m.0, m.1)
+        }
         func shelf(_ id: String) -> String {
-            id.hasPrefix("like") ? "like" : id.hasPrefix("g") && Int(id.dropFirst()) != nil ? "genres" : id
+            id.hasPrefix("mood") ? "moods" : id.hasPrefix("like") ? "like" : id.hasPrefix("g") && Int(id.dropFirst()) != nil ? "genres" : id
         }
         func place(_ id: String) -> Int { order.firstIndex(of: shelf(id)) ?? order.count }
         // In the user's own order: it also decides which shelf keeps a title that fits two.
@@ -699,10 +708,13 @@ final class Taste: ObservableObject {
             .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }.map(\.element)
 
         var got: [String: [Candidate]] = [:]
-        var netflixLocal = false
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
+                if id == "top10" {
+                    group.addTask { (id, 1, await Self.netflixIsrael(kind)) }
+                    continue
+                }
                 if id == "buzz" {
                     group.addTask { (id, 1, await Self.lookedUp()) }
                     continue
@@ -712,21 +724,25 @@ final class Taste: ObservableObject {
                     continue
                 }
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
-                if id == "netflix" { group.addTask { (id, 0, await Self.netflixIsrael(kind)) } }
             }
             var pages: [String: [Int: [Candidate]]] = [:]
             for await (id, page, items) in group { pages[id, default: [:]][page] = items }
-            for (id, byPage) in pages { got[id] = (byPage[0] ?? []) + (byPage[1] ?? []) + (byPage[2] ?? []) }
-            netflixLocal = !(pages["netflix"]?[0] ?? []).isEmpty
+            for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
         }
         func rail(_ id: String, _ title: String, _ logo: URL?, _ items: [Candidate]) -> Rail? {
+            // A ranking is shown whole, whatever stands elsewhere.
+            if id == "top10" {
+                guard items.count >= 4 else { return nil }
+                used.formUnion(items.map(\.id))
+                return Rail(id: kind.rawValue + id, title: title, logo: logo, items: items, shelf: id)
+            }
             var mine = Set<String>()
             let left = items.filter { !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
             guard left.count >= 4 else { return nil }
             used.formUnion(left.map(\.id))
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))
         }
-        let common = all.compactMap { rail($0.id, $0.id == "netflix" && netflixLocal ? "נצפים עכשיו בנטפליקס ישראל" : $0.title, $0.logo, got[$0.id] ?? []) }
+        let common = all.compactMap { rail($0.id, $0.title, $0.logo, got[$0.id] ?? []) }
         guard run == railsRun, !common.isEmpty else { return }
         shown[kind] = used
         let learned = lessons.filter { $0.0.type == kind.rawValue && $0.0.tmdb != nil }
@@ -792,6 +808,44 @@ final class Taste: ObservableObject {
     }
 
     /// Israeli titles by how well they are known: many votes, still looked up today, not too old, described in Hebrew.
+    /// Shelves by mood; the page shows three of them a day.
+    private static func moods(_ kind: WatchKind) -> [(String, String)] {
+        let m = "&sort_by=popularity.desc&vote_count.gte=600&vote_average.gte=6.3"
+        let s = "&sort_by=popularity.desc&vote_count.gte=150&vote_average.gte=6.8"
+        return kind == .movie ? [
+            ("סרט שכל המשפחה תאהב", "with_genres=10751&without_genres=27" + m),
+            ("זה באמת קרה", "with_keywords=9672" + m),
+            ("השוד המושלם", "with_keywords=10051" + m),
+            ("קומדיה רומנטית לערב", "with_genres=35,10749" + m),
+            ("לשרוד בכל מחיר", "with_keywords=10349" + m),
+            ("קופצים בזמן", "with_keywords=4379" + m),
+            ("סוכנים וריגול", "with_keywords=470" + m),
+            ("פחות משעה וארבעים", "with_runtime.gte=70&with_runtime.lte=100&without_genres=16,99" + m),
+            ("עולם אחרי הסוף", "with_keywords=4565" + m),
+            ("מי הרוצח?", "with_genres=9648,53" + m),
+            ("ערב אימה", "with_genres=27" + m),
+            ("אקשן בלי הפסקה", "with_genres=28,53" + m),
+        ] : [
+            ("מתחילים ומסיימים בסוף שבוע", "with_type=2" + s),
+            ("קומדיות קצרות לפני השינה", "with_genres=35&with_runtime.lte=32&without_genres=16" + s),
+            ("מי הרוצח?", "with_genres=80,9648" + s),
+            ("עולמות אחרים", "with_genres=10765" + s),
+            ("זה באמת קרה", "with_keywords=9672" + s),
+            ("סוכנים וריגול", "with_keywords=470" + s),
+            ("דרמות שנכנסות ללב", "with_genres=18&without_genres=80,10765,9648,16" + s),
+            ("אקשן והרפתקה", "with_genres=10759&without_genres=16" + s),
+            ("רוצחים סדרתיים", "with_keywords=10714" + s),
+        ]
+    }
+
+    /// Finished some time ago, or liked: worth another evening. The longest ago first.
+    func again(_ kind: WatchKind) -> [MediaMatch] {
+        let old = Watched.shared.entries.values
+            .filter { $0.match.type == kind.rawValue && $0.weight >= 0.8 && Date().timeIntervalSince($0.last) > 10 * 86400 && vote(for: $0.match) != .disliked }
+            .sorted { $0.last < $1.last }
+        return Array(old.prefix(18).map(\.match))
+    }
+
     /// What Israel watches on Netflix this week, in Netflix's order.
     nonisolated private static func netflixIsrael(_ kind: WatchKind) async -> [Candidate] {
         let names = await IsraelHeat.netflix(kind)
@@ -801,7 +855,9 @@ final class Taste: ObservableObject {
                     let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
                     // Several titles share a name: the one people look up now is the one on the list.
                     let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
-                    return (i, found.prefix(8).max { $0.popularity < $1.popularity })
+                    var best = found.prefix(8).max { $0.popularity < $1.popularity }
+                    best?.place = i + 1
+                    return (i, best)
                 }
             }
             var got: [Int: Candidate] = [:]

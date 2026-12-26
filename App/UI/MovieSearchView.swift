@@ -344,6 +344,8 @@ struct TitlePage: View {
     @State private var rating: Double = 0
     @State private var genres = ""
     @State private var loaded = false
+    @State private var logo: TitleLogo.Art?
+    @State private var detailsIn = false        // they came, or failed to
     @State private var trailer: Trailer?
     @State private var showTrailer = false
     @ObservedObject private var taste = Taste.shared
@@ -355,7 +357,7 @@ struct TitlePage: View {
             VStack(alignment: .leading, spacing: 14) {
                 hero
                 VStack(alignment: .leading, spacing: 14) {
-                Text(match.title).font(.title2.bold())
+                TitleLogo(title: match.title, art: logo, decided: detailsIn || match.tmdb == nil)
                 HStack(spacing: 8) {
                     if rating > 0 {
                         Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow)
@@ -536,7 +538,10 @@ struct TitlePage: View {
             let t = await Trailer.find(kind: kind, id: id)
             withAnimation { trailer = t }
         }
-        guard let d = await TMDB.get(path + "?language=he-IL") else { return }
+        let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
+        logo = TitleLogo.pick(details?["images"])
+        detailsIn = true
+        guard let d = details else { return }
         withAnimation(.easeOut(duration: 0.3)) {
             if let b = d["backdrop_path"] as? String { backdrop = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") }
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }

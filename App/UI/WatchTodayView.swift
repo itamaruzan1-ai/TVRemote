@@ -136,6 +136,7 @@ struct WatchTodayView: View {
 
 /// Everything saved with a swipe to the right.
 private struct MyListView: View {
+    @Environment(\.dismiss) private var dismiss
     let open: (MediaMatch, String) -> Void
     @ObservedObject private var taste = Taste.shared
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
@@ -168,6 +169,7 @@ private struct MyListView: View {
             }
             .padding(20)
         }
+        .gesture(EdgeBack(edge: .left, moved: { _ in }) { dismiss() })      // the right side is the phone's own
         .navigationTitle("הרשימה שלי")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -563,6 +565,7 @@ private struct HubView: View {
 
     @State private var page: Taste.HubPage?
     @State private var front: String?
+    @State private var pull: CGFloat = 0            // a swipe back on its way
 
     private var brands: [Hub.Brand] { hub.brands.filter { $0.source(kind) != nil } }
     private var inside: Hub.Brand? { brands.first { $0.id == brand } }
@@ -593,7 +596,11 @@ private struct HubView: View {
             .transition(.opacity)
             .scrollIndicators(.hidden)
             .sharpScrollEdges()
+            .scaleEffect(1 - 0.06 * pull)
+            .opacity(1 - 0.45 * pull)
         }
+        .contentShape(Rectangle())
+        .swipeBack(moved: { v in withAnimation(v == 0 ? .spring(response: 0.4, dampingFraction: 0.85) : nil) { pull = v } }, goBack)
         .background {
             LinearGradient(stops: [.init(color: hub.tint, location: 0), .init(color: hub.tint.opacity(0.35), location: 0.45), .init(color: .clear, location: 0.85)],
                            startPoint: .top, endPoint: .bottom)
@@ -612,13 +619,16 @@ private struct HubView: View {
         }
     }
 
+    /// From a studio to its service, and from there to discovery.
+    private func goBack() {
+        Haptics.tick()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { if inside != nil { brand = nil } else { chosen = nil } }
+    }
+
     /// Back, and the other services beside it.
     private var top: some View {
         HStack(spacing: 0) {
-            Button {
-                Haptics.tick()
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { if inside != nil { brand = nil } else { chosen = nil } }
-            } label: {
+            Button(action: goBack) {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)

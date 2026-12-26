@@ -162,7 +162,7 @@ struct FlightPage: View {
         }
         .background(SpotProbe(id: Self.page).ignoresSafeArea())
         .scaleEffect(1 - 0.07 * pull)
-        .overlay(alignment: .leading) { edge }
+        .swipeBack(moved: { v in withAnimation(v == 0 ? .spring(response: 0.4, dampingFraction: 0.85) : nil) { pull = v } }, close)
         .onAppear(perform: open)
     }
 
@@ -187,22 +187,6 @@ struct FlightPage: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
-    }
-
-    /// Swiping in from the right edge goes back, like everywhere on the phone.
-    private var edge: some View {
-        Color.clear
-            .frame(width: 22)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                    .onChanged { pull = min(1, max(0, -$0.translation.width / 220)) }
-                    .onEnded { v in
-                        let go = v.translation.width < -70 || v.predictedEndTranslation.width < -200
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { pull = 0 }
-                        if go { close() }
-                    }
-            )
     }
 
     private func open() {

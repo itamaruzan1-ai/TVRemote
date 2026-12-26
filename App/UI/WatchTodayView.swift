@@ -69,6 +69,7 @@ struct WatchTodayView: View {
                 .id(t.source)
         }
         }
+        .onChange(of: hub) { _, _ in brand = nil }
         .interactiveDismissDisabled(trip != nil)        // from a title, a pull goes back to the list
         .playFlow(flow) { dismiss() }
         .sheet(isPresented: $editingTaste) { TasteView() }
@@ -506,7 +507,7 @@ private struct ServiceRow: View {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous).fill(h.tint)
                                 Text(h.title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(4)
-                                if let l = logos[h.id] { Poster(url: l) }
+                                if let l = logos[h.id] { Poster(url: l, points: 62) }
                             }
                             .frame(width: 62, height: 62)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -584,7 +585,6 @@ private struct HubView: View {
                 front = p.ten.first?.id
             }
         }
-        .onChange(of: chosen) { _, _ in brand = nil }
     }
 
     /// Back, and the other services beside it.

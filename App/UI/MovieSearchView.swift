@@ -372,6 +372,10 @@ struct TitlePage: View {
                     Text(overview).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 } else if loaded {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(0..<3, id: \.self) { i in Shimmer().frame(height: 14).padding(.trailing, i == 2 ? 120 : 0) }
+                    }
                 }
                 if choosing, let id = match.tmdb {
                     EpisodesView(show: id, seasons: seasons, busy: busy, scrollTo: { target in

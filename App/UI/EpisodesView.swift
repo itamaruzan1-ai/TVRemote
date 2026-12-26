@@ -49,7 +49,15 @@ struct EpisodesView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if episodes.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).frame(height: 80)
+                ForEach(0..<4, id: \.self) { _ in
+                    HStack(spacing: 14) {
+                        Shimmer(corner: 12).frame(width: 124, height: 70)
+                        VStack(alignment: .leading, spacing: 9) {
+                            Shimmer().frame(width: 130, height: 14)
+                            Shimmer().frame(width: 80, height: 10)
+                        }
+                    }
+                }
             } else {
                 LazyVStack(spacing: 14) { ForEach(episodes) { row($0).id($0.id) } }
             }

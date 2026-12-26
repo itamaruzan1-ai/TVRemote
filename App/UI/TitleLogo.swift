@@ -1,5 +1,26 @@
 import SwiftUI
 
+/// A quiet placeholder with a band of light passing over it: something is on its way.
+struct Shimmer: View {
+    var corner: CGFloat = 8
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { t in
+            let p = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.5) / 1.5
+            GeometryReader { g in
+                let band = max(70, g.size.width * 0.5)
+                LinearGradient(colors: [.clear, .white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: band, height: g.size.height)
+                    .offset(x: -band + (g.size.width + band) * p)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .background(Color.white.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .accessibilityLabel("טוען")
+    }
+}
+
 /// The title as its own logo: Hebrew when there is one, then English. Plain text only when there is none.
 struct TitleLogo: View {
     struct Art: Equatable {
@@ -31,7 +52,7 @@ struct TitleLogo: View {
             } else if failed || (decided && art == nil) {
                 Text(title).font(.title2.bold()).transition(.opacity)
             } else {
-                Color.clear.frame(height: 60)
+                Shimmer(corner: 14).frame(width: 190, height: 56).transition(.opacity)
             }
         }
         .task(id: art) {

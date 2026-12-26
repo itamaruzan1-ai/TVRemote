@@ -23,6 +23,7 @@ struct SettingsView: View {
                 Section("סרטים וסדרות") {
                     link("מתנגן עכשיו", "play.rectangle.fill", .pink) { NowPlayingSettings() }
                     link("ווידג׳ט הערב", "square.stack.fill", .cyan) { TonightSettings() }
+                    link("דירוגי הסטרימינג", "list.number", .red) { ChartSettings() }
                     link("Siri", "mic.fill", .purple) { SiriSettings() }
                 }
 

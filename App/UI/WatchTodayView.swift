@@ -407,6 +407,11 @@ private struct PosterTile: View {
     let play: () -> Void
     @ObservedObject private var taste = Taste.shared
 
+    /// "!" at the end of a Hebrew title must not jump to its beginning.
+    private static func sided(_ s: String) -> String {
+        s.range(of: "\\p{Hebrew}", options: .regularExpression) == nil ? s : "\u{2067}" + s + "\u{2069}"
+    }
+
     var body: some View {
         let saved = taste.vote(for: match) == .want
         Button(action: open) {
@@ -418,7 +423,7 @@ private struct PosterTile: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .spot(spot)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(match.title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                    Text(Self.sided(match.title)).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     if let caption { Text(caption).font(.caption2).foregroundStyle(.white.opacity(0.5)) }
                 }
             }

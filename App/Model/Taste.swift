@@ -647,7 +647,7 @@ final class Taste: ObservableObject {
 
     /// The ten leaders and the shelves of a service, or of one brand in it.
     func hub(_ h: Hub, brand: Hub.Brand?, _ kind: WatchKind) async -> HubPage {
-        let key = h.id + "|" + (brand?.id ?? "") + "|" + kind.rawValue
+        let key = h.id + "|" + (brand?.id ?? "") + "|" + kind.rawValue + "|" + (TopCharts.key.isEmpty ? "" : "k\(TopCharts.key.hashValue)")
         if let k = hubKept[key], Date().timeIntervalSince(k.date) < 6 * 3600 { return k.page }
         guard let service = Self.services[h.id] else { return HubPage() }
         await loadProviders(kind)
@@ -684,11 +684,12 @@ final class Taste: ObservableObject {
             popular = await Self.twoPages(k, full(offer))
             plans = h.shelves(kind).map { ($0.title, $0.source) }
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
-                : Self.chartNames[h.id] == nil ? [] : await Self.charted(await IsraelHeat.chart(Self.chartNames[h.id] ?? "", kind), kind)
+                : await Self.official(h.id, kind)
             let what = kind == .movie ? ("הסרטים המובילים", "הסרטים הפופולריים") : ("הסדרות המובילות", "הסדרות הפופולריות")
-            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (h.id == "netflix" && ten.count >= 5 ? " ישראל" : "")
-            if ten.count >= 5 { page.ten = ten } else if let name = Self.chartNames[h.id] {
-                page.note = "הדירוג היומי לא התקבל (\(IsraelHeat.chartNote(name)))"
+            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (ten.count >= 5 ? Self.inCountry(h.id) : "")
+            if ten.count >= 5 { page.ten = ten }
+            if let c = await TopCharts.shared.chart(h.id, movies: kind == .movie) {
+                page.note = c.trouble.map { "הדירוג היומי: " + $0 } ?? "הדירוג: Streaming Availability API"
             }
         }
         if page.ten.isEmpty { page.ten = Array(popular.prefix(10)) }
@@ -757,7 +758,7 @@ final class Taste: ObservableObject {
     }
 
     @Published private(set) var loadingPersonal = false
-    private var stampNow: String { "\(stamp + Watched.shared.changes)|" + Shelves.stamp }
+    private var stampNow: String { "\(stamp + Watched.shared.changes)|" + Shelves.stamp + "|" + TopCharts.key }
     private var railsKept: [WatchKind: (date: Date, stamp: String, rails: [Rail])] = [:]
     private var railsRun = 0
     /// What the page already shows, so that "more to discover" really is more.
@@ -853,9 +854,7 @@ final class Taste: ObservableObject {
                     continue
                 }
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
-                if let name = Self.chartNames[id] {
-                    group.addTask { (id, 0, await Self.charted(await IsraelHeat.chart(name, kind), kind)) }
-                }
+                if id != "netflix", TopCharts.services[id] != nil { group.addTask { (id, 0, await Self.official(id, kind)) } }
             }
             var pages: [String: [Int: [Candidate]]] = [:]
             for await (id, page, items) in group { pages[id, default: [:]][page] = items }
@@ -868,7 +867,7 @@ final class Taste: ObservableObject {
                 var ten = id == "top10" ? items : charts[id] ?? []
                 var name = title
                 if ten.count >= 5 {
-                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" }
+                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" + Self.inCountry(id) }
                 } else if id != "top10" {
                     // No published ranking today: the ten most popular of the service, by TMDB.
                     ten = items.prefix(10).enumerated().map { i, c in var c = c; c.place = i + 1; return c }
@@ -1011,14 +1010,32 @@ final class Taste: ObservableObject {
         return Array(old.prefix(18).map(\.match))
     }
 
-    /// What Israel watches on Netflix this week, in Netflix's order.
+    /// What Israel watches on Netflix, in Netflix's order: today's list where there is a key for it, else this week's.
     nonisolated private static func netflixIsrael(_ kind: WatchKind) async -> [Candidate] {
-        await charted(await IsraelHeat.netflix(kind).enumerated().map { .init(place: $0.offset + 1, name: $0.element, year: nil) }, kind)
+        let today = await official("netflix", kind)
+        if today.count >= 5 { return today }
+        return await charted(await IsraelHeat.netflix(kind).enumerated().map { .init(place: $0.offset + 1, name: $0.element, year: nil) }, kind)
     }
 
-    /// The services with a published daily ranking, by their name there.
-    nonisolated private static let chartNames = ["apple": "apple-tv", "hbo": "hbo-max", "disney": "disney", "prime": "amazon-prime",
-                                                 "paramount": "paramount-plus", "hulu": "hulu"]
+    /// The top ten a service publishes itself.
+    nonisolated private static func official(_ hub: String, _ kind: WatchKind) async -> [Candidate] {
+        guard let chart = await TopCharts.shared.chart(hub, movies: kind == .movie) else { return [] }
+        return await withTaskGroup(of: Candidate?.self) { group in
+            for e in chart.items {
+                group.addTask {
+                    guard let d = await TMDB.get("/\(kind.tmdb)/\(e.tmdb)?language=he-IL") else { return nil }
+                    var c = Candidate(d, kind: kind.tmdb)
+                    c?.place = e.place
+                    return c
+                }
+            }
+            var got: [Candidate] = []
+            for await c in group { if let c { got.append(c) } }
+            return got.sorted { ($0.place ?? 0) < ($1.place ?? 0) }
+        }
+    }
+
+    private static func inCountry(_ hub: String) -> String { TopCharts.services[hub]?.country == "il" ? " בישראל" : "" }
 
     /// The titles of a ranking, each with its place. One that isn't found leaves its place empty.
     nonisolated private static func charted(_ names: [IsraelHeat.Charted], _ kind: WatchKind) async -> [Candidate] {

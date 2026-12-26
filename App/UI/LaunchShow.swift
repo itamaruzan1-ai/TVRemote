@@ -32,6 +32,7 @@ final class PlayFlow: ObservableObject {
         Haptics.strong()
         Task {
             let began = Date()
+            let before = NowPlaying.shared.item?.key
             let result = await MediaLauncher.play(m, episode: episode) { [weak self] text in
                 guard let self, mine == self.run else { return }
                 withAnimation(.easeOut(duration: 0.25)) { self.note = text }
@@ -58,7 +59,16 @@ final class PlayFlow: ObservableObject {
             if result == .playing {
                 // The screen is fully covered now, so what is under it can be put in order:
                 // the remote with the new title. The show itself lands there and closes.
-                Task { await NowPlaying.shared.refresh(remote: RemoteSession.shared) }
+                Task {
+                    let np = NowPlaying.shared
+                    await np.refresh(remote: RemoteSession.shared)
+                    // Nuvio chose the episode; what the remote remembered may be older. The series is known
+                    // for certain here, not guessed from its name.
+                    if m.type == "series", let id = m.tmdb, let now = np.item, now.key != before,
+                       let s = now.season, s > 0, let e = now.episode {
+                        Episodes.remember(show: id, season: s, number: e)
+                    }
+                }
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 guard mine == run else { return }
                 finished += 1

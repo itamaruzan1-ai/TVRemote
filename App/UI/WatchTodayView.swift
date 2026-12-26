@@ -575,7 +575,6 @@ private struct DiscoverView: View {
             .frame(height: 206)
         }
     }
-    }
 
     private func tile(_ m: MediaMatch, in rail: String, width: CGFloat?) -> some View {
         PosterTile(match: m, spot: rail + m.id, width: width, open: { open(m, rail + m.id) }, play: { play(m) })

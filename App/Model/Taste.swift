@@ -711,7 +711,17 @@ final class Taste: ObservableObject {
     }
 
     /// Israeli titles by how well they are known: many votes, still looked up today, not too old, described in Hebrew.
-    nonisolated private static func israeli(_ kind: WatchKind, page: Int) async -> [Candidate] {
+    private static var israeliKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
+
+    private static func israeli(_ kind: WatchKind, page: Int) async -> [Candidate] {
+        guard page == 1 else { return await israeliPage(kind, page: page, signs: [:]) }
+        if let k = israeliKept[kind], Date().timeIntervalSince(k.date) < 6 * 3600 { return k.items }
+        let list = await israeliPage(kind, page: 1, signs: await IsraelHeat.signs(kind))
+        if !list.isEmpty { israeliKept[kind] = (Date(), list) }
+        return list
+    }
+
+    nonisolated private static func israeliPage(_ kind: WatchKind, page: Int, signs: [String: IsraelHeat.Sign]) async -> [Candidate] {
         let pages = page == 1 ? [1, 2] : [page + 1]
         var all: [String: Candidate] = [:]
         await withTaskGroup(of: [Candidate].self) { group in
@@ -720,12 +730,26 @@ final class Taste: ObservableObject {
             }
             for await list in group { for c in list { all[c.id] = c } }
         }
+        // Hot in Israel but missing from the lists: look it up by name.
+        let have = Set(all.values.map { IsraelHeat.key($0.match.title) })
+        let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(24)
+        await withTaskGroup(of: Candidate?.self) { group in
+            for (name, _) in missing {
+                group.addTask {
+                    let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+                    return await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
+                        .filter { $0.language == "he" && IsraelHeat.key($0.match.title) == name }
+                        .max { ($0.match.year ?? "") < ($1.match.year ?? "") }          // of two with one name, the newer
+                }
+            }
+            for await c in group { if let c { all[c.id] = c } }
+        }
         let year = Calendar.current.component(.year, from: Date())
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))
             let told = c.match.overview?.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
             return 1.2 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
-                - 0.05 * min(age, 30) + (told ? 0.5 : 0)
+                - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (signs[IsraelHeat.key(c.match.title)]?.weight ?? 0)
         }
         return all.values.sorted { score($0) > score($1) }
     }

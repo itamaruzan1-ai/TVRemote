@@ -655,34 +655,37 @@ final class Taste: ObservableObject {
         let k = kind.tmdb, votes = kind == .movie ? 60 : 15
 
         /// A list with what it didn't say itself: the most popular first, and not by titles nobody voted for.
+        /// Where something is said twice, the later one counts.
         func full(_ q: String) -> String {
-            q + (q.contains("sort_by") ? "" : "&sort_by=popularity.desc") + (q.contains("vote_count.gte") ? "" : "&vote_count.gte=\(votes)")
+            var keys: [String] = [], values: [String: String] = [:]
+            for part in ("sort_by=popularity.desc&vote_count.gte=\(votes)&" + q).split(separator: "&") {
+                let two = part.split(separator: "=", maxSplits: 1).map(String.init)
+                guard two.count == 2 else { continue }
+                if values[two[0]] == nil { keys.append(two[0]) }
+                values[two[0]] = two[1]
+            }
+            return keys.map { $0 + "=" + (values[$0] ?? "") }.joined(separator: "&")
         }
-        func load(_ source: Hub.Source) async -> [Candidate] {
+        func load(_ source: Hub.Source, _ kind: WatchKind) async -> [Candidate] {
             switch source {
-            case .lists(let q): return await Self.twoPages(k, full(q))
-            case .service(let q): return await Self.twoPages(k, full(offer + "&" + q))
+            case .lists(let q): return await Self.twoPages(kind.tmdb, full(q))
+            case .service(let q): return await Self.twoPages(kind.tmdb, full(offer + "&" + q))
             case .sagas(let names): return kind == .movie ? await Self.sagas(names) : []
+            case .titles(let names): return await Self.named(names, kind)
             }
         }
 
-        var page = HubPage(), plans: [(String, Hub.Source)] = []
+        var page = HubPage(), plans: [Hub.Shelf] = []
         var popular: [Candidate] = []
         if let brand, let source = brand.source(kind) {
-            popular = await load(source)
+            popular = await load(source, kind)
+            if case .titles = source { popular.sort { $0.popularity > $1.popularity } }
             page.title = "המובילים של \(brand.title)"
-            if case .lists(let q) = source {
-                let old = kind == .movie ? "primary_release_date.lte=2003-12-31" : "first_air_date.lte=2008-12-31"
-                plans = [
-                    ("חדשים", .lists(q + "&" + Hub.since(1100, kind))),
-                    ("האהובים ביותר", .lists(q + "&sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 1000 : 150)")),
-                    ("שכולם ראו", .lists(q + "&sort_by=vote_count.desc")),
-                    ("קלאסיקות", .lists(q + "&" + old)),
-                ]
-            }
+            // The kind that was chosen comes first, and the other one after it.
+            plans = brand.shelves.filter { ($0.kind ?? kind) == kind } + brand.shelves.filter { ($0.kind ?? kind) != kind }
         } else {
             popular = await Self.twoPages(k, full(offer))
-            plans = h.shelves(kind).map { ($0.title, $0.source) }
+            plans = h.shelves(kind)
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
                 : await Self.official(h.id, kind)
             let what = kind == .movie ? ("הסרטים המובילים", "הסרטים הפופולריים") : ("הסדרות המובילות", "הסדרות הפופולריות")
@@ -696,19 +699,28 @@ final class Taste: ObservableObject {
 
         var got: [Int: [Candidate]] = [:]
         await withTaskGroup(of: (Int, [Candidate]).self) { group in
-            for (i, plan) in plans.enumerated() { group.addTask { (i, await load(plan.1)) } }
+            for (i, plan) in plans.enumerated() { group.addTask { (i, await load(plan.source, plan.kind ?? kind)) } }
             for await (i, list) in group { got[i] = list }
         }
-        // A title stands on the first shelf that has it.
-        var used = Set(page.ten.map(\.id))
-        func rail(_ i: Int, _ title: String, _ items: [Candidate]) {
+        // In a service's page a title stands once. A brand has fewer titles, and there only shelves of the same sort share them out;
+        // a whole series of films is always shown whole.
+        var used = brand == nil ? Set(page.ten.map(\.id)) : []
+        func rail(_ i: Int, _ title: String, _ items: [Candidate], whole: Bool = false) {
             var mine = Set<String>()
-            let left = items.filter { !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(20)
-            guard left.count >= 4 else { return }
-            used.formUnion(left.map(\.id))
+            let left = items.filter { (whole || !used.contains($0.id)) && mine.insert($0.id).inserted }.prefix(whole ? 40 : 20)
+            guard left.count >= (whole ? 1 : brand == nil ? 4 : 3) else { return }
+            if !whole { used.formUnion(left.map(\.id)) }
             page.rails.append(Rail(id: "hub\(key)\(i)", title: title, items: Array(left)))
         }
-        for (i, plan) in plans.enumerated() { rail(i, plan.0, got[i] ?? []) }
+        for (i, plan) in plans.enumerated() {
+            var whole = false
+            switch plan.source {
+            case .sagas, .titles: whole = true
+            default: break
+            }
+            let other = (plan.kind ?? kind) != kind && !plan.title.contains("סדרות") && !plan.title.contains("סרט")
+            rail(i, plan.title + (other ? (kind == .movie ? " · סדרות" : " · סרטים") : ""), got[i] ?? [], whole: whole)
+        }
         rail(99, brand == nil ? "עוד פופולריים" : "עוד מ-\(brand?.title ?? "")", popular)
         if !page.ten.isEmpty { hubKept[key] = (Date(), page) }
         return page
@@ -720,6 +732,28 @@ final class Taste: ObservableObject {
         return await a + b
     }
 
+    /// These very titles, in this order. "Andor|2022": the name in the original and the year; without a match a title is left out.
+    nonisolated private static func named(_ names: [String], _ kind: WatchKind) async -> [Candidate] {
+        await withTaskGroup(of: (Int, Candidate?).self) { group in
+            for (i, one) in names.enumerated() {
+                group.addTask {
+                    func bare(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+                    let two = one.split(separator: "|").map(String.init)
+                    guard two.count == 2, let year = Int(two[1]) else { return (i, nil) }
+                    let q = two[0].addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? two[0], want = bare(two[0])
+                    let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
+                        .filter { abs(($0.match.year.flatMap(Int.init) ?? 0) - year) <= 1 }
+                    let hit = found.first { bare($0.original) == want }
+                        ?? found.first { bare($0.original).contains(want) || (bare($0.original).count > 4 && want.contains(bare($0.original))) }
+                    return (i, hit)
+                }
+            }
+            var got: [Int: Candidate] = [:]
+            for await (i, c) in group { got[i] = c }
+            return got.sorted { $0.key < $1.key }.map(\.value)
+        }
+    }
+
     /// The films of whole series, by the name of the series, each in its order.
     nonisolated private static func sagas(_ names: [String]) async -> [Candidate] {
         await withTaskGroup(of: (Int, [Candidate]).self) { group in
@@ -727,7 +761,8 @@ final class Taste: ObservableObject {
                 group.addTask {
                     let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
                     guard let found = await TMDB.get("/search/collection?query=\(q)")?["results"] as? [[String: Any]],
-                          let id = (found.first { ($0["name"] as? String) == name } ?? found.first)?["id"] as? Int,
+                          let id = (found.first { ($0["name"] as? String) == name }
+                            ?? found.first { ($0["name"] as? String)?.hasPrefix(name.replacingOccurrences(of: " Collection", with: "")) == true })?["id"] as? Int,
                           let parts = await TMDB.get("/collection/\(id)?language=he-IL")?["parts"] as? [[String: Any]] else { return (i, []) }
                     return (i, parts.compactMap { Candidate($0, kind: "movie") }.filter { $0.votes > 20 }
                         .sorted { ($0.match.year ?? "") < ($1.match.year ?? "") })

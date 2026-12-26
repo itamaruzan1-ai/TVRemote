@@ -26,21 +26,6 @@ enum ControlBridge {
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
 
-    /// The tile in Control Center. With nothing on, it goes on from where you stopped.
-    static func setPlaying(_ on: Bool) async {
-        guard WidgetFeed.shared.somethingIsOn else {
-            if on { await WidgetFeed.shared.playNext() }
-            return
-        }
-        guard await MediaLauncher.ensureConnected() else { return }
-        let r = RemoteSession.shared
-        r.press(on ? .play : .pause)
-        NowPlaying.shared.playPausePressed(remote: r, playing: on)
-        WidgetFeed.shared.paused(!on)
-        NowPlayingCenter.shared.update(NowPlaying.shared.item)
-        try? await Task.sleep(nanoseconds: 300_000_000)
-    }
-
     static func openSearch() {
         UserDefaults.standard.set(true, forKey: "openMovieSearch")
         NotificationCenter.default.post(name: .openMovieSearch, object: nil)

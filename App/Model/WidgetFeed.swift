@@ -55,28 +55,6 @@ final class WidgetFeed {
         }
     }
 
-    var somethingIsOn: Bool {
-        guard let n = board.now else { return NowPlaying.shared.item != nil }
-        return (n.playing ? n.end : n.date.addingTimeInterval(3 * 3600)) > Date()
-    }
-
-    /// Written at once, so that the tile doesn't jump back before the TV answers.
-    func paused(_ on: Bool) {
-        guard var n = board.now, n.playing == on else { return }
-        let total = n.end.timeIntervalSince(n.start)
-        if on {
-            n.left = max(0, Int(n.end.timeIntervalSinceNow))
-            n.progress = total > 0 ? 1 - Double(n.left) / total : 0
-        } else {
-            n.end = Date().addingTimeInterval(Double(n.left))
-            n.start = n.end.addingTimeInterval(-total)
-        }
-        n.playing = !on
-        n.date = Date()
-        board.now = n
-        write()
-    }
-
     /// It stopped. Watched to the end: on to the next episode. In the middle: go on from there.
     private func leftOff(_ item: NowPlayingItem, _ progress: Double) async {
         guard let id = item.tmdbID, progress > 0.02 else { return }
@@ -177,7 +155,6 @@ final class WidgetFeed {
         board.save()
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetBoard.playing)
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetBoard.tonight)
-        ControlCenter.shared.reloadControls(ofKind: WidgetBoard.control)
     }
 
     private func store(_ url: URL, _ name: String) async -> Bool {

@@ -1,0 +1,45 @@
+name: Crash hunt
+on:
+  push:
+    branches: [crash-hunt]
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for simulator
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          curl -fsSL -o x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q x.zip -d "$RUNNER_TEMP"; "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          xcodebuild -project TVRemote.xcodeproj -scheme TVRemote -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ONLY_ACTIVE_ARCH=NO build > build.log 2>&1 || true
+          grep -E "error:|BUILD (S|F)" build.log | sort -u | head -40
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Run
+        run: |
+          D=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(tuple(int(x) for x in k.split('iOS-')[1].split('-')),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if 'iPhone' in v['name'] and 'Pro' in v['name'] and 'Max' not in v['name']]
+          c.sort(); print(c[-1][2]); print(c[-1],file=sys.stderr)")
+          xcrun simctl boot $D; xcrun simctl bootstatus $D -b >/dev/null
+          xcrun simctl install $D build/Build/Products/Release-iphonesimulator/TVRemote.app
+          mkdir shots
+          A='-AppleLanguages (he) -AppleLocale he_IL'
+          xcrun simctl launch $D com.gabriel.tvremote -demo main -AppleLanguages "(he)" -AppleLocale he_IL; sleep 45
+          xcrun simctl terminate $D com.gabriel.tvremote || true
+          xcrun simctl io $D recordVideo --codec h264 -f shots/run.mp4 & V=$!
+          sleep 3
+          xcrun simctl launch --console-pty $D com.gabriel.tvremote -demo launch -AppleLanguages "(he)" -AppleLocale he_IL > shots/console.txt 2>&1 & 
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do sleep 2.5; xcrun simctl io $D screenshot shots/s$i.png >/dev/null 2>&1; done
+          xcrun simctl spawn $D launchctl list | grep tvremote > shots/alive.txt || true
+          kill -INT $V; sleep 6
+          cp ~/Library/Logs/DiagnosticReports/TVRemote* shots/ 2>/dev/null || true
+          ls -la shots; cd shots; sips -Z 1000 *.png >/dev/null
+          git init -q; git checkout -q -b crash-out; git add .; git -c user.name=ci -c user.email=ci@localhost commit -qm out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" crash-out

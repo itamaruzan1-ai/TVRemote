@@ -140,7 +140,7 @@ enum TonightSource: String, CaseIterable, Identifiable {
 }
 
 enum WatchFilter: String, CaseIterable, Identifiable {
-    case all, israeli, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
+    case all, israeli, dubbed, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
     case family, drama, adventure, war, documentary, fresh, classic, short
     var id: String { rawValue }
 
@@ -148,6 +148,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return ("✨", "הכל")
         case .israeli: return ("🇮🇱", "ישראלי")
+        case .dubbed: return ("🎙️", "מדובבים")
         case .comedy: return ("😂", "קומדיה")
         case .horror: return ("👻", "אימה")
         case .action: return ("💥", "אקשן")
@@ -202,6 +203,9 @@ enum WatchFilter: String, CaseIterable, Identifiable {
         // Few people vote for Israeli titles, and "popular" alone brings up ones nobody here knows:
         // a list by votes and a list by popularity, weighed together in Taste.israeli.
         case .israeli: return [("tv", Self.israeliKnown), ("movie", Self.israeliKnown), ("tv", Self.israeliHot), ("movie", Self.israeliHot)]
+        // After the titles known to be dubbed (Taste.dubbed): studios and children's channels whose titles usually are, in Israel.
+        case .dubbed: return [("movie", "with_genres=16&with_companies=3|6125|521|6704|2251|9383&sort_by=popularity.desc&vote_count.gte=300"),
+                              ("tv", "with_genres=16&with_networks=54|13|44&sort_by=popularity.desc&vote_count.gte=30")]
         case .comedy: return both(35, 35)
         case .horror: return [("movie", "with_genres=27&sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=6"),
                               ("tv", "with_keywords=315058" + show)]
@@ -239,7 +243,12 @@ enum WatchFilter: String, CaseIterable, Identifiable {
     static func arranged(order: String, hidden: String) -> [WatchFilter] {
         let saved = order.split(separator: ",").compactMap { WatchFilter(rawValue: String($0)) }
         let off = Set(hidden.split(separator: ",").map(String.init))
-        return (saved + allCases.filter { !saved.contains($0) }).filter { $0 == .all || !off.contains($0.rawValue) }
+        var all = saved
+        for (i, f) in allCases.enumerated() where !all.contains(f) {       // a new one stands after its usual neighbour
+            let before = allCases[..<i].last { all.contains($0) }.flatMap { all.firstIndex(of: $0) }
+            all.insert(f, at: before.map { $0 + 1 } ?? 0)
+        }
+        return all.filter { $0 == .all || !off.contains($0.rawValue) }
     }
 
     /// Does a title that came from elsewhere (say, "liked X") belong here?
@@ -248,7 +257,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
         case .all: return true
         case .israeli: return c.isIsraeli
         case .classic: return (c.match.year.flatMap(Int.init) ?? 9999) < 2000
-        case .fresh, .short, .anime: return false       // only their own lists
+        case .fresh, .short, .anime, .dubbed: return false       // only their own lists
         default: return !genres.isDisjoint(with: c.genres)
         }
     }
@@ -910,6 +919,20 @@ final class Taste: ObservableObject {
         }
     }
 
+    private var dubbedKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
+
+    /// Titles known to be dubbed, those people look up most now first.
+    private func dubbed(_ kind: WatchKind) async -> [Candidate] {
+        if let k = dubbedKept[kind], Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
+        let names = Array(await IsraelHeat.dubbed(kind).prefix(110))
+        let items = await Self.found(names, kind.tmdb) { !$0.isIsraeli && ($0.genres.contains(16) || $0.genres.contains(10751) || $0.genres.contains(10762)) }
+            .sorted { $0.popularity > $1.popularity }
+        if !items.isEmpty { dubbedKept[kind] = (Date(), items) }
+        // The sites didn't answer: the usual studios, rather than an empty page.
+        guard items.isEmpty, let q = WatchFilter.dubbed.queries.first(where: { $0.0 == kind.tmdb })?.1 else { return items }
+        return await Self.discover(kind.tmdb, q)
+    }
+
     private var newKept: (date: Date, items: [Candidate])?
 
     /// New Israeli series, newest first.
@@ -952,8 +975,11 @@ final class Taste: ObservableObject {
         var out: [Candidate] = []
         if filter == .israeli {
             out = await Self.israeli(kind, page: page)
+        } else if filter == .dubbed && page == 1 {
+            out = await dubbed(kind)
         } else {
-            for (k, q) in filter.queries where k == kind.tmdb { out += await Self.discover(k, q, page: page) }
+            let n = filter == .dubbed ? page - 1 : page
+            for (k, q) in filter.queries where k == kind.tmdb { out += await Self.discover(k, q, page: n) }
         }
         let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
         return out.filter { !no.contains($0.id) }

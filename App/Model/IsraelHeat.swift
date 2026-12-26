@@ -283,6 +283,68 @@ enum IsraelHeat {
         return order.compactMap { id in hebrew[id].map { Listed(hebrew: $0, english: english[id] ?? "") } }
     }
 
+    // MARK: dubbed
+
+    /// Titles dubbed into Hebrew. Films: on now in the cinemas with a Hebrew voice, Disney's dubbed ones, and the yearly
+    /// animation pages of the Hebrew Wikipedia, which say of each title whether it was dubbed. Series: those pages.
+    static func dubbed(_ kind: WatchKind) async -> [Listed] {
+        async let years = animationYears(kind)
+        async let cinema = kind == .movie ? dubbedInCinemas() : []
+        async let disney = kind == .movie ? dubbedDisney() : []
+        var once = Set<String>()
+        return (await cinema + (await years) + (await disney)).filter { once.insert(key($0.hebrew)).inserted }
+    }
+
+    private static func dubbedInCinemas() async -> [Listed] {
+        guard let html = await page("https://hotcinema.co.il/ShowingNow?subdub=dubHEB") else { return [] }
+        return plain(html).split(separator: "\n").compactMap { line -> Listed? in
+            guard let r = line.range(of: "מדובב לעברית") else { return nil }
+            let name = line[..<r.lowerBound].replacingOccurrences(of: "סינמה נוסטלגיה", with: "")
+                .replacingOccurrences(of: "\\b(19|20)\\d\\d\\s*$", with: "", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: " -–:|"))
+            return name.count > 1 && name.count < 50 ? Listed(hebrew: name, english: "") : nil
+        }
+    }
+
+    private static func dubbedDisney() async -> [Listed] {
+        var out: [Listed] = []
+        for n in 1...3 {
+            guard let html = await page("https://www.edb.co.il/movies/disney.php?view=hebrewdubbed&page=\(n)") else { break }
+            for raw in matches("<a\\b[^>]*/title/t\\d+/[^>]*>(.*?)</a>", in: html) {
+                let name = plain(raw).split(separator: "\n").joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if name.count > 1, name.count < 50, !out.contains(where: { $0.hebrew == name }) { out.append(Listed(hebrew: name, english: "")) }
+            }
+        }
+        return out
+    }
+
+    private static func animationYears(_ kind: WatchKind) async -> [Listed] {
+        let now = Calendar.current.component(.year, from: Date())
+        var out: [Listed] = []
+        for year in stride(from: now, through: now - 3, by: -1) {
+            guard let path = "\(year)_בהנפשה".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let html = await page("https://he.wikipedia.org/wiki/" + path) else { continue }
+            for table in matches("<table\\b[^>]*>(.*?)</table>", in: html) {
+                let head = matches("<th\\b[^>]*>(.*?)</th>", in: table).map(plain).joined(separator: " ")
+                guard head.contains("דיבוב"), head.contains(kind == .series ? "הסדרה" : "הסרט") else { continue }
+                for row in matches("<tr\\b[^>]*>(.*?)</tr>", in: table) {
+                    let cells = matches("<td\\b[^>]*>(.*?)</td>", in: row).map {
+                        plain($0).split(separator: "\n").joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    // Dates may be shared by several rows, so the names are found by their letters: Hebrew, then Latin.
+                    guard cells.contains(where: { $0 == "כן" || $0.hasPrefix("כן ") }),
+                          let i = cells.indices.dropFirst().first(where: {
+                              cells[$0].range(of: "[A-Za-z]{2}", options: .regularExpression) != nil
+                                  && cells[$0].range(of: "\\p{Hebrew}", options: .regularExpression) == nil
+                                  && cells[$0 - 1].range(of: "\\p{Hebrew}", options: .regularExpression) != nil
+                          }) else { continue }
+                    out.append(Listed(hebrew: cells[i - 1], english: cells[i]))
+                }
+            }
+        }
+        return out
+    }
+
     /// Names on the page of what is on in the cinemas. Everything written there comes along; only exact names count.
     private static func inCinemas() async -> [String] {
         guard let html = await page("https://www.seret.co.il/movies/index.asp?catCase=2") else { return [] }

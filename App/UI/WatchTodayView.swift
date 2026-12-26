@@ -700,26 +700,33 @@ struct TastePicker: View {
 struct TasteView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var taste = Taste.shared
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
 
     var body: some View {
         NavigationStack {
-            List {
-                NavigationLink {
-                    TastePicker(first: false) {}
-                        .navigationTitle("סרטים שראיתי")
-                        .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    Label("הוספת סרטים וסדרות שראיתי", systemImage: "plus.circle.fill")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    section("אהבתי", .liked)
+                    section("רוצה לראות", .want)
+                    section("ראיתי, סביר", .seen)
+                    section("לא אהבתי", .disliked)
+                    section("לא עניין אותי", .skip)
                 }
-                section("אהבתי", .liked)
-                section("רוצה לראות", .want)
-                section("ראיתי, סביר", .seen)
-                section("לא אהבתי", .disliked)
-                section("לא עניין אותי", .skip)
+                .padding(20)
             }
             .navigationTitle("הטעם שלי")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    NavigationLink {
+                        TastePicker(first: false) {}
+                            .navigationTitle("סרטים שראיתי")
+                            .navigationBarTitleDisplayMode(.inline)
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("הוספת סרטים וסדרות שראיתי")
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -728,26 +735,43 @@ struct TasteView: View {
     private func section(_ title: String, _ vote: Taste.Vote) -> some View {
         let items = taste.entries.filter { $0.vote == vote }.sorted { $0.date > $1.date }
         if !items.isEmpty {
-            Section("\(title) · \(items.count)") {
-                ForEach(items) { e in
-                    HStack(spacing: 12) {
-                        Poster(url: e.match.poster)
-                            .frame(width: 34, height: 51)
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                        Text(e.match.title).lineLimit(1)
-                        Spacer()
-                        Menu {
-                            Button("אהבתי") { taste.set(.liked, for: e.match) }
-                            Button("סביר") { taste.set(.seen, for: e.match) }
-                            Button("לא אהבתי") { taste.set(.disliked, for: e.match) }
-                            Button("מחיקה", role: .destructive) { taste.set(nil, for: e.match) }
-                        } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                    }
-                    .swipeActions {
-                        Button("מחיקה", role: .destructive) { taste.set(nil, for: e.match) }
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(title).font(.headline)
+                    Text("\(items.count)").font(.subheadline).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(items) { e in poster(e.match, vote) }
                 }
             }
         }
+    }
+
+    /// Only the poster; a tap opens what can be done with it, under its name.
+    private func poster(_ m: MediaMatch, _ vote: Taste.Vote) -> some View {
+        Menu {
+            Section(m.title) {
+                if vote != .liked { Button("אהבתי") { move(m, .liked) } }
+                if vote != .seen { Button("סביר") { move(m, .seen) } }
+                if vote != .disliked { Button("לא אהבתי") { move(m, .disliked) } }
+                Button("מחיקה", role: .destructive) { move(m, nil) }
+            }
+        } label: {
+            Color(white: 0.13)
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .overlay {
+                    if m.poster == nil {
+                        Text(m.title).font(.caption2).foregroundStyle(.white).multilineTextAlignment(.center).padding(6)
+                    } else {
+                        Poster(url: m.poster)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel(m.title)
+    }
+
+    private func move(_ m: MediaMatch, _ vote: Taste.Vote?) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { taste.set(vote, for: m) }
     }
 }

@@ -9,6 +9,9 @@ struct WatchTodayView: View {
     @StateObject private var flow = PlayFlow()
     @AppStorage("watchTab") private var tab: Tab = .forYou
     @AppStorage("tasteStarted") private var started = false
+    @AppStorage("watchKind") private var kind: WatchKind = .movie
+    @Namespace private var zoom
+    @State private var zoomID = ""
     @State private var path = NavigationPath()
     @State private var editingTaste = false
 
@@ -20,9 +23,9 @@ struct WatchTodayView: View {
                 } else {
                     VStack(spacing: 0) {
                         if tab == .forYou {
-                            DeckView(open: { path.append($0) }, play: { flow.ask($0) }, showList: { path.append("list") })
+                            DeckView(kind: kind, zoom: zoom, open: open, play: { flow.ask($0) }, showList: { path.append("list") })
                         } else {
-                            DiscoverView(open: { path.append($0) })
+                            DiscoverView(kind: kind, zoom: zoom, open: open).id(kind)
                         }
                         Picker("", selection: $tab.animation(.easeInOut(duration: 0.2))) {
                             Text("בשבילי").tag(Tab.forYou)
@@ -39,6 +42,13 @@ struct WatchTodayView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if started {
+                    ToolbarItem(placement: .principal) {
+                        Picker("", selection: $kind) {
+                            ForEach(WatchKind.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                    }
                     ToolbarItem(placement: .cancellationAction) {
                         Button { path.append("list") } label: { Image(systemName: "bookmark") }
                             .accessibilityLabel("הרשימה שלי")
@@ -51,8 +61,9 @@ struct WatchTodayView: View {
             }
             .navigationDestination(for: MediaMatch.self) { m in
                 TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m) }
+                    .navigationTransition(.zoom(sourceID: zoomID, in: zoom))
             }
-            .navigationDestination(for: String.self) { _ in MyListView { path.append($0) } }
+            .navigationDestination(for: String.self) { _ in MyListView(zoom: zoom, open: open) }
         }
         .playFlow(flow) {
             if let m = flow.lastStarted { taste.removeFromDeck(m.id) }
@@ -62,11 +73,18 @@ struct WatchTodayView: View {
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
     }
+
+    /// The picture that was tapped grows into the title page.
+    private func open(_ m: MediaMatch, from source: String) {
+        zoomID = source
+        path.append(m)
+    }
 }
 
 /// Everything saved with a swipe to the right.
 private struct MyListView: View {
-    let open: (MediaMatch) -> Void
+    let zoom: Namespace.ID
+    let open: (MediaMatch, String) -> Void
     @ObservedObject private var taste = Taste.shared
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
@@ -83,11 +101,12 @@ private struct MyListView: View {
             }
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(taste.wantList) { m in
-                    Button { open(m) } label: {
+                    Button { open(m, "list" + m.id) } label: {
                         Color(white: 0.13)
                             .aspectRatio(2 / 3, contentMode: .fit)
                             .overlay { Poster(url: m.poster) }
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .matchedTransitionSource(id: "list" + m.id, in: zoom)
                     }
                     .buttonStyle(TileStyle())
                     .contextMenu {
@@ -105,13 +124,19 @@ private struct MyListView: View {
 // MARK: - swipe deck
 
 private struct DeckView: View {
-    let open: (MediaMatch) -> Void
+    let kind: WatchKind
+    let zoom: Namespace.ID
+    let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
     let showList: () -> Void
 
     @ObservedObject private var taste = Taste.shared
     @AppStorage("deckSwipes") private var swipes = 0
     @State private var saved: String?
+    @AppStorage("filterOrder") private var order = ""
+    @AppStorage("filterHidden") private var hiddenFilters = ""
+    @State private var arranging = false
+    @Namespace private var pill
     @State private var filter: WatchFilter = .all
     @State private var drag: CGSize = .zero
     @State private var leaving = false
@@ -137,7 +162,7 @@ private struct DeckView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(.easeOut(duration: 0.28), value: taste.deck.isEmpty)
+            .animation(.spring(response: 0.5, dampingFraction: 0.82), value: taste.deck.isEmpty)
             .overlay(alignment: .top) {
                 if let saved {
                     Button { showList() } label: {
@@ -165,12 +190,12 @@ private struct DeckView: View {
             buttons
         }
         .padding(.top, 6)
-        .task { if taste.deck.isEmpty { await taste.loadDeck(filter) } }
-        .onChange(of: filter) { _, f in
-            last = nil
-            drag = .zero
-            Task { await taste.loadDeck(f) }
-        }
+        .background { Ambient(url: taste.deck.first?.match.poster) }
+        .task { await taste.loadDeck(filter, kind) }
+        .onChange(of: kind) { _, _ in changed() }
+        .onChange(of: hiddenFilters) { _, _ in if !shownFilters.contains(filter) { filter = .all } }
+        .sheet(isPresented: $arranging) { ArrangeFilters() }
+        .onChange(of: filter) { _, _ in changed() }
         .actionCard(isPresented: Binding(get: { rating != nil }, set: { if !$0 { rating = nil } })) {
             if let c = rating {
                 VStack(spacing: 18) {
@@ -186,42 +211,77 @@ private struct DeckView: View {
         }
     }
 
+    private var shownFilters: [WatchFilter] { WatchFilter.arranged(order: order, hidden: hiddenFilters) }
+
+    private func changed() {
+        last = nil
+        drag = .zero
+        Task { await taste.loadDeck(filter, kind) }
+    }
+
     private var filters: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(WatchFilter.allCases) { f in
-                    Button {
-                        Haptics.tick()
-                        withAnimation(.easeOut(duration: 0.18)) { filter = f }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(f.emoji)
-                            Text(f.title)
-                        }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(shownFilters) { f in
+                        Button {
+                            Haptics.tick()
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                filter = f
+                                proxy.scrollTo(f.id, anchor: .center)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(f.emoji)
+                                Text(f.title)
+                            }
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(filter == f ? .black : .white)
                             .padding(.horizontal, 16)
-                            .frame(height: 36)
-                            .background(Capsule().fill(filter == f ? Color.white : Color.white.opacity(0.1)))
+                            .frame(height: 38)
+                            .background(Capsule().fill(Color.white.opacity(0.1)))
+                            .background {
+                                // One white pill that glides to the chosen category.
+                                if filter == f { Capsule().fill(.white).matchedGeometryEffect(id: "pill", in: pill) }
+                            }
+                        }
+                        .buttonStyle(TileStyle())
+                        .id(f.id)
+                    }
+                    Button { arranging = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 46, height: 38)
+                            .background(Capsule().fill(Color.white.opacity(0.1)))
                     }
                     .buttonStyle(TileStyle())
+                    .accessibilityLabel("סידור הקטגוריות")
                 }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20)
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
     }
 
     @ViewBuilder
     private func card(_ c: Candidate, depth: Int) -> some View {
         let top = depth == 0
+        // While the top card leaves, the ones behind move into its place.
+        let pull = min(1, max(abs(drag.width), -drag.height) / 260)
+        let back = CGFloat(depth) - pull
         SwipeCard(candidate: c, drag: top ? drag : .zero)
-            .scaleEffect(top ? 1 : 1 - CGFloat(depth) * 0.05)
-            .offset(y: top ? 0 : CGFloat(depth) * 14)
+            .matchedTransitionSource(id: "deck" + c.id, in: zoom)
+            .scaleEffect(top ? 1 : 1 - back * 0.055)
+            .offset(y: top ? 0 : back * 16)
+            .brightness(top ? 0 : -0.12 * Double(back))
             .offset(x: top ? drag.width : 0, y: top ? drag.height * (drag.height < 0 ? 0.9 : 0.3) : 0)
-            .rotationEffect(.degrees(top ? Double(drag.width / 22) : 0), anchor: .bottom)
+            .rotation3DEffect(.degrees(top ? Double(drag.width / 16) : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+            .rotationEffect(.degrees(top ? Double(drag.width / 30) : 0), anchor: .bottom)
+            .transition(.asymmetric(insertion: .offset(y: 50).combined(with: .scale(scale: 0.9)).combined(with: .opacity),
+                                    removal: .identity))
             .allowsHitTesting(top && !leaving)
-            .onTapGesture { open(c.match) }
+            .onTapGesture { open(c.match, "deck" + c.id) }
             .gesture(
                 DragGesture(minimumDistance: 10)
                     .onChanged { drag = $0.translation }
@@ -301,7 +361,7 @@ private struct DeckView: View {
         if taste.deck.count < 4 && !taste.loadingDeck { reload() }
     }
 
-    private func reload() { Task { await taste.loadDeck(filter) } }
+    private func reload() { Task { await taste.loadDeck(filter, kind) } }
 }
 
 private struct SwipeCard: View {
@@ -379,6 +439,88 @@ private struct SwipeCard: View {
     }
 }
 
+/// The poster's own colors, soft and dark, behind the cards.
+private struct Ambient: View {
+    let url: URL?
+    private var small: URL? {
+        url.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w342/", with: "/w92/")) }
+    }
+
+    var body: some View {
+        ZStack {
+            if let small {
+                AsyncImage(url: small, transaction: Transaction(animation: .easeInOut(duration: 0.6))) { phase in
+                    if let img = phase.image { img.resizable().transition(.opacity) } else { Color.clear }
+                }
+                .id(small)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.6), value: small)
+        .blur(radius: 50, opaque: true)
+        .opacity(0.45)
+        .overlay(LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// Drag to reorder the categories; the eye hides one.
+private struct ArrangeFilters: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("filterOrder") private var order = ""
+    @AppStorage("filterHidden") private var hidden = ""
+
+    private var all: [WatchFilter] { WatchFilter.arranged(order: order, hidden: "") }
+    private var off: Set<String> { Set(hidden.split(separator: ",").map(String.init)) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(all) { f in
+                    HStack(spacing: 14) {
+                        Text(f.emoji).font(.title3)
+                        Text(f.title)
+                        Spacer()
+                        if f != .all {
+                            Button {
+                                Haptics.tick()
+                                var o = off
+                                if o.remove(f.rawValue) == nil { o.insert(f.rawValue) }
+                                withAnimation { hidden = o.sorted().joined(separator: ",") }
+                            } label: {
+                                Image(systemName: off.contains(f.rawValue) ? "eye.slash" : "eye")
+                                    .foregroundStyle(off.contains(f.rawValue) ? .secondary : Color.accentColor)
+                                    .contentTransition(.symbolEffect(.replace))
+                                    .frame(width: 40, height: 34)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                    .opacity(off.contains(f.rawValue) ? 0.45 : 1)
+                }
+                .onMove { from, to in
+                    var list = all
+                    list.move(fromOffsets: from, toOffset: to)
+                    order = list.map(\.rawValue).joined(separator: ",")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("סידור הקטגוריות")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("איפוס") { withAnimation { order = ""; hidden = "" } }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+}
+
 /// Holds the card's place while suggestions load; a soft light passes over it.
 private struct SkeletonCard: View {
     @State private var pass = false
@@ -413,7 +555,9 @@ private struct SkeletonCard: View {
 // MARK: - discovery
 
 private struct DiscoverView: View {
-    let open: (MediaMatch) -> Void
+    let kind: WatchKind
+    let zoom: Namespace.ID
+    let open: (MediaMatch, String) -> Void
     @ObservedObject private var taste = Taste.shared
     @State private var more: [Candidate] = []
     @State private var page = 0
@@ -424,16 +568,17 @@ private struct DiscoverView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
-                if !taste.wantList.isEmpty { rail("הרשימה שלי", taste.wantList) }
+                let mine = taste.wantList.filter { $0.type == kind.rawValue }
+                if !mine.isEmpty { rail("mine", "הרשימה שלי", mine) }
                 if taste.rails.isEmpty {
                     ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(.vertical, 120)
                 }
-                ForEach(taste.rails) { r in rail(r.title, r.items.map(\.match)) }
+                ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match)) }
                 if !taste.rails.isEmpty {
                     Text("עוד לגלות").font(.title3.bold()).padding(.horizontal, 20)
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(more) { c in
-                            tile(c.match, width: nil)
+                            tile(c.match, in: "more", width: nil)
                                 .onAppear { if c.id == more.last?.id { loadMore() } }
                         }
                     }
@@ -445,15 +590,20 @@ private struct DiscoverView: View {
         }
         .scrollIndicators(.hidden)
         .sharpScrollEdges()
-        .task { await taste.loadRails() }
+        .task { await taste.loadRails(kind) }
     }
 
-    private func rail(_ title: String, _ items: [MediaMatch]) -> some View {
+    private func rail(_ id: String, _ title: String, _ items: [MediaMatch]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.title3.bold()).lineLimit(1).padding(.horizontal, 20)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(items) { m in tile(m, width: 116) }
+                    ForEach(items) { m in
+                        tile(m, in: id, width: 116)
+                            .scrollTransition(axis: .horizontal) { v, phase in
+                                v.scaleEffect(phase.isIdentity ? 1 : 0.88).opacity(phase.isIdentity ? 1 : 0.5)
+                            }
+                    }
                 }
                 .padding(.horizontal, 20)
             }
@@ -462,13 +612,14 @@ private struct DiscoverView: View {
         }
     }
 
-    private func tile(_ m: MediaMatch, width: CGFloat?) -> some View {
-        Button { open(m) } label: {
+    private func tile(_ m: MediaMatch, in rail: String, width: CGFloat?) -> some View {
+        Button { open(m, rail + m.id) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay { Poster(url: m.poster) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .matchedTransitionSource(id: rail + m.id, in: zoom)
                 Text(m.title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             }
             .frame(width: width)
@@ -482,7 +633,7 @@ private struct DiscoverView: View {
         page += 1
         Task {
             let known = Set(more.map(\.id))
-            more += await taste.more(page: page).filter { !known.contains($0.id) }
+            more += await taste.more(kind, page: page).filter { !known.contains($0.id) }
             loadingMore = false
         }
     }

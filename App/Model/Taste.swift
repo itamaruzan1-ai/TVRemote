@@ -47,16 +47,47 @@ struct TitleFacts: Codable {
     var runtime: Int
 }
 
+/// Movies and series are never mixed.
+enum WatchKind: String, CaseIterable, Identifiable {
+    case movie, series
+    var id: String { rawValue }
+    var tmdb: String { self == .movie ? "movie" : "tv" }
+    var title: String { self == .movie ? "סרטים" : "סדרות" }
+}
+
+/// TMDB has separate genre ids for series ("Action & Adventure"); compare them as movie genres.
+enum Genre {
+    static func common(_ ids: [Int]) -> [Int] {
+        ids.flatMap { id -> [Int] in
+            switch id {
+            case 10759: return [28, 12]
+            case 10765: return [878, 14]
+            case 10768: return [10752]
+            case 10762: return [10751]
+            default: return [id]
+            }
+        }
+    }
+    static func forSeries(_ id: Int) -> Int? {
+        switch id {
+        case 28, 12: return 10759
+        case 878, 14: return 10765
+        case 10752: return 10768
+        case 53: return 9648
+        case 27, 10749, 36, 10402, 10770: return nil    // series have no such genre
+        default: return id
+        }
+    }
+}
+
 enum WatchFilter: String, CaseIterable, Identifiable {
-    case all, movie, series, israeli, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
+    case all, israeli, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
     case family, drama, adventure, war, documentary, fresh, classic, short
     var id: String { rawValue }
 
     private var info: (String, String) {
         switch self {
         case .all: return ("✨", "הכל")
-        case .movie: return ("🎬", "סרטים")
-        case .series: return ("📺", "סדרות")
         case .israeli: return ("🇮🇱", "ישראלי")
         case .comedy: return ("😂", "קומדיה")
         case .horror: return ("👻", "אימה")
@@ -108,9 +139,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
             [("movie", "with_genres=\(m)" + film), ("tv", "with_genres=\(t)" + show)]
         }
         switch self {
-        case .all: return []
-        case .movie: return [("movie", "with_runtime.gte=60" + film)]
-        case .series: return [("tv", "include_null_first_air_dates=false" + show)]
+        case .all: return [("movie", "with_runtime.gte=60" + film), ("tv", "include_null_first_air_dates=false" + show)]
         case .israeli: return [("tv", "with_original_language=he&sort_by=popularity.desc"),
                                ("movie", "with_original_language=he&sort_by=popularity.desc")]
         case .comedy: return both(35, 35)
@@ -138,16 +167,22 @@ enum WatchFilter: String, CaseIterable, Identifiable {
                     ("tv", "first_air_date.gte=\(from)&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=6.5")]
         case .classic: return [("movie", "primary_release_date.lte=1999-12-31&sort_by=vote_count.desc&vote_average.gte=7"),
                                ("tv", "first_air_date.lte=2004-12-31&sort_by=vote_count.desc&vote_average.gte=7.5")]
-        case .short: return [("movie", "with_runtime.gte=60&with_runtime.lte=98&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.4")]
+        case .short: return [("movie", "with_runtime.gte=60&with_runtime.lte=98&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.4"),
+                             ("tv", "with_runtime.gte=10&with_runtime.lte=32" + show)]
         }
+    }
+
+    /// Your own order and choice of categories.
+    static func arranged(order: String, hidden: String) -> [WatchFilter] {
+        let saved = order.split(separator: ",").compactMap { WatchFilter(rawValue: String($0)) }
+        let off = Set(hidden.split(separator: ",").map(String.init))
+        return (saved + allCases.filter { !saved.contains($0) }).filter { $0 == .all || !off.contains($0.rawValue) }
     }
 
     /// Does a title that came from elsewhere (say, "liked X") belong here?
     func allows(_ c: Candidate) -> Bool {
         switch self {
         case .all: return true
-        case .movie: return c.match.type == "movie"
-        case .series: return c.match.type == "series"
         case .israeli: return c.language == "he"
         case .classic: return (c.match.year.flatMap(Int.init) ?? 9999) < 2000
         case .fresh, .short, .anime: return false       // only their own lists
@@ -191,11 +226,8 @@ final class Taste: ObservableObject {
     @Published private(set) var deck: [Candidate] = []
     @Published private(set) var rails: [Rail] = []
     @Published private(set) var loadingDeck = false
-    @Published private(set) var loadingRails = false
     private var facts: [String: TitleFacts] = [:]
     private var deckRun = 0
-    private var railsDate: Date?
-    private var railsStamp = 0
     private var stamp = 0                 // grows with every like/dislike
 
     private let key = "tasteEntries"
@@ -318,8 +350,9 @@ final class Taste: ObservableObject {
         var p = Profile()
         for (m, w) in lessons {
             guard let f = facts[m.id] else { continue }
-            let g = w / Double(max(1, f.genres.count)).squareRoot()
-            for x in f.genres { p.genres[x, default: 0] += g }
+            let common = Genre.common(f.genres)
+            let g = w / Double(max(1, common.count)).squareRoot()
+            for x in common { p.genres[x, default: 0] += g }
             let k = w / Double(max(1, f.keywords.count)).squareRoot()
             for x in f.keywords { p.keywords[x, default: 0] += k }
             for x in f.people { p.people[x, default: 0] += w }
@@ -347,17 +380,18 @@ final class Taste: ObservableObject {
     /// 2. A quick score picks the best 70, 3. their themes and people are compared to your profile,
     /// 4. the order is mixed so that similar titles don't come one after the other.
     /// `early` gets a first version after the quick score, so there is something to see right away.
-    private func rank(_ filter: WatchFilter, early: (([Candidate]) -> Void)? = nil) async -> [Candidate] {
+    private func rank(_ filter: WatchFilter, _ kind: WatchKind, early: (([Candidate]) -> Void)? = nil) async -> [Candidate] {
         let learned = lessons
         await learnFacts(learned.prefix(60).map(\.0))
         let p = profile()
         var pool = Pool()
 
-        let seeds = learned.filter { $0.1 > 0.2 && $0.0.tmdb != nil }.prefix(14)
+        let seeds = learned.filter { $0.1 > 0.2 && $0.0.tmdb != nil && $0.0.type == kind.rawValue }.prefix(14)
         await withTaskGroup(of: (MediaMatch, Double, [Candidate]).self) { group in
             for (m, w) in seeds {
                 group.addTask {
                     let k = Self.kind(m)
+                    guard k == kind.tmdb else { return (m, w, []) }
                     return (m, w, await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
                 }
             }
@@ -374,7 +408,7 @@ final class Taste: ObservableObject {
         // The category's own lists; everything in them belongs to it.
         var own = Set<String>()
         await withTaskGroup(of: [Candidate].self) { group in
-            for (k, q) in filter.queries {
+            for (k, q) in filter.queries where k == kind.tmdb {
                 for page in 1...2 { group.addTask { await Self.discover(k, q, page: page) } }
             }
             for await list in group {
@@ -387,7 +421,8 @@ final class Taste: ObservableObject {
         let topGenres = p.genres.filter { $0.value > 0.3 }.sorted { $0.value > $1.value }.prefix(2).map(\.key)
         let topThemes = p.keywords.filter { $0.value > 0.35 }.sorted { $0.value > $1.value }.prefix(6).map(\.key)
         if !topGenres.isEmpty {
-            let g = topGenres.map(String.init).joined(separator: ",")
+            let tvGenres = Array(Set(topGenres.compactMap(Genre.forSeries)))
+            let g = (kind == .movie ? topGenres : tvGenres).map(String.init).joined(separator: ",")
             queries.append(("movie", "with_genres=\(g)&sort_by=vote_average.desc&vote_count.gte=1500"))
             queries.append(("tv", "with_genres=\(g)&sort_by=vote_average.desc&vote_count.gte=500"))
         }
@@ -397,10 +432,10 @@ final class Taste: ObservableObject {
             queries.append(("tv", "with_keywords=\(k)&sort_by=popularity.desc&vote_count.gte=150&vote_average.gte=7"))
         }
         await withTaskGroup(of: [Candidate].self) { group in
-            for (k, q) in queries {
+            for (k, q) in queries where k == kind.tmdb {
                 group.addTask { await Self.discover(k, q) }
             }
-            group.addTask { await Self.list("/trending/all/week") }
+            group.addTask { await Self.list("/trending/\(kind.tmdb)/week", kind: kind.tmdb) }
             for await list in group { pool.add(list) }
         }
 
@@ -408,9 +443,9 @@ final class Taste: ObservableObject {
         let strongest = max(0.001, pool.links.values.max() ?? 0)
         func quick(_ c: Candidate) -> Double {
             let link = ((pool.links[c.id] ?? 0) / strongest).squareRoot()
-            return 1.5 * link + 0.8 * Profile.match(c.genres, p.genres) + 0.5 * (c.quality - 6.4)
+            return 1.5 * link + 0.8 * Profile.match(Genre.common(c.genres), p.genres) + 0.5 * (c.quality - 6.4)
         }
-        let open = pool.items.values.filter { !skip.contains($0.id) && (own.contains($0.id) || filter.allows($0)) }
+        let open = pool.items.values.filter { $0.match.type == kind.rawValue && !skip.contains($0.id) && (own.contains($0.id) || filter.allows($0)) }
         let first = open.map { ($0, quick($0)) }.sorted { $0.1 > $1.1 }.prefix(70)
         func withReason(_ c: Candidate) -> Candidate {
             var item = c
@@ -452,22 +487,23 @@ final class Taste: ObservableObject {
         return out
     }
 
-    private var deckFilter: WatchFilter?
-    private var kept: [WatchFilter: [Candidate]] = [:]
+    private var deckKey: String?
+    private var kept: [String: [Candidate]] = [:]
 
-    func loadDeck(_ filter: WatchFilter) async {
+    func loadDeck(_ filter: WatchFilter, _ kind: WatchKind) async {
+        let key = kind.rawValue + filter.rawValue
         deckRun += 1
         let run = deckRun
-        if filter != deckFilter {
+        if key != deckKey {
             // Another category: its cards replace the old ones at once.
-            if let old = deckFilter { kept[old] = deck }
-            deckFilter = filter
+            if let old = deckKey { kept[old] = deck }
+            deckKey = key
             let skip = hidden
-            deck = (kept[filter] ?? []).filter { !skip.contains($0.id) }
+            deck = (kept[key] ?? []).filter { !skip.contains($0.id) }
             if deck.count >= 6 { loadingDeck = false; return }
         }
         loadingDeck = true
-        let full = await rank(filter) { early in
+        let full = await rank(filter, kind) { early in
             if run == self.deckRun && self.deck.isEmpty { self.deck = early }
         }
         guard run == deckRun else { return }
@@ -483,56 +519,67 @@ final class Taste: ObservableObject {
 
     // MARK: discovery
 
-    func loadRails(force: Bool = false) async {
-        if !force, !rails.isEmpty, stamp == railsStamp, let d = railsDate, Date().timeIntervalSince(d) < 6 * 3600 { return }
-        guard !loadingRails else { return }
-        loadingRails = true
-        defer { loadingRails = false }
+    private var railsKept: [WatchKind: (date: Date, stamp: Int, rails: [Rail])] = [:]
+    private var railsRun = 0
+
+    func loadRails(_ kind: WatchKind) async {
+        railsRun += 1
+        let run = railsRun
+        if let k = railsKept[kind] {
+            rails = k.rails
+            if k.stamp == stamp, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
+        } else {
+            rails = []
+        }
         let now = stamp
         let skip = hidden
+        let k = kind.tmdb
         var out: [Rail] = []
         func add(_ id: String, _ title: String, _ items: [Candidate]) {
             let left = items.filter { !skip.contains($0.id) }
-            if left.count >= 4 { out.append(Rail(id: id, title: title, items: left)) }
+            if left.count >= 4 { out.append(Rail(id: kind.rawValue + id, title: title, items: left)) }
         }
-        if likedCount > 0 { add("you", "בשבילך", await rank(.all)) }
-        async let trending = Self.list("/trending/all/week")
-        async let israeliTV = Self.discover("tv", "with_original_language=he&sort_by=popularity.desc")
-        async let israeliMovies = Self.discover("movie", "with_original_language=he&sort_by=popularity.desc")
-        async let gems = Self.discover("movie", "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6")
-        async let series = Self.discover("tv", "sort_by=popularity.desc&vote_count.gte=500&vote_average.gte=8")
-        for (m, _) in lessons.filter({ $0.1 > 0.8 && $0.0.tmdb != nil }).shuffled().prefix(2) {
-            let k = Self.kind(m)
+        let gemsQuery = kind == .movie
+            ? "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6"
+            : "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8"
+        async let trending = Self.list("/trending/\(k)/week", kind: k)
+        async let israeli = Self.discover(k, "with_original_language=he&sort_by=popularity.desc")
+        async let gems = Self.discover(k, gemsQuery)
+        async let best = Self.discover(k, "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)")
+        if likedCount > 0 { add("you", "בשבילך", await rank(.all, kind)) }
+        for (m, _) in lessons.filter({ $0.1 > 0.6 && $0.0.tmdb != nil && $0.0.type == kind.rawValue }).shuffled().prefix(2) {
             add("like" + m.id, "כי אהבת את \(m.title)", await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
         }
         add("trend", "חם השבוע", await trending)
-        add("heTV", "סדרות ישראליות", await israeliTV)
-        add("heMovie", "סרטים ישראליים", await israeliMovies)
-        add("tv", "סדרות שאסור לפספס", await series)
+        add("he", "ישראלי", await israeli)
+        add("best", "הטובים בכל הזמנים", await best)
         add("gems", "פנינים נסתרות", await gems)
         let names: [(Int, String)] = [(35, "קומדיה"), (28, "אקשן"), (53, "מתח"), (18, "דרמה"), (878, "מדע בדיוני"),
                                       (16, "אנימציה"), (27, "אימה"), (80, "פשע"), (12, "הרפתקאות"), (10749, "רומנטי")]
         let p = profile()
-        let order = names.sorted { (p.genres[$0.0] ?? 0) > (p.genres[$1.0] ?? 0) }.prefix(5)
+        var usedGenres = Set<Int>()
+        let order = names.sorted { (p.genres[$0.0] ?? 0) > (p.genres[$1.0] ?? 0) }.compactMap { g, name -> (Int, String)? in
+            guard let id = kind == .movie ? g : Genre.forSeries(g), usedGenres.insert(id).inserted else { return nil }
+            return (id, name)
+        }.prefix(5)
+        let floor = kind == .movie ? "vote_count.gte=1000&vote_average.gte=6.5" : "vote_count.gte=250&vote_average.gte=7"
         for (g, name) in order {
-            add("g\(g)", name, await Self.discover("movie", "with_genres=\(g)&sort_by=popularity.desc&vote_count.gte=1000&vote_average.gte=6.5"))
+            add("g\(g)", name, await Self.discover(k, "with_genres=\(g)&sort_by=popularity.desc&" + floor))
         }
-        if !out.isEmpty {
-            rails = out
-            railsDate = Date()
-            railsStamp = now
-        }
+        guard !out.isEmpty else { return }
+        railsKept[kind] = (Date(), now, out)
+        if run == railsRun { rails = out }
     }
 
     /// Endless "more" list under the rails.
-    func more(page: Int) async -> [Candidate] {
-        async let a = Self.discover("movie", "sort_by=popularity.desc&vote_count.gte=700&vote_average.gte=6.3", page: page)
-        async let b = Self.discover("tv", "sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=7", page: page)
-        let (x, y) = await (a, b)
+    func more(_ kind: WatchKind, page: Int) async -> [Candidate] {
+        let q = kind == .movie ? "sort_by=popularity.desc&vote_count.gte=700&vote_average.gte=6.3"
+                               : "sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=7"
+        let list = await Self.discover(kind.tmdb, q, page: page)
         let skip = hidden
         let p = profile()
-        return (x + y).filter { !skip.contains($0.id) }
-            .sorted { Profile.match($0.genres, p.genres) + 0.3 * $0.quality > Profile.match($1.genres, p.genres) + 0.3 * $1.quality }
+        func score(_ c: Candidate) -> Double { Profile.match(Genre.common(c.genres), p.genres) + 0.3 * c.quality }
+        return list.filter { !skip.contains($0.id) }.sorted { score($0) > score($1) }
     }
 
     /// Well-known titles for the first "what did you like" page.

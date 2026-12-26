@@ -393,7 +393,7 @@ struct TitlePage: View {
                 }
                 .padding(.horizontal, 20)
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 36)
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: choosing) { _, on in

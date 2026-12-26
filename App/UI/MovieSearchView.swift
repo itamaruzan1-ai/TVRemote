@@ -12,6 +12,9 @@ struct MovieSearchView: View {
     @State private var path: [MediaMatch] = []
     @StateObject private var flow = PlayFlow()
     @ObservedObject private var recent = RecentTitles.shared
+    @ObservedObject private var favorites = Favorites.shared
+    @State private var pastFavorites = false
+    @State private var arranging = false
     @FocusState private var focused: Bool
 
     private let rowHeight: CGFloat = 104
@@ -23,7 +26,7 @@ struct MovieSearchView: View {
         guard path.isEmpty else { return 660 }
         // With the keyboard up iOS adds about 20 points of its own; without this they show as a gap on top.
         let bar: CGFloat = 76, top: CGFloat = focused ? 6 : 26
-        if showsRecent { return top + (recent.items.isEmpty ? 80 : 243) + bar }
+        if showsRecent { return top + (rail.isEmpty ? 80 : 243) + bar }
         return top + (results.isEmpty ? 110 : min(CGFloat(results.count), 5) * rowHeight) + bar
     }
 
@@ -33,7 +36,7 @@ struct MovieSearchView: View {
                 Color.clear.frame(minHeight: 14, maxHeight: 26)
                 Spacer(minLength: 0)
                 if showsRecent {
-                    if recent.items.isEmpty { hint("סרטים שתפעיל יופיעו כאן") } else { recentRail }
+                    if rail.isEmpty { hint("סרטים שתפעיל יופיעו כאן") } else { recentRail }
                 } else if results.isEmpty {
                     hint(searched && !loading ? "לא מצאתי \"\(trimmed)\"" : "מחפש…")
                 } else {
@@ -48,6 +51,7 @@ struct MovieSearchView: View {
             .task(id: trimmed) { await live() }
         }
         .playFlow(flow) { dismiss() }
+        .sheet(isPresented: $arranging) { ArrangeFavorites() }
         .presentationDetents([.height(sheetHeight)])
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
@@ -64,36 +68,89 @@ struct MovieSearchView: View {
         path.append(m)
     }
 
-    // MARK: recent
+    // MARK: favorites and recent, in one rail
+
+    private struct RailItem: Identifiable {
+        let id: String
+        let match: MediaMatch
+        let favorite: Bool
+    }
+
+    /// Favorites first; keep swiping and the latest titles follow.
+    private var rail: [RailItem] {
+        favorites.items.map { RailItem(id: "f" + $0.id, match: $0, favorite: true) }
+            + recent.items.filter { !favorites.contains($0) }.map { RailItem(id: "r" + $0.id, match: $0, favorite: false) }
+    }
+
+    private var onFavorites: Bool { !favorites.items.isEmpty && !pastFavorites }
 
     private var recentRail: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("אחרונים").font(.title3.bold())
-                Spacer()
-                Button("ניקוי") { withAnimation { recent.clear() } }
+        let items = rail
+        let firstRecent = items.first { !$0.favorite }?.id
+        return ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 16) {
+                    if !favorites.items.isEmpty { heading("מועדפים", on: onFavorites, items.first?.id, proxy) }
+                    if firstRecent != nil { heading("אחרונים", on: !onFavorites, firstRecent, proxy) }
+                    Spacer()
+                    Button(onFavorites ? "סידור" : "ניקוי") {
+                        if onFavorites {
+                            focused = false
+                            arranging = true
+                        } else {
+                            withAnimation { recent.clear() }
+                            pastFavorites = false
+                        }
+                    }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 22)
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
-                    ForEach(recent.items) { m in
-                        recentTile(m)
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    }
+                    .contentTransition(.opacity)
                 }
-                .padding(.horizontal, 20)
+                .animation(.easeOut(duration: 0.2), value: onFavorites)
+                .padding(.horizontal, 22)
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(items) { i in
+                            tile(i)
+                                .padding(.leading, i.id == firstRecent && !favorites.items.isEmpty ? 18 : 0)
+                                .overlay(alignment: .leading) {
+                                    if i.id == firstRecent && !favorites.items.isEmpty {
+                                        Capsule().fill(.white.opacity(0.2)).frame(width: 2, height: 110)
+                                    }
+                                }
+                                .onGeometryChange(for: Bool.self) { g in
+                                    // Right to left: the rail starts at the right edge.
+                                    g.frame(in: .global).maxX > UIScreen.main.bounds.width - 70
+                                } action: { atStart in
+                                    if i.id == firstRecent { pastFavorites = atStart }
+                                }
+                                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 198)
             }
-            .scrollIndicators(.hidden)
-            .frame(height: 198)
         }
         .padding(.bottom, 8)
     }
 
-    /// The poster itself is the button: it asks, then plays.
-    private func recentTile(_ m: MediaMatch) -> some View {
+    private func heading(_ title: String, on: Bool, _ target: String?, _ proxy: ScrollViewProxy) -> some View {
         Button {
+            guard let target else { return }
+            Haptics.tick()
+            withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(target, anchor: .trailing) }
+        } label: {
+            Text(title).font(.title3.bold()).foregroundStyle(on ? .white : .white.opacity(0.35))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The poster itself is the button: it asks, then plays.
+    private func tile(_ i: RailItem) -> some View {
+        let m = i.match
+        return Button {
             focused = false
             flow.ask(m, always: true)
         } label: {
@@ -105,12 +162,17 @@ struct MovieSearchView: View {
         }
         .buttonStyle(TileStyle())
         .contextMenu {
+            Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { favorites.toggle(m) } } label: {
+                Label(i.favorite ? "הסרה מהמועדפים" : "הוספה למועדפים", systemImage: i.favorite ? "star.slash" : "star")
+            }
             Button { open(m) } label: { Label("תקציר וטריילר", systemImage: "info.circle") }
-            Button(role: .destructive) {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                    if let i = recent.items.firstIndex(where: { $0.id == m.id }) { recent.remove(at: IndexSet(integer: i)) }
-                }
-            } label: { Label("מחיקה", systemImage: "trash") }
+            if !i.favorite {
+                Button(role: .destructive) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                        if let n = recent.items.firstIndex(where: { $0.id == m.id }) { recent.remove(at: IndexSet(integer: n)) }
+                    }
+                } label: { Label("מחיקה", systemImage: "trash") }
+            }
         }
         .accessibilityLabel("הפעלת \(m.title)")
     }
@@ -243,6 +305,7 @@ struct TitlePage: View {
     @State private var trailer: Trailer?
     @State private var showTrailer = false
     @ObservedObject private var taste = Taste.shared
+    @ObservedObject private var favorites = Favorites.shared
 
     var body: some View {
         ScrollView {
@@ -317,6 +380,8 @@ struct TitlePage: View {
                     showTrailer = true
                 } label: {
                     Label(trailer.hebrew ? "טריילר בעברית" : "טריילר", systemImage: "play.rectangle.fill")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -326,6 +391,18 @@ struct TitlePage: View {
                 .buttonStyle(TileStyle())
                 .transition(.opacity)
             }
+            Button {
+                Haptics.tick()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { favorites.toggle(match) }
+            } label: {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(favorites.contains(match) ? .black : .white)
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(favorites.contains(match) ? Color.yellow : Color.white.opacity(0.12)))
+            }
+            .buttonStyle(TileStyle())
+            .accessibilityLabel("מועדפים")
             vote("bookmark.fill", .want, .green, "רוצה לראות")
             vote("hand.thumbsup.fill", .liked, .green, "אהבתי")
             vote("hand.thumbsdown.fill", .disliked, .red, "לא אהבתי")
@@ -373,6 +450,33 @@ struct TitlePage: View {
             overview = o
             if let he = await HebrewText.translate(o) { withAnimation(.easeInOut(duration: 0.3)) { overview = he } }
         }
+    }
+}
+
+/// Drag to put the favorites in order.
+private struct ArrangeFavorites: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var favorites = Favorites.shared
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(favorites.items) { m in
+                    HStack(spacing: 14) {
+                        Poster(url: m.poster).frame(width: 40, height: 60).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        Text(m.title).lineLimit(2)
+                    }
+                }
+                .onMove { favorites.move(from: $0, to: $1) }
+                .onDelete { favorites.remove(at: $0) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("סידור המועדפים")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } } }
+        }
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
     }
 }
 

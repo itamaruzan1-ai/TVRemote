@@ -700,23 +700,55 @@ struct TastePicker: View {
 struct TasteView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var taste = Taste.shared
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+    @AppStorage("watchKind") private var kind: WatchKind = .movie
+    @State private var group: Taste.Vote = .liked
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let groups: [(Taste.Vote, String)] = [(.liked, "אהבתי"), (.want, "לצפייה"), (.seen, "סביר"),
+                                                  (.disliked, "לא אהבתי"), (.skip, "לא עניין")]
+
+    private func items(_ vote: Taste.Vote) -> [MediaMatch] {
+        taste.entries.filter { $0.vote == vote && $0.match.type == kind.rawValue }.sorted { $0.date > $1.date }.map(\.match)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
-                    section("אהבתי", .liked)
-                    section("רוצה לראות", .want)
-                    section("ראיתי, סביר", .seen)
-                    section("לא אהבתי", .disliked)
-                    section("לא עניין אותי", .skip)
+            VStack(spacing: 0) {
+                chips.padding(.vertical, 10)
+                ScrollView {
+                    if items(group).isEmpty {
+                        Text(kind == .movie ? "אין כאן עדיין סרטים" : "אין כאן עדיין סדרות")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 120)
+                    } else if group == .liked {
+                        LazyVStack(alignment: .leading, spacing: 26) {
+                            ForEach(taste.likedShelves(kind)) { shelf($0) }
+                        }
+                        .padding(.vertical, 12)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(items(group)) { poster($0, group) }
+                        }
+                        .padding(20)
+                    }
                 }
-                .padding(20)
+                .scrollIndicators(.hidden)
+                .sharpScrollEdges()
+                .id(group.rawValue + kind.rawValue)
+                .transition(.opacity)
             }
+            .animation(.easeInOut(duration: 0.2), value: group)
+            .animation(.easeInOut(duration: 0.2), value: kind)
             .navigationTitle("הטעם שלי")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("", selection: $kind) {
+                        ForEach(WatchKind.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 190)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     NavigationLink {
                         TastePicker(first: false) {}
@@ -727,23 +759,55 @@ struct TasteView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } }
             }
+            .task(id: taste.likedCount) { await taste.prepareShelves() }
         }
         .preferredColorScheme(.dark)
     }
 
-    @ViewBuilder
-    private func section(_ title: String, _ vote: Taste.Vote) -> some View {
-        let items = taste.entries.filter { $0.vote == vote }.sorted { $0.date > $1.date }
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text(title).font(.headline)
-                    Text("\(items.count)").font(.subheadline).foregroundStyle(.secondary)
-                }
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(items) { e in poster(e.match, vote) }
+    private var chips: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(groups, id: \.0) { vote, title in
+                    let count = items(vote).count
+                    Button {
+                        Haptics.tick()
+                        group = vote
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(title)
+                            Text("\(count)").foregroundStyle(group == vote ? .black.opacity(0.5) : .white.opacity(0.45))
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(group == vote ? .black : .white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 38)
+                        .background(Capsule().fill(group == vote ? Color.white : Color.white.opacity(0.1)))
+                    }
+                    .buttonStyle(TileStyle())
                 }
             }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func shelf(_ s: Taste.Shelf) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(s.title).font(.title3.bold()).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(s.items) { m in
+                        poster(m, .liked)
+                            .frame(width: 116)
+                            .scrollTransition(axis: .horizontal) { v, phase in
+                                v.scaleEffect(phase.isIdentity ? 1 : 0.88).opacity(phase.isIdentity ? 1 : 0.5)
+                            }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 174)
         }
     }
 
@@ -766,7 +830,7 @@ struct TasteView: View {
                         Poster(url: m.poster)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .accessibilityLabel(m.title)
     }

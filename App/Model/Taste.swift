@@ -281,6 +281,42 @@ final class Taste: ObservableObject {
         return out.sorted { abs($0.1) > abs($1.1) }
     }
 
+    // MARK: shelves
+
+    struct Shelf: Identifiable {
+        var id: String { title }
+        let title: String
+        let items: [MediaMatch]
+    }
+
+    /// The liked titles by genre, each title once. The largest shelf is filled first; small leftovers go together.
+    func likedShelves(_ kind: WatchKind) -> [Shelf] {
+        let names: [Int: String] = [35: "קומדיה", 28: "אקשן", 53: "מתח", 18: "דרמה", 878: "מדע בדיוני", 16: "אנימציה", 27: "אימה",
+                                    80: "פשע", 12: "הרפתקאות", 10749: "רומנטי", 14: "פנטזיה", 10751: "משפחה", 9648: "מסתורין",
+                                    36: "היסטוריה", 10752: "מלחמה", 99: "דוקומנטרי", 10402: "מוזיקה", 37: "מערבון", 10764: "ריאליטי"]
+        var left = entries.filter { $0.vote == .liked && $0.match.type == kind.rawValue }.sorted { $0.date > $1.date }.map(\.match)
+        func genres(_ m: MediaMatch) -> Set<Int> { Set(Genre.common(facts[m.id]?.genres ?? [])) }
+        var out: [Shelf] = []
+        while true {
+            var count: [Int: Double] = [:]
+            // Almost everything is also a drama, so it is the last to claim a title.
+            for m in left { for g in genres(m) where names[g] != nil { count[g, default: 0] += g == 18 ? 0.5 : 1 } }
+            guard let (g, _) = count.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) else { break }
+            let mine = left.filter { genres($0).contains(g) }
+            guard mine.count >= 3 else { break }
+            out.append(Shelf(title: names[g] ?? "", items: mine))
+            left.removeAll { m in mine.contains { $0.id == m.id } }
+        }
+        if !left.isEmpty { out.append(Shelf(title: out.isEmpty ? "אהבתי" : "עוד שאהבתי", items: left)) }
+        return out
+    }
+
+    /// Genres of titles that were never looked up.
+    func prepareShelves() async {
+        await learnFacts(entries.filter { $0.vote == .liked }.map(\.match))
+        objectWillChange.send()
+    }
+
     // MARK: network
 
     nonisolated private static func list(_ path: String, kind: String? = nil) async -> [Candidate] {

@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Where the small poster sits on the screen: the launch show lands on it.
+@MainActor
+enum LandingSpot { static var frame: CGRect? }
+
 /// "מתנגן עכשיו" strip with poster. The ⓘ (and the tap) exist only when there is a synopsis.
 struct NowPlayingBar: View {
     let item: NowPlayingItem
@@ -11,6 +15,8 @@ struct NowPlayingBar: View {
                 Poster(url: item.posterURL)
                     .frame(width: 40, height: 60)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LandingSpot.frame = $0 }
+                    .onDisappear { LandingSpot.frame = nil }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("מתנגן עכשיו")
                         .font(.system(size: 11, weight: .semibold))

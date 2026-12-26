@@ -334,6 +334,8 @@ extension View {
 struct TitlePage: View {
     let match: MediaMatch
     let busy: Bool
+    var posterSpot: String? = nil           // where a flying poster lands
+    var posterVisible = true
     let play: (Episode?) -> Void
 
     @State private var seasons: [Int] = []
@@ -459,9 +461,12 @@ struct TitlePage: View {
 
     /// The picture runs to the edges, under the back button, and melts into the page.
     private var hero: some View {
-        Poster(url: backdrop ?? match.poster)
-            .frame(height: 235)
+        ZStack {
+            Poster(url: match.poster, points: 80).blur(radius: 26, opaque: true)       // its colors until the picture is here
+            if let backdrop { Poster(url: backdrop).transition(.opacity) }
+        }
             .frame(maxWidth: .infinity)
+            .frame(height: 235)
             .clipped()
             .mask {
                 LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
@@ -472,6 +477,8 @@ struct TitlePage: View {
                     .frame(width: 80, height: 120)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .shadow(radius: 10)
+                    .opacity(posterVisible ? 1 : 0)
+                    .spot(posterSpot ?? "title.other")
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)
             }
@@ -546,8 +553,13 @@ struct TitlePage: View {
         logo = TitleLogo.pick(details?["images"])
         detailsIn = true
         guard let d = details else { return }
+        if let b = d["backdrop_path"] as? String, let u = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") {
+            Task {
+                await Pictures.shared.load(u)
+                withAnimation(.easeOut(duration: 0.45)) { backdrop = u }
+            }
+        }
         withAnimation(.easeOut(duration: 0.3)) {
-            if let b = d["backdrop_path"] as? String { backdrop = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") }
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }
             rating = d["vote_average"] as? Double ?? 0
             genres = (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined(separator: " · ")

@@ -310,22 +310,41 @@ struct Poster: View {
     /// How wide it is shown. The picture is fetched sharp enough for that on this screen, whatever size the address names.
     var points: CGFloat = 0
 
-    private var sharp: URL? {
-        guard points > 0, let url else { return url }
-        let text = url.absoluteString, need = points * UIScreen.main.scale
-        guard text.contains("image.tmdb.org/t/p/w") else { return url }
-        let size = [185, 342, 500, 780].first { CGFloat($0) >= need * 0.95 } ?? 780
-        return URL(string: text.replacingOccurrences(of: "/w\\d+/", with: "/w\(size)/", options: .regularExpression))
+    @State private var loaded: (url: URL, image: UIImage)?
+
+    private static let sizes = [185, 342, 500, 780]
+    private func sized(_ size: Int) -> URL? {
+        url.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w\(size)/", options: .regularExpression)) }
+    }
+    private var needed: Int? {
+        guard points > 0, let url, url.absoluteString.contains("image.tmdb.org/t/p/w") else { return nil }
+        let need = points * UIScreen.main.scale
+        return Self.sizes.first { CGFloat($0) >= need * 0.95 } ?? 780
+    }
+    private var sharp: URL? { needed.flatMap(sized) ?? url }
+
+    /// What can be drawn right now: the picture itself, or a larger one that was shown elsewhere.
+    private var ready: UIImage? {
+        if let l = loaded, l.url == sharp { return l.image }
+        if let i = Pictures.shared.ready(sharp) { return i }
+        if let n = needed {
+            for s in Self.sizes where s > n { if let i = Pictures.shared.ready(sized(s)) { return i } }
+        }
+        return loaded?.image            // the previous one stays until the new one is here
     }
 
     var body: some View {
-        AsyncImage(url: sharp) { img in
-            img.resizable().aspectRatio(contentMode: .fill)
-        } placeholder: {
-            ZStack {
+        ZStack {
+            if let ready {
+                Image(uiImage: ready).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
+            } else {
                 Color(white: 0.15)
                 Image(systemName: "film").foregroundStyle(.white.opacity(0.3))
             }
+        }
+        .task(id: sharp) {
+            guard let target = sharp, loaded?.url != target, let i = await Pictures.shared.load(target), !Task.isCancelled else { return }
+            if ready == nil { withAnimation(.easeOut(duration: 0.2)) { loaded = (target, i) } } else { loaded = (target, i) }
         }
     }
 }

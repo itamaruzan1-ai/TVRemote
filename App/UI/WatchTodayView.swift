@@ -1,47 +1,39 @@
 import SwiftUI
 
-/// "מה רואים היום?" – swipe suggestions made for you, or wander through the discovery page.
+/// "מה רואים היום?" – wander through the discovery page, or swipe suggestions made for you.
 struct WatchTodayView: View {
-    enum Tab: String { case forYou, discover }
+    enum Tab { case discover, forYou }
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var taste = Taste.shared
     @StateObject private var flow = PlayFlow()
-    @AppStorage("watchTab") private var tab: Tab = .forYou
+    @State private var tab: Tab = .discover
+    @Namespace private var bar
     @AppStorage("tasteStarted") private var started = false
     @AppStorage("watchKind") private var kind: WatchKind = .movie
-    @Namespace private var zoom
-    @State private var zoomID = ""
+    @State private var trip: FlightPage.Trip?
     @State private var path = NavigationPath()
     @State private var editingTaste = false
 
     var body: some View {
+        ZStack {
         NavigationStack(path: $path) {
-            Group {
-                if !started {
-                    TastePicker(first: true) { withAnimation { started = true } }
+            ZStack {
+                if tab == .discover {
+                    DiscoverView(kind: kind, open: open, play: { flow.ask($0) })
+                        .id(kind)
+                        .transition(.opacity)
+                } else if started {
+                    DeckView(kind: kind, open: open, play: { flow.ask($0) }).transition(.opacity)
                 } else {
-                    VStack(spacing: 0) {
-                        if tab == .forYou {
-                            DeckView(kind: kind, zoom: zoom, open: open, play: { flow.ask($0) })
-                        } else {
-                            DiscoverView(kind: kind, zoom: zoom, open: open).id(kind)
-                        }
-                        Picker("", selection: $tab.animation(.easeInOut(duration: 0.2))) {
-                            Text("בשבילי").tag(Tab.forYou)
-                            Text("גילוי").tag(Tab.discover)
-                        }
-                        .pickerStyle(.segmented)
-                        .controlSize(.large)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                    }
+                    TastePicker(first: true) { withAnimation { started = true } }.transition(.opacity)
                 }
             }
-            .navigationTitle(started ? "מה רואים היום?" : "מה אהבת?")
+            .safeAreaInset(edge: .bottom, spacing: 0) { tabs }
+            .navigationTitle(tab == .discover || started ? "מה רואים היום?" : "מה אהבת?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if started {
+                if tab == .discover || started {
                     ToolbarItem(placement: .principal) {
                         Picker("", selection: $kind) {
                             ForEach(WatchKind.allCases) { Text($0.title).tag($0) }
@@ -59,11 +51,15 @@ struct WatchTodayView: View {
                     }
                 }
             }
-            .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m, episode: $0, always: $0 != nil) }
-                    .navigationTransition(.zoom(sourceID: zoomID, in: zoom))
-            }
-            .navigationDestination(for: String.self) { _ in MyListView(zoom: zoom, open: open) }
+            .navigationDestination(for: String.self) { _ in MyListView(open: open) }
+        }
+        .environment(\.flyingSpot, trip?.source)
+        .accessibilityHidden(trip != nil)
+        if let t = trip {
+            FlightPage(trip: t, busy: flow.showing != nil,
+                       play: { flow.ask(t.match, episode: $0, always: $0 != nil) }, closed: { trip = nil })
+                .id(t.source)
+        }
         }
         .playFlow(flow) {
             if let m = flow.lastStarted { taste.removeFromDeck(m.id) }
@@ -74,16 +70,55 @@ struct WatchTodayView: View {
         .preferredColorScheme(.dark)
     }
 
-    /// The picture that was tapped grows into the title page.
+    /// Discovery on the right, "for you" on the left.
+    private var tabs: some View {
+        HStack {
+            tabButton("גילוי", "safari.fill", .discover)
+            Spacer()
+            tabButton("בשבילך", "sparkles", .forYou)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 6)
+        .background {
+            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func tabButton(_ title: String, _ symbol: String, _ t: Tab) -> some View {
+        Button {
+            guard tab != t else { return }
+            Haptics.tick()
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { tab = t }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                Text(title)
+            }
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(tab == t ? .black : .white)
+            .padding(.horizontal, 20)
+            .frame(height: 50)
+            .background { if tab == t { Capsule().fill(.white).matchedGeometryEffect(id: "tab", in: bar) } }
+            .glassKey(Capsule())
+        }
+        .buttonStyle(TileStyle())
+        .accessibilityAddTraits(tab == t ? .isSelected : [])
+    }
+
+    /// The poster that was tapped flies into the title page.
     private func open(_ m: MediaMatch, from source: String) {
-        zoomID = source
-        path.append(m)
+        guard trip == nil else { return }
+        Haptics.tick()
+        let deck = source.hasPrefix("deck"), show = source.hasPrefix("show")
+        trip = .init(match: m, source: source, corner: deck ? 28 : show ? 24 : 12, points: deck ? 260 : show ? 226 : 115)
     }
 }
 
 /// Everything saved with a swipe to the right.
 private struct MyListView: View {
-    let zoom: Namespace.ID
     let open: (MediaMatch, String) -> Void
     @ObservedObject private var taste = Taste.shared
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
@@ -106,7 +141,7 @@ private struct MyListView: View {
                             .aspectRatio(2 / 3, contentMode: .fit)
                             .overlay { Poster(url: m.poster, points: 115) }
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .matchedTransitionSource(id: "list" + m.id, in: zoom)
+                            .spot("list" + m.id)
                     }
                     .buttonStyle(TileStyle())
                     .contextMenu {
@@ -125,7 +160,6 @@ private struct MyListView: View {
 
 private struct DeckView: View {
     let kind: WatchKind
-    let zoom: Namespace.ID
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
@@ -251,7 +285,7 @@ private struct DeckView: View {
         let pull = min(1, max(abs(drag.width), -drag.height) / 260)
         let back = CGFloat(depth) - pull
         SwipeCard(candidate: c, drag: top ? drag : .zero)
-            .matchedTransitionSource(id: "deck" + c.id, in: zoom)
+            .spot("deck" + c.id)
             .scaleEffect(top ? 1 : 1 - back * 0.055)
             .offset(y: top ? 0 : back * 16)
             .brightness(top ? 0 : -0.12 * Double(back))
@@ -411,7 +445,7 @@ private struct SwipeCard: View {
 }
 
 /// The poster's own colors, soft and dark, behind the cards.
-private struct Ambient: View {
+struct Ambient: View {
     let url: URL?
     private var small: URL? {
         url.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w342/", with: "/w92/")) }
@@ -525,43 +559,156 @@ private struct SkeletonCard: View {
 
 // MARK: - discovery
 
+/// What is popular today in a turning row of posters, categories to wander through, and shelves.
+/// Everything here can be played on the TV with one tap (or by holding a poster).
 private struct DiscoverView: View {
     let kind: WatchKind
-    let zoom: Namespace.ID
     let open: (MediaMatch, String) -> Void
+    let play: (MediaMatch) -> Void
+
     @ObservedObject private var taste = Taste.shared
-    @State private var more: [Candidate] = []
+    @AppStorage("filterOrder") private var order = ""
+    @AppStorage("filterHidden") private var hiddenFilters = ""
+    @Namespace private var pill
+    @State private var filter: WatchFilter = .all
+    @State private var hot: [Candidate] = []
+    @State private var front: String?
+    @State private var list: [Candidate] = []
     @State private var page = 0
-    @State private var loadingMore = false
+    @State private var loading = false
+    @State private var ended = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private var home: Bool { filter == .all }
+    /// The turning row: today's ten, or the ten leaders of the chosen category.
+    private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
+    private var grid: [Candidate] { home ? list : Array(list.dropFirst(10)) }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                let mine = taste.wantList.filter { $0.type == kind.rawValue }
-                if !mine.isEmpty { rail("mine", "הרשימה שלי", mine) }
-                if taste.rails.isEmpty {
-                    ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(.vertical, 120)
-                }
-                ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match)) }
-                if !taste.rails.isEmpty {
-                    Text("עוד לגלות").font(.title3.bold()).padding(.horizontal, 20)
+        VStack(spacing: 0) {
+            chips.padding(.vertical, 8)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    Showcase(title: home ? "פופולרי היום" : "\(filter.emoji) \(filter.title) – המובילים",
+                             items: leaders, front: $front, open: open, play: play)
+                        .id("show" + filter.rawValue)
+                    if home { shelves }
+                    if !grid.isEmpty || !home {
+                        Text(home ? "עוד לגלות" : "הכול ב\(filter.title)").font(.title3.bold()).padding(.horizontal, 20)
+                    }
                     LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(more) { c in
+                        ForEach(grid) { c in
                             tile(c.match, in: "more", width: nil)
-                                .onAppear { if c.id == more.last?.id { loadMore() } }
+                                .onAppear { if c.id == grid.last?.id { loadMore() } }
+                        }
+                        if grid.isEmpty && !home && !ended {
+                            ForEach(0..<6, id: \.self) { _ in Shimmer(corner: 12).aspectRatio(2 / 3, contentMode: .fit) }
                         }
                     }
                     .padding(.horizontal, 20)
-                    ProgressView().frame(maxWidth: .infinity).onAppear { loadMore() }
+                    if !ended && !taste.rails.isEmpty {
+                        ProgressView().frame(maxWidth: .infinity).onAppear { loadMore() }
+                    }
                 }
+                .padding(.vertical, 10)
             }
-            .padding(.vertical, 12)
+            .id(filter)                     // another category starts from its top
+            .transition(.opacity)
+            .scrollIndicators(.hidden)
+            .sharpScrollEdges()
         }
-        .scrollIndicators(.hidden)
-        .sharpScrollEdges()
+        .background { Ambient(url: (leaders.first { $0.id == front } ?? leaders.first)?.match.poster) }
+        .task {
+            let h = await taste.hot(kind)
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.82)) {
+                hot = h
+                if home { front = h.first?.id }
+            }
+        }
         .task { await taste.loadRails(kind) }
+    }
+
+    // MARK: categories
+
+    private var chips: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(WatchFilter.arranged(order: order, hidden: hiddenFilters)) { f in
+                        Button {
+                            guard filter != f else { return }
+                            Haptics.tick()
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                choose(f)
+                                proxy.scrollTo(f.id, anchor: .center)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(f.emoji)
+                                Text(f.title)
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(filter == f ? .black : .white)
+                            .padding(.horizontal, 16)
+                            .frame(height: 38)
+                            .background(Capsule().fill(Color.white.opacity(0.1)))
+                            .background { if filter == f { Capsule().fill(.white).matchedGeometryEffect(id: "pill", in: pill) } }
+                        }
+                        .buttonStyle(TileStyle())
+                        .id(f.id)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func choose(_ f: WatchFilter) {
+        filter = f
+        list = []
+        page = 0
+        ended = false
+        loading = false
+        front = f == .all ? hot.first?.id : nil
+        if f != .all { loadMore() }
+    }
+
+    private func loadMore() {
+        guard !loading, !ended, page < 40 else { return }
+        loading = true
+        page += 1
+        let f = filter, n = page
+        Task {
+            let new = f == .all ? await taste.more(kind, page: n) : await taste.category(f, kind, page: n)
+            guard f == filter, n == page else { return }        // another category was chosen meanwhile
+            let known = Set(list.map(\.id))
+            var seen = Set<String>()
+            withAnimation(.easeOut(duration: 0.3)) {
+                list += new.filter { !known.contains($0.id) && seen.insert($0.id).inserted }
+                ended = new.isEmpty
+                if f != .all && front == nil { front = list.first?.id }
+            }
+            loading = false
+        }
+    }
+
+    // MARK: shelves
+
+    @ViewBuilder
+    private var shelves: some View {
+        let mine = taste.wantList.filter { $0.type == kind.rawValue }
+        if !mine.isEmpty { rail("mine", "הרשימה שלי", mine) }
+        if taste.rails.isEmpty {
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 12) {
+                    Shimmer().frame(width: 120, height: 18)
+                    HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: 116, height: 174) } }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+        ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match)) }
     }
 
     private func rail(_ id: String, _ title: String, _ items: [MediaMatch]) -> some View {
@@ -581,6 +728,10 @@ private struct DiscoverView: View {
             .scrollIndicators(.hidden)
             .frame(height: 206)
         }
+        // Each shelf rises softly into place as it comes into sight.
+        .scrollTransition(.animated(.easeOut(duration: 0.4)), axis: .vertical) { v, phase in
+            v.opacity(phase == .bottomTrailing ? 0 : 1).offset(y: phase == .bottomTrailing ? 36 : 0)
+        }
     }
 
     private func tile(_ m: MediaMatch, in rail: String, width: CGFloat?) -> some View {
@@ -590,23 +741,146 @@ private struct DiscoverView: View {
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay { Poster(url: m.poster, points: 115) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .matchedTransitionSource(id: rail + m.id, in: zoom)
+                    .spot(rail + m.id)
                 Text(m.title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             }
             .frame(width: width)
         }
         .buttonStyle(TileStyle())
+        .contextMenu {
+            Button { play(m) } label: { Label("הפעלה בטלוויזיה", systemImage: "play.fill") }
+            Button { withAnimation { taste.set(taste.vote(for: m) == .want ? nil : .want, for: m) } } label: {
+                Label(taste.vote(for: m) == .want ? "הסרה מהרשימה" : "שמירה לרשימה", systemImage: "bookmark")
+            }
+            Button { open(m, rail + m.id) } label: { Label("תקציר וטריילר", systemImage: "info.circle") }
+        }
+    }
+}
+
+/// Large posters that turn as they pass, the front one with its details and a Play button.
+private struct Showcase: View {
+    let title: String
+    let items: [Candidate]
+    @Binding var front: String?
+    let open: (MediaMatch, String) -> Void
+    let play: (MediaMatch) -> Void
+    @ObservedObject private var taste = Taste.shared
+
+    private let width: CGFloat = 226
+    private var now: Candidate? { items.first { $0.id == front } ?? items.first }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.title2.bold()).padding(.horizontal, 20)
+            if items.isEmpty {
+                Shimmer(corner: 24).frame(width: width, height: width * 1.5).frame(maxWidth: .infinity)
+                Shimmer().frame(width: 170, height: 18).frame(maxWidth: .infinity)
+            } else {
+                cards
+                if let now { details(now) }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: front) { old, new in old != nil && new != nil }
     }
 
-    private func loadMore() {
-        guard !loadingMore, page < 40 else { return }
-        loadingMore = true
-        page += 1
-        Task {
-            let known = Set(more.map(\.id))
-            more += await taste.more(kind, page: page).filter { !known.contains($0.id) }
-            loadingMore = false
+    private var cards: some View {
+        GeometryReader { g in
+            ScrollView(.horizontal) {
+                // From the left with the order reversed, so the first is on the right (see the search rail).
+                HStack(spacing: 6) {
+                    ForEach(Array(items.enumerated()).reversed(), id: \.element.id) { i, c in
+                        card(c, place: i + 1)
+                            .scrollTransition(.interactive, axis: .horizontal) { v, phase in
+                                v.scaleEffect(1 - abs(phase.value) * 0.16)
+                                    .rotation3DEffect(.degrees(phase.value * -30), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+                                    .brightness(-abs(phase.value) * 0.28)
+                            }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, max(0, (g.size.width - width) / 2), for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $front, anchor: .center)
+            .defaultScrollAnchor(.trailing)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .environment(\.layoutDirection, .leftToRight)
         }
+        .frame(height: width * 1.5)
+    }
+
+    private func card(_ c: Candidate, place: Int) -> some View {
+        Button { open(c.match, "show" + c.id) } label: {
+            Color(white: 0.13)
+                .frame(width: width, height: width * 1.5)
+                .overlay { Poster(url: c.match.poster, points: width) }
+                .overlay {
+                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: UnitPoint(x: 0.5, y: 0.68), endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    Text("\(place)")
+                        .font(.system(size: 74, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
+                        .padding(.leading, 14)
+                        .padding(.bottom, -2)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.14)))
+                .spot("show" + c.id)
+        }
+        .buttonStyle(TileStyle())
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        .accessibilityLabel("מקום \(place), \(c.match.title)")
+    }
+
+    private func details(_ c: Candidate) -> some View {
+        let m = c.match, saved = taste.vote(for: m) == .want
+        return VStack(spacing: 12) {
+            VStack(spacing: 5) {
+                Text(m.title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 8) {
+                    if c.votes > 20 {
+                        Label(String(format: "%.1f", c.rating), systemImage: "star.fill").foregroundStyle(.yellow)
+                    }
+                    if let y = m.year { Text(y).foregroundStyle(.white.opacity(0.65)) }
+                }
+                .font(.subheadline.weight(.medium))
+            }
+            .id(c.id)
+            .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .opacity))
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.click()
+                    play(m)
+                } label: {
+                    Label("הפעלה בטלוויזיה", systemImage: "play.fill")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 26)
+                        .frame(height: 50)
+                        .background(Capsule().fill(.white))
+                }
+                .buttonStyle(TileStyle())
+                Button {
+                    Haptics.tick()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { taste.set(saved ? nil : .want, for: m) }
+                } label: {
+                    Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(saved ? .green : .white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 50, height: 50)
+                        .glassKey(Circle())
+                }
+                .buttonStyle(TileStyle())
+                .accessibilityLabel(saved ? "הסרה מהרשימה" : "שמירה לרשימה")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .animation(.easeOut(duration: 0.25), value: c.id)
     }
 }
 

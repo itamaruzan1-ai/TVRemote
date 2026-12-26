@@ -581,11 +581,13 @@ final class Taste: ObservableObject {
         async let trending = Self.list("/trending/\(k)/week", kind: k)
         async let israeli = Self.discover(k, "with_original_language=he&sort_by=popularity.desc")
         async let gems = Self.discover(k, gemsQuery)
+        async let fresh = category(.fresh, kind, page: 1)
         async let best = Self.discover(k, "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)")
         if likedCount > 0 { add("you", "בשבילך", await rank(.all, kind)) }
         for (m, _) in lessons.filter({ $0.1 > 0.6 && $0.0.tmdb != nil && $0.0.type == kind.rawValue }).shuffled().prefix(2) {
             add("like" + m.id, "כי אהבת את \(m.title)", await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
         }
+        add("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", await fresh)
         add("trend", "חם השבוע", await trending)
         add("he", "ישראלי", await israeli)
         add("best", "הטובים בכל הזמנים", await best)
@@ -605,6 +607,24 @@ final class Taste: ObservableObject {
         guard !out.isEmpty else { return }
         railsKept[kind] = (Date(), now, out)
         if run == railsRun { rails = out }
+    }
+
+    private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
+
+    /// What the world watches today, in order.
+    func hot(_ kind: WatchKind) async -> [Candidate] {
+        if let k = hotKept[kind], Date().timeIntervalSince(k.date) < 3 * 3600 { return k.items }
+        let list = Array(await Self.list("/trending/\(kind.tmdb)/day", kind: kind.tmdb).prefix(10))
+        if !list.isEmpty { hotKept[kind] = (Date(), list) }
+        return list
+    }
+
+    /// One category, page after page, most popular first. Only what you disliked stays out.
+    func category(_ filter: WatchFilter, _ kind: WatchKind, page: Int) async -> [Candidate] {
+        var out: [Candidate] = []
+        for (k, q) in filter.queries where k == kind.tmdb { out += await Self.discover(k, q, page: page) }
+        let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
+        return out.filter { !no.contains($0.id) }
     }
 
     /// Endless "more" list under the rails.

@@ -15,11 +15,14 @@ public class FakePlayer {
         s.setCallback(new MediaSession.Callback() {
             @Override public void onSeekTo(long p) { System.out.println("SEEKED " + p); state(p); }
         });
+        s.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_BUFFERING, 0, 1f).build());
+        s.setActive(true);
+        System.out.println("BUFFERING " + System.currentTimeMillis());
+        Thread.sleep(8000);
         s.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "גולסטאר")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "S13:E16 – פרק 16")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, 1488000).build());
         state(19000);
-        s.setActive(true);
+        System.out.println("PLAYING " + System.currentTimeMillis());
         System.out.println("READY");
         Looper.loop();
     }

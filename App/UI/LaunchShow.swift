@@ -277,12 +277,12 @@ private struct LaunchShow: View {
     private func scene(_ size: CGSize, _ now: Date) -> some View {
         let w = Double(size.width), h = Double(size.height)
         let e = finale.map { now.timeIntervalSince($0) } ?? -1
-        let turn = Self.clamp((e - 0.05) / 0.95)
+        let turn = Self.clamp((e - 0.05) / 1.45)
         let grow = Self.smooth(turn)
         let land = Self.ease(Self.clamp((landing.map { now.timeIntervalSince($0.date) } ?? 0) / 0.65))
         let spot = landing?.spot
         // Always the whole poster, always inside the screen.
-        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 1.0) / 0.8))
+        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 1.4) / 0.8))
         let grown = Self.mix(180, big, grow)
         let width = spot.map { Self.mix(grown, Double($0.width), land) } ?? grown
         let x = spot.map { Self.mix(w / 2, Double($0.midX), land) } ?? w / 2
@@ -298,9 +298,9 @@ private struct LaunchShow: View {
                 .opacity((1 - Self.clamp((e - 0.15) / 0.65)) * cover)
             if finale != nil { backdrop.opacity(Self.clamp((e - 0.15) / 0.65) * cover) }
 
-            if flow.phase != .failed && e < 1.3 {
+            if flow.phase != .failed && e < 1.5 {
                 PopcornLayer(world: world, front: false, start: start, stop: finale, now: now, origin: h * 0.42)
-                    .opacity(1 - Self.clamp((e - 0.25) / 0.7))
+                    .opacity(1 - Self.clamp((e - 0.3) / 0.9))
             }
 
             VStack(spacing: 8) {
@@ -317,14 +317,14 @@ private struct LaunchShow: View {
             .position(x: w / 2, y: h * 0.42 + 135 + 22 + 65)
             .opacity(1 - Self.clamp(e / 0.25))
 
-            poster(width: width, corner: corner, turn: turn, shine: Self.clamp((e - 0.88) / 0.82))
+            poster(width: width, corner: corner, turn: turn, shine: Self.clamp((e - 1.32) / 0.82))
                 .shadow(color: .black.opacity(0.6 * (1 - land)), radius: 30, y: 14)
                 .position(x: x, y: y)
                 .opacity(spot == nil ? 1 - land : 1)
 
-            if flow.phase != .failed && e < 1.3 {
+            if flow.phase != .failed && e < 1.5 {
                 PopcornLayer(world: world, front: true, start: start, stop: finale, now: now, origin: h * 0.42)
-                    .opacity(1 - Self.clamp((e - 0.25) / 0.7))
+                    .opacity(1 - Self.clamp((e - 0.3) / 0.9))
             }
         }
         .scaleEffect(shown ? 1 : 0.92)
@@ -361,7 +361,7 @@ private struct LaunchShow: View {
     }
 
     private func poster(width: Double, corner: Double, turn: Double, shine: Double) -> some View {
-        let angle = 360 * Self.ease(turn)
+        let angle = 360 * Self.smooth(turn)        // an even, unhurried turn
         // The back shows the same picture, never a mirrored one.
         let seen = angle > 270 ? angle - 360 : angle > 90 ? angle - 180 : angle
         return ZStack {
@@ -390,10 +390,10 @@ private struct LaunchShow: View {
 
     // MARK: timing
 
-    /// Turn and grow, the light passes, and down to the small poster in the remote. About two and a half seconds.
+    /// Turn and grow, the light passes, and down to the small poster in the remote. About three seconds.
     private func ending() async {
         finale = Date()
-        try? await Task.sleep(nanoseconds: 1_750_000_000)
+        try? await Task.sleep(nanoseconds: 2_150_000_000)
         var spot = LandingSpot.frame
         for _ in 0..<10 {               // only until the small poster stands still in its place
             try? await Task.sleep(nanoseconds: 50_000_000)

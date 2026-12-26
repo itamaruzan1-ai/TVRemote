@@ -349,6 +349,7 @@ struct TitlePage: View {
     @ObservedObject private var favorites = Favorites.shared
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Poster(url: backdrop ?? match.poster)
@@ -379,7 +380,9 @@ struct TitlePage: View {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
                 }
                 if let id = match.tmdb, !seasons.isEmpty, Store.shared.useADB {
-                    EpisodesView(show: id, seasons: seasons, busy: busy) { e in
+                    EpisodesView(show: id, seasons: seasons, busy: busy, scrollTo: { target in
+                        withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo(target, anchor: .center) }
+                    }) { e in
                         Haptics.click()
                         play(e)
                     }
@@ -389,6 +392,7 @@ struct TitlePage: View {
             .padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
+        }
         .sharpScrollEdges()
         .safeAreaInset(edge: .bottom) {
             Button {

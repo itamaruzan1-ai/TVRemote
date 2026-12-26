@@ -188,6 +188,7 @@ final class NowPlaying: ObservableObject {
             if w.key != lastKey {
                 lastKey = w.key
                 item = await enrich(w)
+                rememberEpisode()
                 translateOverview()
             }
             return
@@ -204,6 +205,7 @@ final class NowPlaying: ObservableObject {
                                     season: info.season, episode: info.episode, episodeTitle: nil,
                                     poster: nil, key: key)
                 item = await enrich(base)
+                rememberEpisode()
                 translateOverview()
             }
             return
@@ -212,6 +214,12 @@ final class NowPlaying: ObservableObject {
         // Nothing is playing. Once may be the gap between episodes; leaving the app is final.
         misses += 1
         if misses >= 2 || AppLauncher.isHome(remote.currentApp) { clear() }
+    }
+
+    /// So the page of the series knows where you are.
+    private func rememberEpisode() {
+        guard let now = item, now.isTV, let id = now.tmdbID, let s = now.season, s > 0, let e = now.episode else { return }
+        Episodes.remember(show: id, season: s, number: e)
     }
 
     /// No one wrote this synopsis in Hebrew: show the English one, then swap in a translation.

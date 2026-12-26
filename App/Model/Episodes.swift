@@ -3,7 +3,7 @@ import Foundation
 struct Episode: Identifiable, Hashable {
     let season: Int
     let number: Int
-    var name: String?
+    var name: String? = nil
     var date: String? = nil         // 2026-12-26
     var minutes: Int? = nil
     var still: URL? = nil
@@ -66,14 +66,16 @@ enum Episodes {
         return s
     }
 
-    // The last episode started from the phone, to open the list on its season.
-    static func last(show: Int) -> Episode? {
-        let p = (UserDefaults.standard.string(forKey: "lastEpisode.\(show)") ?? "").split(separator: ":").compactMap { Int($0) }
-        return p.count == 2 ? Episode(season: p[0], number: p[1], name: nil) : nil
+    // MARK: the last one watched
+
+    /// Written down when the remote sees an episode playing. It checks what plays anyway, so this costs no battery.
+    static func remember(show: Int, season: Int, number: Int) {
+        UserDefaults.standard.set("\(season):\(number)", forKey: "lastEpisode.\(show)")
     }
 
-    static func remember(_ e: Episode, show: Int) {
-        UserDefaults.standard.set(e.id, forKey: "lastEpisode.\(show)")
+    static func last(show: Int) -> Episode? {
+        let p = (UserDefaults.standard.string(forKey: "lastEpisode.\(show)") ?? "").split(separator: ":").compactMap { Int($0) }
+        return p.count == 2 ? Episode(season: p[0], number: p[1]) : nil
     }
 
     /// How Nuvio names the series and the episode: by IMDb when there is one, since most sources know only that.

@@ -194,13 +194,14 @@ enum MediaLauncher {
         }
         guard await ADB.shared.openEpisode(content: ids.content, video: ids.video, name: m.title,
                                            poster: m.poster?.absoluteString, episode: e, host: host) else { return .failed }
-        if let id = m.tmdb { Episodes.remember(e, show: id) }
         await waitForNuvio(host)
         for source in 2...6 {
             var now = await settle(host: host)
             if now == .unknown && source == 2 { now = await settle(host: host) }       // a cold start takes longer
             switch now {
-            case .playing: return .playing
+            case .playing:
+                if let id = m.tmdb { Episodes.remember(show: id, season: e.season, number: e.number) }
+                return .playing
             case .unknown: return .opened
             case .notice:
                 guard source <= 5 else { return .noSource }

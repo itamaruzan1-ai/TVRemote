@@ -1,49 +1,92 @@
 import SwiftUI
 
 /// Seasons and episodes in the page of a series; a tap plays that episode on the TV.
+/// Closed at first: Nuvio itself remembers where you stopped, and the big Play button goes there.
 struct EpisodesView: View {
     let show: Int
     let seasons: [Int]
     let busy: Bool
+    let scrollTo: (String) -> Void
     let play: (Episode) -> Void
 
+    @State private var open = false
     @State private var season: Int
+    @State private var picked = false           // chose a season by hand
     @State private var episodes: [Episode] = []
     @State private var failed = false
     @State private var attempt = 0
     private let last: Episode?
 
-    init(show: Int, seasons: [Int], busy: Bool, play: @escaping (Episode) -> Void) {
+    init(show: Int, seasons: [Int], busy: Bool, scrollTo: @escaping (String) -> Void, play: @escaping (Episode) -> Void) {
         self.show = show
         self.seasons = seasons
         self.busy = busy
+        self.scrollTo = scrollTo
         self.play = play
         let last = Episodes.last(show: show)
         self.last = last
-        _season = State(initialValue: last.map(\.season).flatMap { seasons.contains($0) ? $0 : nil } ?? seasons.first ?? 1)
+        _season = State(initialValue: Self.season(of: last, in: seasons))
+    }
+
+    private static func season(of e: Episode?, in seasons: [Int]) -> Int {
+        if let s = e?.season, seasons.contains(s) { return s }
+        return seasons.first ?? 1
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("פרקים").font(.title3.bold())
-                Spacer()
-                if seasons.count > 1 {
-                    Menu {
-                        Picker("עונה", selection: $season) {
-                            ForEach(seasons, id: \.self) { Text("עונה \($0)").tag($0) }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("עונה \(season)").contentTransition(.numericText())
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 38)
-                        .background(Capsule().fill(.white.opacity(0.12)))
+            header
+            if open { list.transition(.opacity) }
+        }
+        .padding(.top, 4)
+    }
+
+    private var header: some View {
+        Button {
+            Haptics.tick()
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { open.toggle() }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "list.and.film").font(.system(size: 17, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("בחירת פרק ידנית").font(.system(size: 16, weight: .semibold))
+                    if let last {
+                        Text("האחרון שהשלט ראה: \(last.label)").font(.caption).foregroundStyle(.secondary)
                     }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(height: 58)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.09)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TileStyle())
+        .accessibilityValue(open ? "פתוח" : "סגור")
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if seasons.count > 1 {
+                Menu {
+                    Picker("עונה", selection: Binding(get: { season }, set: { season = $0; picked = true })) {
+                        ForEach(seasons, id: \.self) { Text("עונה \($0)").tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("עונה \(season)").contentTransition(.numericText())
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 38)
+                    .background(Capsule().fill(.white.opacity(0.12)))
                 }
             }
             if failed {
@@ -53,10 +96,9 @@ struct EpisodesView: View {
             } else if episodes.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).frame(height: 80)
             } else {
-                LazyVStack(spacing: 14) { ForEach(episodes) { row($0) } }
+                LazyVStack(spacing: 14) { ForEach(episodes) { row($0).id($0.id) } }
             }
         }
-        .padding(.top, 8)
         .task(id: "\(season).\(attempt)") {
             failed = false
             episodes = []
@@ -65,6 +107,12 @@ struct EpisodesView: View {
             withAnimation(.easeOut(duration: 0.25)) {
                 episodes = list ?? []
                 failed = list?.isEmpty ?? true
+            }
+            // Straight to where you are, unless it is in sight anyway.
+            if let last, last.season == season, last.number > 2, !picked {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled else { return }
+                scrollTo(last.id)
             }
         }
     }

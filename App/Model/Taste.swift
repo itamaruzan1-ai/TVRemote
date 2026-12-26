@@ -688,9 +688,9 @@ final class Taste: ObservableObject {
             plans = h.shelves(kind)
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
                 : await Self.official(h.id, kind)
-            let what = kind == .movie ? ("הסרטים המובילים", "הסרטים הפופולריים") : ("הסדרות המובילות", "הסדרות הפופולריות")
-            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (ten.count >= 5 ? Self.inCountry(h.id) : "")
-            if ten.count >= 5 { page.ten = ten }
+            let what = kind == .movie ? ("הסרטים המובילים", "הסרטים החמים") : ("הסדרות המובילות", "הסדרות החמות")
+            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (ten.count >= 5 ? Self.inCountry(h.id) : " עכשיו")
+            page.ten = ten.count >= 5 ? ten : await Self.hotNow(h.id, offer, kind)
             if let c = await TopCharts.shared.chart(h.id, movies: kind == .movie) {
                 page.note = c.trouble.map { "הדירוג היומי: " + $0 } ?? "הדירוג: Streaming Availability API"
             }
@@ -872,7 +872,7 @@ final class Taste: ObservableObject {
         let all = plans.compactMap { $0 }.filter { !off.contains(shelf($0.id)) }.enumerated()
             .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }.map(\.element)
 
-        var got: [String: [Candidate]] = [:], charts: [String: [Candidate]] = [:]
+        var got: [String: [Candidate]] = [:], charts: [String: [Candidate]] = [:], hots: [String: [Candidate]] = [:]
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
@@ -889,11 +889,18 @@ final class Taste: ObservableObject {
                     continue
                 }
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
-                if id != "netflix", TopCharts.services[id] != nil { group.addTask { (id, 0, await Self.official(id, kind)) } }
+                if id != "netflix", Self.ownNetworks[id] != nil { 
+                    let offer = query.components(separatedBy: "&sort_by").first ?? query
+                    group.addTask {
+                        let ten = await Self.official(id, kind)
+                        return ten.count >= 5 ? (id, 0, ten) : (id, 3, await Self.hotNow(id, offer, kind))
+                    }
+                }
             }
             var pages: [String: [Int: [Candidate]]] = [:]
             for await (id, page, items) in group { pages[id, default: [:]][page] = items }
             charts = pages.compactMapValues { $0[0] }
+            hots = pages.compactMapValues { $0[3] }
             for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
         }
         func rail(_ id: String, _ title: String, _ logo: URL?, _ items: [Candidate]) -> Rail? {
@@ -904,9 +911,9 @@ final class Taste: ObservableObject {
                 if ten.count >= 5 {
                     if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" + Self.inCountry(id) }
                 } else if id != "top10" {
-                    // No published ranking today: the ten most popular of the service, by TMDB.
-                    ten = items.prefix(10).enumerated().map { i, c in var c = c; c.place = i + 1; return c }
-                    name = "10 \(kind == .movie ? "הסרטים הפופולריים" : "הסדרות הפופולריות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))"
+                    // No published ranking today: what is hot there now.
+                    ten = hots[id] ?? []
+                    name = "10 \(kind == .movie ? "הסרטים החמים" : "הסדרות החמות") ב-\(Self.ltr(Self.services[id]?.title ?? "")) עכשיו"
                 }
                 guard ten.count >= 4 else { return nil }
                 used.formUnion(ten.map(\.id))
@@ -1050,6 +1057,62 @@ final class Taste: ObservableObject {
         let today = await official("netflix", kind)
         if today.count >= 5 { return today }
         return await charted(await IsraelHeat.netflix(kind).enumerated().map { .init(place: $0.offset + 1, name: $0.element, year: nil) }, kind)
+    }
+
+    // MARK: hot now, where there is no published ranking
+
+    /// The place of each title among what the whole world looks at today: 0 is the first of a hundred.
+    private func trendPlaces(_ kind: WatchKind) async -> [String: Int] {
+        if let k = trendKept[kind], Date().timeIntervalSince(k.date) < 3 * 3600 { return k.places }
+        if let r = trendRunning[kind] { return await r.value }
+        let work = Task { () -> [String: Int] in
+            await withTaskGroup(of: (Int, [Candidate]).self) { group in
+                for page in 1...5 { group.addTask { (page, await Self.list("/trending/\(kind.tmdb)/day?page=\(page)", kind: kind.tmdb)) } }
+                var out: [String: Int] = [:]
+                for await (page, items) in group { for (i, c) in items.enumerated() { out[c.id] = (page - 1) * 20 + i } }
+                return out
+            }
+        }
+        trendRunning[kind] = work
+        let places = await work.value
+        trendRunning[kind] = nil
+        if !places.isEmpty { trendKept[kind] = (Date(), places) }
+        return places
+    }
+    private var trendKept: [WatchKind: (date: Date, places: [String: Int])] = [:]
+    private var trendRunning: [WatchKind: Task<[String: Int], Never>] = [:]
+
+    /// The services' own channels: a new show stands there days before the lists of what is offered know it.
+    nonisolated private static let ownNetworks = ["netflix": "213", "disney": "2739", "hbo": "49|3186", "apple": "2552", "prime": "1024",
+                                                  "paramount": "4330", "hulu": "453|88", "mgm": "6219|922"]
+
+    /// The ten hottest titles of a service today. TMDB's "popular" alone keeps the great old shows on top for years;
+    /// here what is looked at today counts most, then what is on now, and only then how popular it is.
+    nonisolated private static func hotNow(_ hub: String, _ offer: String, _ kind: WatchKind) async -> [Candidate] {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        func day(_ d: Double) -> String { f.string(from: Date().addingTimeInterval(d * 86400)) }
+        let now = kind == .movie
+            ? "primary_release_date.gte=\(day(-240))&primary_release_date.lte=\(day(0))&vote_count.gte=10&sort_by=popularity.desc"
+            : "air_date.gte=\(day(-30))&air_date.lte=\(day(8))&first_air_date.lte=\(day(0))&without_genres=10763,10767&vote_count.gte=3&sort_by=popularity.desc"
+        async let ranks = Taste.shared.trendPlaces(kind)
+        async let fresh = twoPages(kind.tmdb, offer + "&" + now)
+        async let known = twoPages(kind.tmdb, offer + "&sort_by=popularity.desc&vote_count.gte=20")
+        async let own = kind == .series && ownNetworks[hub] != nil ? discover("tv", "with_networks=\(ownNetworks[hub] ?? "")&" + now) : []
+        let place = await ranks, new = await fresh + own, old = await known
+        let isNew = Set(new.map(\.id))
+        var all: [String: Candidate] = [:]
+        for c in new + old { all[c.id] = c }
+        let most = max(1, all.values.map(\.popularity).max() ?? 1)
+        func score(_ c: Candidate) -> Double {
+            (place[c.id].map { 3 * (1 - Double($0) / 100) } ?? 0) + (isNew.contains(c.id) ? 1.5 : 0) + (c.popularity / most).squareRoot()
+        }
+        return all.values.sorted { (score($0), $0.id) > (score($1), $1.id) }.prefix(10).enumerated().map { i, c in
+            var c = c
+            c.place = i + 1
+            return c
+        }
     }
 
     /// The top ten a service publishes itself.

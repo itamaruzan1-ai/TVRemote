@@ -99,7 +99,7 @@ final class Island {
         }
     }
 
-    /// The logo in place of the written title. Until it comes, or when there is none, the text stays.
+    /// A Hebrew logo in place of the written title. Until it comes, or when there is only an English one, the text stays.
     private func loadLogo(_ item: NowPlayingItem) {
         let key = item.tmdbID.map { "\(item.isTV ? "tv" : "movie")-\($0)" }
         guard key != logoKey else { return }
@@ -108,7 +108,7 @@ final class Island {
         guard let key, let id = item.tmdbID else { return }
         let m = MediaMatch(title: item.title, year: nil, type: item.isTV ? "series" : "movie", tmdb: id, imdb: nil, poster: nil, overview: nil)
         Task {
-            guard let i = await TitleLogo.image(for: m), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
+            guard let i = await TitleLogo.image(for: m, hebrewOnly: true), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
             // At most 150 by 32 points, in the island's three pixels per point.
             let k = min(150 / i.size.width, 32 / i.size.height)
             let size = CGSize(width: (i.size.width * k).rounded(.up), height: (i.size.height * k).rounded(.up))

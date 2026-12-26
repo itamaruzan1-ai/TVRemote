@@ -81,13 +81,13 @@ struct TitleLogo: View {
 
     static func remember(_ art: Art?, for m: MediaMatch) { if let art { known[m.id] = art } }
 
-    /// The logo of a title, ready to draw. nil: it has none.
-    static func image(for m: MediaMatch) async -> UIImage? {
+    /// The logo of a title, ready to draw. nil: it has none (or, with `hebrewOnly`, none in Hebrew).
+    static func image(for m: MediaMatch, hebrewOnly: Bool = false) async -> UIImage? {
         if known[m.id] == nil, let id = m.tmdb {
             let j = await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)/images?include_image_language=he,en,null")
             remember(pick(j), for: m)
         }
-        guard let art = known[m.id] else { return nil }
+        guard let art = known[m.id], art.hebrew || !hebrewOnly else { return nil }
         return await load(art.path)
     }
 

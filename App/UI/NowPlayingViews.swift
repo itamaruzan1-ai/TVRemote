@@ -138,9 +138,9 @@ private struct PlaybackStrip: View {
                 guard let drag else { return }
                 if abs(drag.translation.width) > 4 { moved = true }
                 defer { last = (drag.location.x, drag.time) }
-                guard let last, let now = target else { return }
-                let dx = Double(drag.location.x - last.x)
-                let dt = max(0.004, drag.time.timeIntervalSince(last.time))
+                guard let before = last, let now = target else { return }
+                let dx = Double(drag.location.x - before.x)
+                let dt = max(0.004, drag.time.timeIntervalSince(before.time))
                 speed += (abs(dx) / dt - speed) * min(1, dt / 0.06)
                 // Relative to where the movie is, never a jump to the finger. Left is forward.
                 let perPoint = playback.duration / Double(max(1, width))

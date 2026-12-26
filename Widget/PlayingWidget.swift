@@ -95,10 +95,24 @@ private struct PosterView: View {
         return state.poster.flatMap(UIImage.init(data:))
     }
 
+    /// iOS leaves a grey box where a picture has more pixels than its place on the screen,
+    /// and the small island has very few: so it is drawn anew for each size.
+    private func fitted(_ size: CGSize) -> UIImage? {
+        guard let i = image, i.size.width > 0, i.size.height > 0, size.width > 0 else { return nil }
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 3
+        f.opaque = true
+        let k = max(size.width / i.size.width, size.height / i.size.height)
+        let w = i.size.width * k, h = i.size.height * k
+        return UIGraphicsImageRenderer(size: size, format: f).image { _ in
+            i.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+        }
+    }
+
     var body: some View {
         GeometryReader { g in
             ZStack {
-                if let image {
+                if let image = fitted(g.size) {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
                     Color.white.opacity(0.15)

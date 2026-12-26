@@ -93,6 +93,7 @@ final class NowPlaying: ObservableObject {
     private var quickMisses = 0
 
     private func clear() {
+        guard !switching else { return }
         misses = 0
         quickMisses = 0
         lastKey = nil
@@ -321,11 +322,14 @@ final class NowPlaying: ObservableObject {
     func nextEpisode(remote: RemoteSession) async {
         guard let (s, e) = await currentEpisode(remote, back: false) else { return }
         nextBanner = .init(text: "עובר לפרק הבא…", back: false)
+        var following: Episode?
         if let id = item?.tmdbID, await aired(id, s, e) != nil {      // TMDB knows this series
             if await aired(id, s, e + 1) == true {
                 nextBanner = .init(text: "עונה \(s) · פרק \(e + 1)", back: false)
+                following = Episode(season: s, number: e + 1)
             } else if await aired(id, s + 1, 1) == true {
                 nextBanner = .init(text: "עונה \(s + 1) · פרק 1", back: false)
+                following = Episode(season: s + 1, number: 1)
             } else {
                 await flashBanner("אין עדיין פרק הבא", back: false)
                 return
@@ -336,41 +340,60 @@ final class NowPlaying: ObservableObject {
         remote.press(.right)
         await pause(0.35)
         remote.press(.center)
-        _ = await waitForChange(remote, from: before, tries: 8)
+        if !(await waitForChange(remote, from: before, tries: 8)), let to = following, store.useADB,
+           let host = store.defaultDevice?.host, lastKey == before, await ADB.shared.nuvioIsPlaying(host: host) {
+            _ = await start(to, remote)             // the button was missed and the old episode still runs
+        }
         nextBanner = nil
     }
 
-    /// No such button in Nuvio: open its episode list (second from the end of the controls row).
-    /// The list opens on the current episode, so the one above it is the previous one.
+    /// Nuvio has no such button, so the episode is started by itself, as from the list of episodes.
     func previousEpisode(remote: RemoteSession) async {
         guard let (s, e) = await currentEpisode(remote, back: true) else { return }
-        guard e > 1 else {
-            await flashBanner("זה הפרק הראשון בעונה", back: true)
+        guard store.useADB, let id = item?.tmdbID else {
+            await flashBanner("לא הצלחתי לזהות את הסדרה", back: true)
             return
         }
-        nextBanner = .init(text: "עונה \(s) · פרק \(e - 1)", back: true)
-        let before = lastKey
-        await openControls(remote)
-        for _ in 0..<9 {
-            remote.press(.right)
-            await pause(0.09)
-        }
-        await pause(0.2)
-        remote.press(.left)
-        await pause(0.25)
-        remote.press(.center)
-        await pause(1.6)
-        remote.press(.up)
-        await pause(0.35)
-        remote.press(.center)
-        if !(await waitForChange(remote, from: before, tries: 4)) {
-            remote.press(.center)           // the source list is waiting: take the first one
-            if !(await waitForChange(remote, from: before, tries: 6)) {
-                await flashBanner("לא הצלחתי לעבור לפרק הקודם", back: true)
+        nextBanner = .init(text: e > 1 ? "עונה \(s) · פרק \(e - 1)" : "עובר לפרק הקודם…", back: true)
+        var target = Episode(season: s, number: e - 1)
+        if e > 1 {
+            if let known = await Episodes.load(show: id, season: s)?.first(where: { $0.number == e - 1 }) { target = known }
+        } else {
+            // The first of a season: back to the last of the one before.
+            guard s > 1, let last = await Episodes.load(show: id, season: s - 1)?.last(where: \.aired) else {
+                await flashBanner("זה הפרק הראשון", back: true)
                 return
             }
+            target = last
+            nextBanner = .init(text: last.label, back: true)
         }
-        nextBanner = nil
+        if await start(target, remote) {
+            nextBanner = nil
+        } else {
+            await flashBanner("לא הצלחתי לעבור לפרק הקודם", back: true)
+        }
+    }
+
+    /// While one episode is replaced by another nothing plays for some seconds; that is not the end.
+    private var switching = false
+
+    private func start(_ e: Episode, _ remote: RemoteSession) async -> Bool {
+        guard let now = item, let id = now.tmdbID else { return false }
+        let m = MediaMatch(title: now.title, year: nil, type: "series", tmdb: id, imdb: nil, poster: now.posterURL, overview: nil)
+        switching = true
+        defer { switching = false }
+        let outcome = await MediaLauncher.play(m, episode: e)
+        guard outcome == .playing || outcome == .opened else { return false }
+        adopt(m, episode: e)
+        await refresh(remote: remote)
+        return true
+    }
+
+    /// "פרק 2 - למבורגיני" → "למבורגיני": the number is written anyway.
+    nonisolated private static func episodeName(_ name: String?, _ number: Int) -> String? {
+        guard let name else { return nil }
+        let bare = name.replacingOccurrences(of: "^(פרק|Episode)\\s*\(number)(?!\\d)\\s*[-–:.|]*\\s*", with: "", options: .regularExpression)
+        return bare.isEmpty ? nil : bare
     }
 
     private func flashBanner(_ text: String, back: Bool) async {
@@ -467,7 +490,7 @@ final class NowPlaying: ObservableObject {
     private func enrich(_ w: Watching) async -> NowPlayingItem {
         var item = NowPlayingItem(title: w.title, subtitle: w.year.map(String.init), posterURL: w.poster, key: w.key)
         if w.kind == "episode", let s = w.season, let e = w.episode {
-            item.subtitle = "עונה \(s) · פרק \(e)" + (w.episodeTitle.map { " – \($0)" } ?? "")
+            item.subtitle = "עונה \(s) · פרק \(e)" + (Self.episodeName(w.episodeTitle, e).map { " – \($0)" } ?? "")
             item.season = s
             item.episode = e
         }
@@ -506,7 +529,7 @@ final class NowPlaying: ObservableObject {
                 item.overview = nil
                 if let ep = await tmdb(path, ["language": "he-IL"]) {
                     let name = text(ep["name"]) ?? w.episodeTitle
-                    item.subtitle = "עונה \(s) · פרק \(e)" + (name.flatMap { $0 == "פרק \(e)" ? nil : " – \($0)" } ?? "")
+                    item.subtitle = "עונה \(s) · פרק \(e)" + (Self.episodeName(name, e).map { " – \($0)" } ?? "")
                     item.overview = text(ep["overview"])
                     item.backdropURL = img(ep["still_path"], "w780") ?? item.backdropURL
                     item.runtime = ep["runtime"] as? Int ?? item.runtime

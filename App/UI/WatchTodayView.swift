@@ -181,52 +181,58 @@ struct Ambient: View {
     }
 }
 
-/// Drag to reorder the categories; the eye hides one.
-private struct ArrangeFilters: View {
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("filterOrder") private var order = ""
-    @AppStorage("filterHidden") private var hidden = ""
+/// Drag to put the categories and the shelves in order; the eye hides one.
+private struct ArrangeDiscovery: View {
+    enum Part { case categories, shelves }
 
-    private var all: [WatchFilter] { WatchFilter.arranged(order: order, hidden: "") }
-    private var off: Set<String> { Set(hidden.split(separator: ",").map(String.init)) }
+    @Environment(\.dismiss) private var dismiss
+    @State var part: Part = .categories
+    @AppStorage("filterOrder") private var filterOrder = ""
+    @AppStorage("filterHidden") private var filterHidden = ""
+    @AppStorage(Shelves.orderKey) private var shelfOrder = ""
+    @AppStorage(Shelves.hiddenKey) private var shelfHidden = ""
+
+    private struct Item: Identifiable { let id: String; let emoji: String?; let title: String; let fixed: Bool }
+
+    private var items: [Item] {
+        part == .categories
+            ? WatchFilter.arranged(order: filterOrder, hidden: "").map { Item(id: $0.rawValue, emoji: $0.emoji, title: $0.title, fixed: $0 == .all) }
+            : Shelves.order.map { Item(id: $0, emoji: nil, title: Shelves.title($0), fixed: false) }
+    }
+    private var order: Binding<String> { part == .categories ? $filterOrder : $shelfOrder }
+    private var hidden: Binding<String> { part == .categories ? $filterHidden : $shelfHidden }
+    private var off: Set<String> { Set(hidden.wrappedValue.split(separator: ",").map(String.init)) }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(all) { f in
-                    HStack(spacing: 14) {
-                        Text(f.emoji).font(.title3)
-                        Text(f.title)
-                        Spacer()
-                        if f != .all {
-                            Button {
-                                Haptics.tick()
-                                var o = off
-                                if o.remove(f.rawValue) == nil { o.insert(f.rawValue) }
-                                withAnimation { hidden = o.sorted().joined(separator: ",") }
-                            } label: {
-                                Image(systemName: off.contains(f.rawValue) ? "eye.slash" : "eye")
-                                    .foregroundStyle(off.contains(f.rawValue) ? .secondary : Color.accentColor)
-                                    .contentTransition(.symbolEffect(.replace))
-                                    .frame(width: 40, height: 34)
-                            }
-                            .buttonStyle(.borderless)
+                Section {
+                    ForEach(items) { f in row(f) }
+                        .onMove { from, to in
+                            var list = items.map(\.id)
+                            list.move(fromOffsets: from, toOffset: to)
+                            order.wrappedValue = list.joined(separator: ",")
                         }
-                    }
-                    .opacity(off.contains(f.rawValue) ? 0.45 : 1)
-                }
-                .onMove { from, to in
-                    var list = all
-                    list.move(fromOffsets: from, toOffset: to)
-                    order = list.map(\.rawValue).joined(separator: ",")
+                } footer: {
+                    Text(part == .categories ? "השורה למעלה בעמוד הגילוי. גוררים מהפסים, והעין מסתירה."
+                                             : "המדפים בעמוד הגילוי, מתחת ל\"פופולרי היום\". כותר שמתאים לשני מדפים מופיע בעליון.")
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("סידור הקטגוריות")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("", selection: $part) {
+                    Text("קטגוריות").tag(Part.categories)
+                    Text("מדפים").tag(Part.shelves)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+            }
+            .navigationTitle("סידור הגילוי")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("איפוס") { withAnimation { order = ""; hidden = "" } }
+                    Button("איפוס") { withAnimation { order.wrappedValue = ""; hidden.wrappedValue = "" } }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("סיום") { dismiss() } }
             }
@@ -234,6 +240,29 @@ private struct ArrangeFilters: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+    }
+
+    private func row(_ f: Item) -> some View {
+        HStack(spacing: 14) {
+            if let e = f.emoji { Text(e).font(.title3) }
+            Text(f.title)
+            Spacer()
+            if !f.fixed {
+                Button {
+                    Haptics.tick()
+                    var o = off
+                    if o.remove(f.id) == nil { o.insert(f.id) }
+                    withAnimation { hidden.wrappedValue = o.sorted().joined(separator: ",") }
+                } label: {
+                    Image(systemName: off.contains(f.id) ? "eye.slash" : "eye")
+                        .foregroundStyle(off.contains(f.id) ? .secondary : Color.accentColor)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 40, height: 34)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .opacity(off.contains(f.id) ? 0.45 : 1)
     }
 }
 
@@ -439,7 +468,7 @@ private struct DiscoverView: View {
             }
         }
         .task { await taste.loadRails(kind) }
-        .sheet(isPresented: $arranging) { ArrangeFilters() }
+        .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }
     }
 
@@ -449,6 +478,15 @@ private struct DiscoverView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
+                    Button { arranging = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 46, height: 38)
+                            .background(Capsule().fill(Color.white.opacity(0.1)))
+                    }
+                    .buttonStyle(TileStyle())
+                    .accessibilityLabel("סידור הקטגוריות")
                     ForEach(WatchFilter.arranged(order: order, hidden: hiddenFilters)) { f in
                         Button {
                             guard filter != f else { return }
@@ -472,15 +510,6 @@ private struct DiscoverView: View {
                         .buttonStyle(TileStyle())
                         .id(f.id)
                     }
-                    Button { arranging = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 46, height: 38)
-                            .background(Capsule().fill(Color.white.opacity(0.1)))
-                    }
-                    .buttonStyle(TileStyle())
-                    .accessibilityLabel("סידור הקטגוריות")
                 }
                 .padding(.horizontal, 20)
             }
@@ -528,7 +557,8 @@ private struct DiscoverView: View {
     @ViewBuilder
     private var shelves: some View {
         let mine = taste.wantList.filter { $0.type == kind.rawValue }
-        if !mine.isEmpty { rail("mine", "הרשימה שלי", mine) }
+        let order = Shelves.order, mineAt = order.firstIndex(of: "mine") ?? 0
+        let cut = taste.rails.firstIndex { (order.firstIndex(of: $0.shelf) ?? 99) > mineAt } ?? taste.rails.count
         if taste.rails.isEmpty {
             ForEach(0..<2, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 12) {
@@ -546,7 +576,9 @@ private struct DiscoverView: View {
             }
             .padding(.horizontal, 20)
         }
-        ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
+        ForEach(taste.rails[..<cut]) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
+        if !mine.isEmpty && !Shelves.hidden.contains("mine") { rail("mine", "הרשימה שלי", mine) }
+        ForEach(taste.rails[cut...]) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
     }
 
     private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil) -> some View {

@@ -93,11 +93,13 @@ struct MovieSearchView: View {
     private var recentRail: some View {
         let items = rail
         let firstRecent = items.first { !$0.favorite }?.id
+        let recents = items.filter { !$0.favorite }.count
+        let favoritesWidth: CGFloat = recents == items.count ? 0 : CGFloat(items.count - recents) * 144 + 20
         return ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 16) {
                     if !favorites.items.isEmpty { heading("מועדפים", on: onFavorites, items.first?.id, proxy) }
-                    if firstRecent != nil { heading("אחרונים", on: !onFavorites, firstRecent, proxy) }
+                    if firstRecent != nil { heading("אחרונים", on: !onFavorites, firstRecent, proxy, past: true) }
                     Spacer()
                     Button(onFavorites ? "סידור" : "ניקוי") {
                         if onFavorites {
@@ -115,38 +117,47 @@ struct MovieSearchView: View {
                 .animation(.easeOut(duration: 0.2), value: onFavorites)
                 .padding(.horizontal, 22)
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 12) {
-                        ForEach(items) { i in
+                    // Laid out from the left with the order reversed: scrolling to a place in a
+                    // right-to-left row is unreliable. Every poster takes 132 and a gap of 12.
+                    HStack(spacing: 12) {
+                        ForEach(items.reversed()) { i in
+                            let leads = i.id == items.first?.id || i.id == firstRecent
                             movable(i)
-                                .padding(.leading, i.id == firstRecent && !favorites.items.isEmpty ? 18 : 0)
-                                .overlay(alignment: .leading) {
-                                    if i.id == firstRecent && !favorites.items.isEmpty {
-                                        Capsule().fill(.white.opacity(0.2)).frame(width: 2, height: 110)
+                                .environment(\.layoutDirection, .rightToLeft)
+                                .padding(.trailing, leads ? 20 : 0)
+                                .overlay(alignment: .trailing) {
+                                    if i.id == firstRecent && favoritesWidth > 0 {
+                                        Capsule().fill(.white.opacity(0.2)).frame(width: 2, height: 110).offset(x: -3)
                                     }
-                                }
-                                .onGeometryChange(for: Bool.self) { g in
-                                    // Right to left: the rail starts at the right edge.
-                                    g.frame(in: .global).maxX > UIScreen.main.bounds.width - 70
-                                } action: { atStart in
-                                    if i.id == firstRecent { pastFavorites = atStart }
                                 }
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
                     }
-                    .padding(.horizontal, 20)
+                    // Even a single recent title can reach the edge, under its heading.
+                    .padding(.leading, favoritesWidth > 0 && recents > 0
+                             ? max(20, UIScreen.main.bounds.width - CGFloat(recents) * 144 - 8) : 20)
+                }
+                .defaultScrollAnchor(.trailing)
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    let passed = g.contentSize.width - g.contentOffset.x - g.containerSize.width
+                    return favoritesWidth > 0 && passed > favoritesWidth - 70
+                } action: { _, past in
+                    pastFavorites = past
                 }
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()           // a held poster grows and must not be cut
                 .frame(height: 198)
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
         .padding(.bottom, 8)
     }
 
-    private func heading(_ title: String, on: Bool, _ target: String?, _ proxy: ScrollViewProxy) -> some View {
+    private func heading(_ title: String, on: Bool, _ target: String?, _ proxy: ScrollViewProxy, past: Bool = false) -> some View {
         Button {
             guard let target else { return }
             Haptics.tick()
+            pastFavorites = past && !favorites.items.isEmpty
             withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(target, anchor: .trailing) }
         } label: {
             Text(title).font(.title3.bold()).foregroundStyle(on ? .white : .white.opacity(0.35))

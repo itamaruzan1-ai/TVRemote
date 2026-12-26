@@ -24,6 +24,12 @@ struct AppleRemoteView: View {
         localLevel = min(15, max(0, volumeLevel + d))
     }
     private var k: CGFloat { CGFloat(store.buttonScale) }
+    private var watching: Bool { np.item != nil }
+
+    private enum MainKey: Int, Identifiable {
+        case play, back
+        var id: Int { rawValue }
+    }
 
     var body: some View {
         VStack(spacing: 22 * k) {
@@ -71,14 +77,24 @@ struct AppleRemoteView: View {
             }
             .padding(.horizontal, 20)
 
+            // While something is on, play/pause is what the thumb needs: it takes the big middle key.
             HStack(spacing: 22 * k) {
-                PlayPauseKey(size: 80 * k, glyph: 26 * k) {
-                    remote.press(.playPause)
-                    NowPlaying.shared.playPausePressed(remote: remote)
+                ForEach(watching ? [MainKey.back, .play] : [.play, .back]) { key in
+                    let big = (key == .play) == watching
+                    switch key {
+                    case .play:
+                        PlayPauseKey(size: (big ? 124 : 80) * k, glyph: (big ? 44 : 26) * k) {
+                            remote.press(.playPause)
+                            NowPlaying.shared.playPausePressed(remote: remote)
+                        }
+                    case .back:
+                        round("chevron.left", (big ? 124 : 80) * k, (big ? 42 : 27) * k) { remote.press(.back) }
+                    }
                 }
-                round("chevron.left", 124 * k, 42 * k) { remote.press(.back) }
                 round("house.fill", 80 * k, 26 * k) { remote.press(.home) }
             }
+            .frame(height: 124 * k)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82), value: watching)
 
             if store.appleShortcuts {
                 ShortcutsStrip(onEdit: openShortcuts)

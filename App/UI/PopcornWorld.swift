@@ -2,7 +2,7 @@ import Foundation
 
 /// Small real physics for the popcorn: kernels fall, bump into each other, roll and come to rest.
 /// Most fly in front of nothing and behind the poster, down to the heap. A few are in the poster's own
-/// plane: they may land on its top edge and stay there until another one knocks them off.
+/// plane: they may land on its top edge, rest there for a moment, and roll off or get knocked off.
 final class PopcornWorld {
     struct Kernel {
         var x, y, px, py, vx, vy: Double
@@ -13,6 +13,8 @@ final class PopcornWorld {
         var solid = false           // came out from behind the poster and now collides with it
         var asleep = false
         var still = 0.0
+        var rested = 0.0            // time spent on the poster's edge
+        let patience = Double.random(in: 0.35...1.1)      // then it rolls off
 
         mutating func wake() { asleep = false; still = 0 }
     }
@@ -106,6 +108,9 @@ final class PopcornWorld {
                 k[i].px = k[i].x
                 k[i].py = k[i].y
                 if k[i].asleep { continue }
+                if posterThere && k[i].rested > k[i].patience && k[i].y < top {
+                    k[i].vx += (k[i].x < (left + right) / 2 ? -1 : 1) * 420 * h
+                }
                 k[i].vy += g * h
                 k[i].x += k[i].vx * h
                 k[i].y += k[i].vy * h
@@ -125,6 +130,10 @@ final class PopcornWorld {
                     k[i].vy = (my + k[i].vy) / 2
                 }
                 k[i].still = moved < 14 ? k[i].still + h : 0
+                if posterThere && k[i].solid && k[i].y < top {      // nothing settles up there
+                    k[i].still = 0
+                    if moved < 40 { k[i].rested += h / 2 }
+                }
                 if k[i].still > 0.3 {
                     k[i].asleep = true
                     k[i].vx = 0; k[i].vy = 0; k[i].spin = 0
@@ -250,7 +259,8 @@ final class PopcornWorld {
                 k[i].vy -= back * into * uy
             }
             if first && uy < -0.7 {
-                k[i].vx *= 0.965
+                k[i].rested += Self.step
+                if k[i].rested < k[i].patience { k[i].vx *= 0.965 }
                 k[i].spin += (k[i].vx / r - k[i].spin) * 0.3
             }
         }

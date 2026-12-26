@@ -337,6 +337,7 @@ struct TitlePage: View {
     let play: (Episode?) -> Void
 
     @State private var seasons: [Int] = []
+    @State private var choosing = false         // the list of episodes is open
     @State private var overview: String?
     @State private var backdrop: URL?
     @State private var facts: [String] = []
@@ -352,17 +353,8 @@ struct TitlePage: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Poster(url: backdrop ?? match.poster)
-                    .frame(height: 200)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(alignment: .bottomLeading) {
-                        Poster(url: match.poster, points: 80)
-                            .frame(width: 80, height: 120)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .shadow(radius: 10)
-                            .padding(14)
-                    }
+                hero
+                VStack(alignment: .leading, spacing: 14) {
                 Text(match.title).font(.title2.bold())
                 HStack(spacing: 8) {
                     if rating > 0 {
@@ -379,40 +371,77 @@ struct TitlePage: View {
                 } else if loaded {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
                 }
-                if let id = match.tmdb, !seasons.isEmpty, Store.shared.useADB {
+                if choosing, let id = match.tmdb {
                     EpisodesView(show: id, seasons: seasons, busy: busy, scrollTo: { target in
                         withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo(target, anchor: .center) }
                     }) { e in
                         Haptics.click()
                         play(e)
                     }
+                    .id("episodes")
+                    .transition(.opacity)
                 }
+                }
+                .padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20)
             .padding(.bottom, 16)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .onChange(of: choosing) { _, on in
+            guard on else { return }
+            Task {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo("episodes", anchor: UnitPoint(x: 0.5, y: 0.12)) }
+            }
         }
         .scrollIndicators(.hidden)
         }
         .sharpScrollEdges()
         .safeAreaInset(edge: .bottom) {
-            Button {
-                Haptics.click()
-                play(nil)
-            } label: {
-                HStack(spacing: 10) {
-                    if busy { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
-                    Text(busy ? "מפעיל…" : "הפעלה בטלוויזיה")
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.click()
+                    play(nil)
+                } label: {
+                    HStack(spacing: 10) {
+                        if busy { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
+                        Text(busy ? "מפעיל…" : "הפעלה בטלוויזיה").lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(Capsule().fill(.white))
                 }
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(Capsule().fill(.white))
+                .buttonStyle(TileStyle())
+                .disabled(busy)
+                if !seasons.isEmpty && Store.shared.useADB {
+                    Button {
+                        Haptics.tick()
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { choosing.toggle() }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: choosing ? "xmark" : "list.and.film").contentTransition(.symbolEffect(.replace))
+                            Text("פרקים")
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 112, height: 54)
+                        .glassKey(Capsule())
+                    }
+                    .buttonStyle(TileStyle())
+                    .accessibilityLabel(choosing ? "סגירת רשימת הפרקים" : "בחירת פרק ידנית")
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
             }
-            .buttonStyle(TileStyle())
-            .disabled(busy)
             .padding(.horizontal, 20)
-            .padding(.vertical, 10)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+            .background {       // what scrolls under the buttons fades out
+                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -420,6 +449,26 @@ struct TitlePage: View {
         .sheet(isPresented: $showTrailer) {
             if let trailer { TrailerSheet(trailer: trailer, title: match.title) }
         }
+    }
+
+    /// The picture runs to the edges, under the back button, and melts into the page.
+    private var hero: some View {
+        Poster(url: backdrop ?? match.poster)
+            .frame(height: 235)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .mask {
+                LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Poster(url: match.poster, points: 80)
+                    .frame(width: 80, height: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .shadow(radius: 10)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
+            }
     }
 
     /// Trailer, "want to watch" and the votes that teach the suggestions.

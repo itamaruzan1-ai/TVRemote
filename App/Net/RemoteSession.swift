@@ -7,7 +7,7 @@ enum Key: Int {
     case up = 19, down = 20, left = 21, right = 22, center = 23
     case volUp = 24, volDown = 25, power = 26
     case enter = 66, del = 67, menu = 82, search = 84
-    case playPause = 85, play = 126, next = 87, previous = 88, rewind = 89, fastForward = 90
+    case playPause = 85, play = 126, pause = 127, next = 87, previous = 88, rewind = 89, fastForward = 90
     case mute = 164, info = 165, captions = 175, settings = 176, assist = 219, wakeup = 224
 }
 

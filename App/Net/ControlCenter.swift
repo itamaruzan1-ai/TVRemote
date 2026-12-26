@@ -42,9 +42,14 @@ final class AudioKeeper {
     private(set) var cardActive = false
     var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || cardActive }
 
-    func setCard(_ on: Bool) {
-        guard on != cardActive else { return }
+    /// iOS draws the card's button from what this app really does with sound, not from what it says:
+    /// while the TV is paused the silent track has to be paused too, or the button turns back by itself.
+    private var cardPaused = false
+
+    func setCard(_ on: Bool, paused: Bool = false) {
+        guard on != cardActive || paused != cardPaused else { return }
         cardActive = on
+        cardPaused = on && paused
         apply()
         if !on && !wantsKeepAlive {
             // Lets go of the audio session – that is what removes the card.
@@ -69,7 +74,9 @@ final class AudioKeeper {
         }
         if wantsKeepAlive {
             try? s.setActive(true)
-            if player == nil, let p = try? AVAudioPlayer(data: Self.silentWAV()) {
+            if cardPaused && !holding {
+                player?.pause()
+            } else if player == nil, let p = try? AVAudioPlayer(data: Self.silentWAV()) {
                 p.numberOfLoops = -1
                 p.volume = 0
                 p.play()
@@ -111,7 +118,7 @@ final class NowPlayingCenter {
     private var pausedTooLong: Bool { pausedSince.map { Date().timeIntervalSince($0) > 15 * 60 } ?? false }
 
     private func watchPause() {
-        if NowPlaying.shared.playback?.playing == false {
+        if !NowPlaying.shared.isPlaying {
             if pausedSince == nil { pausedSince = Date() }
         } else {
             pausedSince = nil
@@ -130,23 +137,23 @@ final class NowPlayingCenter {
             AudioKeeper.shared.setCard(false)
             return
         }
-        AudioKeeper.shared.setCard(true)
+        let playing = NowPlaying.shared.isPlaying
+        AudioKeeper.shared.setCard(true, paused: !playing)
         register()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.title,
             MPMediaItemPropertyArtist: item.subtitle ?? (Store.shared.defaultDevice?.name ?? "טלוויזיה"),
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
         ]
         let position = NowPlaying.shared.playback
         if let position {
             info[MPMediaItemPropertyPlaybackDuration] = position.duration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position.current
-            info[MPNowPlayingInfoPropertyPlaybackRate] = position.playing ? 1.0 : 0.0
         }
         MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled = position != nil
         if let a = artwork, artworkKey == item.key { info[MPMediaItemPropertyArtwork] = a }
         center.nowPlayingInfo = info
-        center.playbackState = position?.playing == false ? .paused : .playing
+        center.playbackState = playing ? .playing : .paused
 
         if artworkKey != item.key, let url = item.posterURL {
             artworkKey = item.key
@@ -167,23 +174,28 @@ final class NowPlayingCenter {
         let c = MPRemoteCommandCenter.shared()
         let press: (Key) -> MPRemoteCommandHandlerStatus = { key in
             Task { @MainActor in
+                // While paused the app may be asleep; this gives it the seconds it needs.
+                let time = UIApplication.shared.beginBackgroundTask(withName: "card")
+                defer { UIApplication.shared.endBackgroundTask(time) }
                 guard await MediaLauncher.ensureConnected() else { return }
                 let r = RemoteSession.shared
                 r.press(key)
-                if key == .playPause {
-                    NowPlaying.shared.playPausePressed(remote: r)
-                } else {
-                    await NowPlaying.shared.refreshSoon(remote: r)
+                switch key {
+                case .playPause: NowPlaying.shared.playPausePressed(remote: r)
+                case .play: NowPlaying.shared.playPausePressed(remote: r, playing: true)
+                case .pause: NowPlaying.shared.playPausePressed(remote: r, playing: false)
+                default: break
                 }
+                await NowPlaying.shared.refreshSoon(remote: r)
             }
             return .success
         }
         c.togglePlayPauseCommand.isEnabled = true
         c.togglePlayPauseCommand.addTarget { _ in press(.playPause) }
         c.playCommand.isEnabled = true
-        c.playCommand.addTarget { _ in press(.playPause) }
+        c.playCommand.addTarget { _ in press(.play) }
         c.pauseCommand.isEnabled = true
-        c.pauseCommand.addTarget { _ in press(.playPause) }
+        c.pauseCommand.addTarget { _ in press(.pause) }
         c.skipForwardCommand.isEnabled = true
         c.skipForwardCommand.preferredIntervals = [10]
         c.skipForwardCommand.addTarget { _ in press(.fastForward) }

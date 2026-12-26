@@ -43,7 +43,12 @@ final class NowPlaying: ObservableObject {
     @Published var traktStatus: String = ""
 
     private var timer: Timer?
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        didSet {
+            // The card in Control Center follows even while the screens of the app sleep.
+            if isPlaying != oldValue { DispatchQueue.main.async { NowPlayingCenter.shared.update(self.item) } }
+        }
+    }
     @Published private(set) var playback: PlaybackPosition?
     private var durationKey: String?
     private var duration: Double = 0
@@ -171,8 +176,8 @@ final class NowPlaying: ObservableObject {
     }
 
     /// Flip the play/pause glyph right away, then correct it from the TV's real state.
-    func playPausePressed(remote: RemoteSession) {
-        isPlaying.toggle()
+    func playPausePressed(remote: RemoteSession, playing: Bool? = nil) {
+        isPlaying = playing ?? !isPlaying
         expected = (isPlaying, Date())
         if var p = playback {
             p.position = p.current

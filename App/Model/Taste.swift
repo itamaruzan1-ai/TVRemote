@@ -762,7 +762,7 @@ final class Taste: ObservableObject {
         for c in all.values { heat[c.id] = names(c).compactMap { signs[$0]?.weight }.max() }
         // Hot in Israel but missing from the lists: look it up, by its number when known, else by name.
         let have = Set(all.values.flatMap(names))
-        let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(24)
+        let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(40)
         await withTaskGroup(of: (Candidate, Double)?.self) { group in
             for (name, sign) in missing {
                 group.addTask {

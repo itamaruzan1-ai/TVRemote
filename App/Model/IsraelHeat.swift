@@ -24,7 +24,17 @@ enum IsraelHeat {
         }
         async let read = wikipedia(kind)
         async let rated = kind == .series ? ratings() : [:]
+        async let keshet = kind == .series ? mako() : []
+        async let public11 = kind == .series ? kan() : []
+        async let searched = trends()
         for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
+        for list in await [keshet, public11] {
+            for (i, name) in list.enumerated() where !name.isEmpty {          // first place 5.5, tenth 3
+                out[name] = Sign(weight: max(out[name]?.weight ?? 0, 5.5 - 0.28 * Double(min(i, 9))), sure: true)
+            }
+        }
+        // Mostly news and football, so it only lifts a title that is there anyway; never looked up by itself.
+        for name in await searched { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 1.5, sure: out[name]?.sure ?? false) }
         for (name, s) in await read {
             out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false))
         }
@@ -69,6 +79,61 @@ enum IsraelHeat {
         var count: [String: Int] = [:]
         for name in matches("\"(\\p{Hebrew}[^\"\\n]{1,28})\"(?!\\p{Hebrew})", in: plain(html)) { count[key(name), default: 0] += 1 }
         return count.filter { !$0.key.isEmpty }.mapValues { min(4.5, 2 + 0.5 * Double($0)) }
+    }
+
+    /// "עונה 3", "לצפייה ישירה" and the site's name are not part of a show's name.
+    private static func showName(_ s: String) -> String {
+        key(s.replacingOccurrences(of: "\\s*(\\||–| - |לצפייה|עונה|לכל הפרקים|פרקים מלאים).*$", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+\\d{1,2}$", with: "", options: .regularExpression))
+    }
+
+    /// 12+ names its most watched by address only; the names of the others are read from their pages.
+    private static let makoNames = ["the_escape": "הבריחה", "a_body_that_works": "גוף שלישי", "reset": "ריסט", "our_song": "השיר שלנו",
+                                    "sabri-maranan": "סברי מרנן", "when_heroes_fly": "בשבילה גיבורים עפים"]
+
+    private static func mako() async -> [String] {
+        guard let html = await page("https://www.mako.co.il/mako-vod"), let start = html.range(of: "הכי נצפות") else { return [] }
+        let rest = html[start.upperBound...]
+        let end = rest.range(of: "ערוצים ללא הפסקה")?.lowerBound ?? rest.index(rest.startIndex, offsetBy: 40000, limitedBy: rest.endIndex) ?? rest.endIndex
+        var paths: [String] = []
+        for p in matches("(/mako-vod-[a-z0-9-]+/[A-Za-z0-9_-]+)[\"'?#]", in: String(rest[..<end])) where !paths.contains(p) { paths.append(p) }
+        return await withTaskGroup(of: (Int, String).self) { group in
+            for (i, path) in paths.prefix(10).enumerated() {
+                group.addTask {
+                    let slug = (path.split(separator: "/").last.map(String.init) ?? "")
+                        .replacingOccurrences(of: "-s\\d+$", with: "", options: .regularExpression)
+                    if let known = makoNames[slug] { return (i, key(known)) }
+                    guard let show = await page("https://www.mako.co.il" + path),
+                          let title = matches("<title[^>]*>(.*?)</title>", in: show).first else { return (i, "") }
+                    return (i, showName(plain(title)))
+                }
+            }
+            var got: [Int: String] = [:]
+            for await (i, name) in group { got[i] = name }
+            return got.sorted { $0.key < $1.key }.map(\.value)
+        }
+    }
+
+    /// Kan BOX: "most watched this week".
+    private static func kan() async -> [String] {
+        guard let html = await page("https://www.kan.org.il/lobby/kan-box/"), let start = html.range(of: "הכי נצפות השבוע") else { return [] }
+        let rest = html[start.upperBound...]
+        let end = rest.index(rest.startIndex, offsetBy: 40000, limitedBy: rest.endIndex) ?? rest.endIndex
+        let part = String(rest[..<end])
+        // The names are in the links' texts or in the posters' descriptions.
+        var out: [String] = []
+        for raw in matches("(?:alt=\"|title=\"|>)\\s*(\\p{Hebrew}[^<>\"]{1,40})", in: part) {
+            let name = showName(plain(raw))
+            if name.count > 1, !["דרמה", "לצפייה", "הבא", "הקודם", "פרק"].contains(name), !out.contains(name) { out.append(name) }
+            if out.count == 12 { break }
+        }
+        return out
+    }
+
+    /// What is being searched on Google in Israel now.
+    private static func trends() async -> [String] {
+        guard let xml = await page("https://trends.google.com/trending/rss?geo=IL") else { return [] }
+        return matches("<item>.*?<title>(.*?)</title>", in: xml).map { key(plain($0)) }.filter { !$0.isEmpty }
     }
 
     /// Netflix's own weekly top ten in Israel, in English, first to last. Empty when the page can't be read.

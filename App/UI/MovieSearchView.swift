@@ -354,6 +354,7 @@ struct TitlePage: View {
     @ObservedObject private var favorites = Favorites.shared
 
     var body: some View {
+        VStack(spacing: 0) {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -405,7 +406,13 @@ struct TitlePage: View {
         .scrollIndicators(.hidden)
         }
         .sharpScrollEdges()
-        .safeAreaInset(edge: .bottom) {
+        .mask {         // the text ends softly above the buttons, never behind them
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 30)
+            }
+            .ignoresSafeArea(edges: .top)
+        }
             HStack(spacing: 10) {
                 Button {
                     Haptics.click()
@@ -443,13 +450,8 @@ struct TitlePage: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .padding(.top, 4)
             .padding(.bottom, 10)
-            .background {       // what scrolls under the buttons fades out
-                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-            }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -462,7 +464,7 @@ struct TitlePage: View {
     /// The picture runs to the edges, under the back button, and melts into the page.
     private var hero: some View {
         ZStack {
-            Poster(url: match.poster, points: 80).blur(radius: 26, opaque: true)       // its colors until the picture is here
+            Poster(url: match.poster, points: 80).blur(radius: 26, opaque: true).overlay(Color.black.opacity(0.35))       // its colors until the picture is here
             if let backdrop { Poster(url: backdrop).transition(.opacity) }
         }
             .frame(maxWidth: .infinity)

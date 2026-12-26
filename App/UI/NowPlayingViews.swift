@@ -44,8 +44,8 @@ struct NowPlayingBar: View {
         Button { showDetail = true } label: {
             HStack(spacing: 12) {
                 Poster(url: item.posterURL)
-                    .frame(width: 40, height: 60)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: 48, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LandingSpot.set($0, by: spot) }
                     .onDisappear { LandingSpot.clear(by: spot) }
                 VStack(alignment: .leading, spacing: 2) {
@@ -73,6 +73,8 @@ struct NowPlayingBar: View {
                 }
             }
             .padding(8)
+            // The bar has empty space above its line; the larger poster uses some of it, so the card hardly grows.
+            .padding(.bottom, np.playback == nil ? 0 : -6)
             .padding(.trailing, 6)
             .contentShape(Rectangle())
             .animation(.easeInOut(duration: 0.3), value: item)

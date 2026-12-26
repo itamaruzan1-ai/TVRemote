@@ -309,7 +309,7 @@ private struct LaunchShow: View {
         let x = spot.map { Self.mix(w / 2, Double($0.midX), land) } ?? w / 2
         let middle = Self.mix(h * 0.42, h / 2, grow)
         let y = spot.map { Self.mix(middle, Double($0.midY), land) } ?? middle
-        let corner = Self.mix(Self.mix(20, 26, grow), 7, spot == nil ? 0 : land)
+        let corner = Self.mix(Self.mix(20, 26, grow), 8, spot == nil ? 0 : land)
         let cover = 1 - Self.clamp(land * 1.25)
 
         ZStack {

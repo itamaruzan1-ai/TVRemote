@@ -26,7 +26,7 @@ struct EdgeBack: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ g: UIScreenEdgePanGestureRecognizer, context: Context) {
         let way: CGFloat = edge == .left ? 1 : -1
-        let x = g.translation(in: g.view).x * way, speed = g.velocity(in: g.view).x * way
+        let x = g.translation(in: nil).x * way, speed = g.velocity(in: nil).x * way      // the page itself moves
         switch g.state {
         case .changed: moved(min(1, max(0, x / 220)))
         case .ended:
@@ -41,6 +41,6 @@ struct EdgeBack: UIGestureRecognizerRepresentable {
 extension View {
     func swipeBack(moved: @escaping (CGFloat) -> Void = { _ in }, _ back: @escaping () -> Void) -> some View {
         gesture(EdgeBack(edge: .left, moved: moved, back: back))
-            .simultaneousGesture(EdgeBack(edge: .right, moved: moved, back: back))
+            .gesture(EdgeBack(edge: .right, moved: moved, back: back))
     }
 }

@@ -34,6 +34,10 @@ struct WatchTodayView: View {
                     SearchPage(open: open, play: { flow.ask($0) }) {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = .discover }
                     }
+                    .swipeBack {
+                        Haptics.tick()
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = .discover }
+                    }
                     .transition(.opacity)
                 }
             }

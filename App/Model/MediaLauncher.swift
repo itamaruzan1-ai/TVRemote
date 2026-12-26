@@ -184,9 +184,9 @@ enum MediaLauncher {
     /// nil: it didn't work this way, so open the page and press Play like before.
     private static func playMovie(_ m: MediaMatch, note: @escaping (String) -> Void) async -> Outcome? {
         let remote = RemoteSession.shared
-        async let known = Episodes.ids(for: m, nil)
+        async let known = Episodes.target(for: m, nil)
         guard await ensureConnected() else { return .failed }
-        guard let host = store.defaultDevice?.host, let ids = await known, ids.content.hasPrefix("tt") else { return nil }
+        guard let host = store.defaultDevice?.host, let target = await known, target.content.hasPrefix("tt") else { return nil }
         if !remote.isOn {
             remote.press(.power)
             await pause(3)
@@ -195,7 +195,7 @@ enum MediaLauncher {
             remote.press(.back)             // lets Nuvio save where the current one stopped
             await pause(1)
         }
-        guard await ADB.shared.openStream(content: ids.content, video: ids.video, name: m.title,
+        guard await ADB.shared.openStream(target, name: m.title,
                                           poster: m.poster?.absoluteString, episode: nil, host: host) else { return nil }
         await waitForNuvio(host)
         if let seen = await ADB.shared.waitForPlayback(idle: 40, max: 90, host: host) {
@@ -213,8 +213,8 @@ enum MediaLauncher {
     /// One episode. Nuvio goes straight to its sources and plays, so there is no Play button to press.
     private static func play(_ e: Episode, of m: MediaMatch, note: @escaping (String) -> Void) async -> Outcome {
         let remote = RemoteSession.shared
-        async let known = Episodes.ids(for: m, e)
-        guard await ensureConnected(), let host = store.defaultDevice?.host, let ids = await known else { return .failed }
+        async let known = Episodes.target(for: m, e)
+        guard await ensureConnected(), let host = store.defaultDevice?.host, let target = await known else { return .failed }
         if !remote.isOn {
             remote.press(.power)
             await pause(3)
@@ -223,7 +223,7 @@ enum MediaLauncher {
             remote.press(.back)             // lets Nuvio save where the current one stopped
             await pause(1)
         }
-        guard await ADB.shared.openStream(content: ids.content, video: ids.video, name: m.title,
+        guard await ADB.shared.openStream(target, name: m.title,
                                            poster: m.poster?.absoluteString, episode: e, host: host) else { return .failed }
         await waitForNuvio(host)
         for source in 2...6 {

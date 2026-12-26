@@ -78,14 +78,33 @@ enum Episodes {
         return p.count == 2 ? Episode(season: p[0], number: p[1]) : nil
     }
 
-    /// How Nuvio names the title and what to play in it: by IMDb when there is one, since most sources know only that.
-    static func ids(for m: MediaMatch, _ e: Episode?) async -> (content: String, video: String)? {
-        var content = m.imdb
-        if content == nil, let id = m.tmdb {
-            content = (await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)/external_ids"))?["imdb_id"] as? String
+    /// What Nuvio needs to start a title without its page: names, and the pictures for the loading screen.
+    struct Target {
+        var content: String
+        var video: String
+        var logo: String?
+        var backdrop: String?
+    }
+
+    /// By IMDb number when there is one, since most sources know only that. One request brings everything.
+    static func target(for m: MediaMatch, _ e: Episode?) async -> Target? {
+        var content = m.imdb, logo = m.logo?.absoluteString, backdrop: String?
+        if let id = m.tmdb {
+            let d = await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)?append_to_response=external_ids,images&include_image_language=he,en,null")
+            if content == nil { content = (d?["external_ids"] as? [String: Any])?["imdb_id"] as? String }
             if content?.hasPrefix("tt") != true { content = "tmdb:\(id)" }
+            if let b = d?["backdrop_path"] as? String { backdrop = "https://image.tmdb.org/t/p/w1280\(b)" }
+            // The Hebrew logo, then the English one. The TV can't draw SVG files.
+            let logos = ((d?["images"] as? [String: Any])?["logos"] as? [[String: Any]] ?? [])
+                .filter { ($0["file_path"] as? String)?.hasSuffix(".png") == true }
+            func pick(_ language: String) -> [String: Any]? { logos.first { $0["iso_639_1"] as? String == language } }
+            if let path = (pick("he") ?? pick("en") ?? logos.first)?["file_path"] as? String {
+                logo = "https://image.tmdb.org/t/p/w500\(path)"
+            }
         }
         guard let content else { return nil }
-        return (content, e.map { "\(content):\($0.season):\($0.number)" } ?? content)
+        if logo == nil, content.hasPrefix("tt") { logo = "https://images.metahub.space/logo/medium/\(content)/img" }
+        return Target(content: content, video: e.map { "\(content):\($0.season):\($0.number)" } ?? content,
+                      logo: logo, backdrop: backdrop)
     }
 }

@@ -79,7 +79,8 @@ struct WatchTodayView: View {
         .padding(.top, 16)
         .padding(.bottom, 6)
         .background {
-            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.88), location: 0.55),
+                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
         }
@@ -100,7 +101,7 @@ struct WatchTodayView: View {
             .padding(.horizontal, 20)
             .frame(height: 50)
             .background { if tab == t { Capsule().fill(.white).matchedGeometryEffect(id: "tab", in: bar) } }
-            .glassKey(Capsule())
+            .background(Capsule().fill(Color(white: 0.17)))       // solid: titles pass behind it
         }
         .buttonStyle(TileStyle())
         .accessibilityAddTraits(tab == t ? .isSelected : [])
@@ -111,7 +112,7 @@ struct WatchTodayView: View {
         guard trip == nil else { return }
         Haptics.tick()
         let show = source.hasPrefix("show")
-        trip = .init(match: m, source: source, corner: show ? 24 : 12, points: show ? 226 : 115)
+        trip = .init(match: m, source: source, corner: show ? 24 : 12, points: show ? 190 : 115)
     }
 }
 
@@ -387,6 +388,7 @@ private struct DiscoverView: View {
     @State private var page = 0
     @State private var loading = false
     @State private var ended = false
+    @State private var run = 0
     @State private var arranging = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
@@ -399,7 +401,7 @@ private struct DiscoverView: View {
         VStack(spacing: 0) {
             chips.padding(.vertical, 8)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     Showcase(title: home ? "פופולרי היום" : "\(filter.emoji) \(filter.title) – המובילים",
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
@@ -490,6 +492,7 @@ private struct DiscoverView: View {
         filter = f
         list = []
         page = 0
+        run += 1
         ended = false
         loading = false
         front = f == .all ? hot.first?.id : nil
@@ -497,18 +500,23 @@ private struct DiscoverView: View {
     }
 
     private func loadMore() {
-        guard !loading, !ended, page < 40 else { return }
+        guard !loading, !ended else { return }
         loading = true
-        page += 1
-        let f = filter, n = page
+        let f = filter, mine = run
         Task {
-            let new = f == .all ? await taste.more(kind, page: n) : await taste.category(f, kind, page: n)
-            guard f == filter, n == page else { return }        // another category was chosen meanwhile
-            let known = Set(list.map(\.id))
-            var seen = Set<String>()
+            var seen = Set(list.map(\.id)), new: [Candidate] = [], n = page, over = false
+            // Much of a page may be on the shelves already, so go on until there is something to show.
+            repeat {
+                n += 1
+                let items = f == .all ? await taste.more(kind, page: n) : await taste.category(f, kind, page: n)
+                over = n >= 60 || (f != .all && items.isEmpty)
+                new += items.filter { seen.insert($0.id).inserted }
+            } while new.count < 12 && !over && n - page < 7
+            guard mine == run else { return }        // another category was chosen meanwhile
             withAnimation(.easeOut(duration: 0.3)) {
-                list += new.filter { !known.contains($0.id) && seen.insert($0.id).inserted }
-                ended = new.isEmpty
+                list += new
+                page = n
+                ended = over
                 if f != .all && front == nil { front = list.first?.id }
             }
             loading = false
@@ -530,12 +538,28 @@ private struct DiscoverView: View {
                 .padding(.horizontal, 20)
             }
         }
-        ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match)) }
+        if taste.loadingPersonal {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("מומלץ בשבילך").font(.title3.bold())
+                HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: 116, height: 174) } }
+                    .frame(height: 194, alignment: .top)
+            }
+            .padding(.horizontal, 20)
+        }
+        ForEach(taste.rails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
     }
 
-    private func rail(_ id: String, _ title: String, _ items: [MediaMatch]) -> some View {
+    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title3.bold()).lineLimit(1).padding(.horizontal, 20)
+            HStack(spacing: 10) {
+                if let logo {
+                    Poster(url: logo)
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                Text(title).font(.title3.bold()).lineLimit(1)
+            }
+            .padding(.horizontal, 20)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { m in
@@ -550,10 +574,7 @@ private struct DiscoverView: View {
             .scrollIndicators(.hidden)
             .frame(height: 206)
         }
-        // Each shelf rises softly into place as it comes into sight.
-        .scrollTransition(.animated(.easeOut(duration: 0.4)), axis: .vertical) { v, phase in
-            v.opacity(phase == .bottomTrailing ? 0 : 1).offset(y: phase == .bottomTrailing ? 36 : 0)
-        }
+    }
     }
 
     private func tile(_ m: MediaMatch, in rail: String, width: CGFloat?) -> some View {
@@ -570,7 +591,7 @@ private struct Showcase: View {
     let play: (MediaMatch) -> Void
     @ObservedObject private var taste = Taste.shared
 
-    private let width: CGFloat = 226
+    private let width: CGFloat = 190        // small enough for the first shelf to show below
     private var now: Candidate? { items.first { $0.id == front } ?? items.first }
 
     var body: some View {

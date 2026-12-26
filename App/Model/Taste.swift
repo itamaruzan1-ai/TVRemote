@@ -219,6 +219,7 @@ final class Taste: ObservableObject {
     struct Rail: Identifiable {
         let id: String
         let title: String
+        var logo: URL?
         let items: [Candidate]
     }
 
@@ -515,12 +516,54 @@ final class Taste: ObservableObject {
 
     // MARK: discovery
 
+    /// A streaming service. Its number and logo come from TMDB's own list, by number or exact name.
+    private struct Service {
+        let title: String
+        let ids: Set<Int>
+        let names: Set<String>
+    }
+
+    private static let services: [String: Service] = [
+        "netflix": .init(title: "Netflix", ids: [8], names: ["netflix"]),
+        "apple": .init(title: "Apple TV", ids: [350], names: ["apple tv+", "apple tv plus"]),      // plain "Apple TV" is the shop
+        "hbo": .init(title: "HBO Max", ids: [1899], names: ["hbo max", "max"]),
+        "disney": .init(title: "Disney+", ids: [337], names: ["disney+", "disney plus"]),
+        "prime": .init(title: "Prime Video", ids: [9], names: ["amazon prime video"]),
+        "mgm": .init(title: "MGM+", ids: [34], names: ["mgm+", "mgm plus"]),
+        "paramount": .init(title: "Paramount+", ids: [2303], names: ["paramount+", "paramount plus", "paramount plus premium", "paramount plus essential"]),
+        "hulu": .init(title: "Hulu", ids: [15], names: ["hulu"]),
+    ]
+    private var providers: [WatchKind: [(id: Int, name: String, logo: String?)]] = [:]
+
+    private func loadProviders(_ kind: WatchKind) async {
+        guard providers[kind] == nil, let j = await TMDB.get("/watch/providers/\(kind.tmdb)?watch_region=US"),
+              let list = j["results"] as? [[String: Any]] else { return }
+        providers[kind] = list.compactMap { p in
+            guard let id = p["provider_id"] as? Int else { return nil }
+            return (id, (p["provider_name"] as? String ?? "").lowercased(), p["logo_path"] as? String)
+        }
+    }
+
+    /// The list of the service's titles, and its logo.
+    private func lookup(_ service: Service, _ kind: WatchKind) -> (query: String, logo: URL?) {
+        let found = (providers[kind] ?? []).filter { service.ids.contains($0.id) || service.names.contains($0.name) }
+        let ids = found.isEmpty ? Array(service.ids) : found.map(\.id)
+        return ("watch_region=US&with_watch_monetization_types=flatrate&with_watch_providers=\(ids.map(String.init).joined(separator: "|"))"
+                    + "&sort_by=popularity.desc&vote_count.gte=20",
+                found.compactMap(\.logo).first.flatMap { URL(string: "https://image.tmdb.org/t/p/w92\($0)") })
+    }
+
+    @Published private(set) var loadingPersonal = false
     private var railsKept: [WatchKind: (date: Date, stamp: Int, rails: [Rail])] = [:]
     private var railsRun = 0
+    /// What the page already shows, so that "more to discover" really is more.
+    private var shown: [WatchKind: Set<String>] = [:]
 
+    /// The shelves. Every title appears once on the whole page: whoever comes first keeps it.
     func loadRails(_ kind: WatchKind) async {
         railsRun += 1
         let run = railsRun
+        loadingPersonal = false
         if let k = railsKept[kind] {
             rails = k.rails
             if k.stamp == stamp + Watched.shared.changes, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
@@ -530,43 +573,83 @@ final class Taste: ObservableObject {
         let now = stamp + Watched.shared.changes
         let skip = hidden
         let k = kind.tmdb
-        var out: [Rail] = []
-        func add(_ id: String, _ title: String, _ items: [Candidate]) {
-            let left = items.filter { !skip.contains($0.id) }
-            if left.count >= 4 { out.append(Rail(id: kind.rawValue + id, title: title, items: left)) }
-        }
-        let gemsQuery = kind == .movie
-            ? "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6"
-            : "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8"
-        async let trending = Self.list("/trending/\(k)/week", kind: k)
-        async let israeli = Self.discover(k, "with_original_language=he&sort_by=popularity.desc")
-        async let gems = Self.discover(k, gemsQuery)
-        async let fresh = category(.fresh, kind, page: 1)
-        async let best = Self.discover(k, "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)")
-        if lessons.contains(where: { $0.1 > 0.2 && $0.0.type == kind.rawValue }) { add("you", "מומלץ בשבילך", await rank(.all, kind)) }
-        for (m, _) in lessons.filter({ $0.1 > 0.6 && $0.0.tmdb != nil && $0.0.type == kind.rawValue }).shuffled().prefix(2) {
-            add("like" + m.id, "\(vote(for: m) == .liked ? "כי אהבת" : "כי ראית") את \(m.title)", await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
-        }
-        add("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", await fresh)
-        add("trend", "חם השבוע", await trending)
-        add("he", "ישראלי", await israeli)
-        add("best", "הטובים בכל הזמנים", await best)
-        add("gems", "פנינים נסתרות", await gems)
+        var used = Set(await hot(kind).map(\.id))
+        await loadProviders(kind)
+
+        // Everything that is the same for everyone, all at once.
+        let p = profile()
         let names: [(Int, String)] = [(35, "קומדיה"), (28, "אקשן"), (53, "מתח"), (18, "דרמה"), (878, "מדע בדיוני"),
                                       (16, "אנימציה"), (27, "אימה"), (80, "פשע"), (12, "הרפתקאות"), (10749, "רומנטי")]
-        let p = profile()
         var usedGenres = Set<Int>()
-        let order = names.sorted { (p.genres[$0.0] ?? 0) > (p.genres[$1.0] ?? 0) }.compactMap { g, name -> (Int, String)? in
+        let genres = names.sorted { (p.genres[$0.0] ?? 0) > (p.genres[$1.0] ?? 0) }.compactMap { g, name -> (Int, String)? in
             guard let id = kind == .movie ? g : Genre.forSeries(g), usedGenres.insert(id).inserted else { return nil }
             return (id, name)
         }.prefix(5)
         let floor = kind == .movie ? "vote_count.gte=1000&vote_average.gte=6.5" : "vote_count.gte=250&vote_average.gte=7"
-        for (g, name) in order {
-            add("g\(g)", name, await Self.discover(k, "with_genres=\(g)&sort_by=popularity.desc&" + floor))
+
+        struct Plan { let id: String, title: String, logo: URL?, query: String }
+        func service(_ id: String) -> Plan? {
+            guard let s = Self.services[id] else { return nil }
+            let l = lookup(s, kind)
+            return Plan(id: id, title: "פופולרי ב-\(s.title)", logo: l.logo, query: l.query)
         }
-        guard !out.isEmpty else { return }
+        func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
+        let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
+        var plans: [Plan?] = [
+            service("netflix"), service("apple"), list("he", "ישראלי", "with_original_language=he&sort_by=popularity.desc"),
+            service("hbo"), list("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", fresh), service("disney"), service("mgm"),
+            list("best", "הטובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)"),
+            service("prime"), service("paramount"),
+            list("gems", "פנינים נסתרות", kind == .movie
+                 ? "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6"
+                 : "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8"),
+            service("hulu"),
+        ]
+        plans += genres.map { list("g\($0.0)", $0.1, "with_genres=\($0.0)&sort_by=popularity.desc&" + floor) }
+        let all = plans.compactMap { $0 }
+
+        var got: [String: [Candidate]] = [:]
+        await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
+            for plan in all {
+                let (id, query) = (plan.id, plan.query)
+                for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
+            }
+            var pages: [String: [Int: [Candidate]]] = [:]
+            for await (id, page, items) in group { pages[id, default: [:]][page] = items }
+            for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
+        }
+        func rail(_ id: String, _ title: String, _ logo: URL?, _ items: [Candidate]) -> Rail? {
+            var mine = Set<String>()
+            let left = items.filter { !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
+            guard left.count >= 4 else { return nil }
+            used.formUnion(left.map(\.id))
+            return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left))
+        }
+        let common = all.compactMap { rail($0.id, $0.title, $0.logo, got[$0.id] ?? []) }
+        guard run == railsRun, !common.isEmpty else { return }
+        shown[kind] = used
+        let learned = lessons.filter { $0.0.type == kind.rawValue && $0.0.tmdb != nil }
+        let personal = learned.contains { $0.1 > 0.2 }
+        if railsKept[kind] == nil {
+            rails = common
+            loadingPersonal = personal
+        }
+
+        // What takes thinking comes after, into the place kept for it at the top.
+        var own: [Rail] = []
+        if personal {
+            if let r = rail("you", "מומלץ בשבילך", nil, await rank(.all, kind)) { own.append(r) }
+            for (m, _) in learned.filter({ $0.1 > 0.6 }).shuffled().prefix(2) {
+                let title = "\(vote(for: m) == .liked ? "כי אהבת" : "כי ראית") את \(m.title)"
+                if let r = rail("like" + m.id, title, nil, await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k)) { own.append(r) }
+            }
+        }
+        let out = own + common
         railsKept[kind] = (Date(), now, out)
-        if run == railsRun { rails = out }
+        guard run == railsRun else { return }
+        shown[kind] = used
+        rails = out
+        loadingPersonal = false
     }
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
@@ -592,7 +675,7 @@ final class Taste: ObservableObject {
         let q = kind == .movie ? "sort_by=popularity.desc&vote_count.gte=700&vote_average.gte=6.3"
                                : "sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=7"
         let list = await Self.discover(kind.tmdb, q, page: page)
-        let skip = hidden
+        let skip = hidden.union(shown[kind] ?? [])
         let p = profile()
         func score(_ c: Candidate) -> Double { Profile.match(Genre.common(c.genres), p.genres) + 0.3 * c.quality }
         return list.filter { !skip.contains($0.id) }.sorted { score($0) > score($1) }

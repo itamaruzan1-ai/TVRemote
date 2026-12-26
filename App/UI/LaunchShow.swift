@@ -324,17 +324,17 @@ private struct LaunchShow: View {
                     .opacity(1 - Self.clamp((e - 0.3) / 0.9))
             }
 
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 if let logo {
                     Image(uiImage: logo)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 230, maxHeight: 68)
+                        .frame(maxWidth: 310, maxHeight: 108)
                         .accessibilityLabel(match.title)
                         .transition(.opacity)
                 } else {
                     // Held back for a moment, so that text doesn't flash before the logo.
-                    Text(match.title).font(.title2.bold()).opacity(titleShown ? 1 : 0)
+                    Text(match.title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.6).opacity(titleShown ? 1 : 0)
                 }
                 Text(line).font(.headline).foregroundStyle(.white.opacity(0.7))
             }
@@ -344,8 +344,8 @@ private struct LaunchShow: View {
                 // On a long wait the heap climbs up here; the words stay readable.
                 RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.black.opacity(0.6)).padding(-16).blur(radius: 12)
             }
-            .frame(width: max(0, w - 56), height: 130, alignment: .top)
-            .position(x: w / 2, y: h * 0.42 + 135 + 22 + 65)
+            .frame(width: max(0, w - 56), height: 170, alignment: .top)
+            .position(x: w / 2, y: h * 0.42 + 135 + 24 + 85)
             .opacity(1 - Self.clamp(e / 0.25))
 
             poster(width: width, corner: corner, tilt: Self.tilt(e), shine: Self.clamp((e - 0.5) / 0.85))

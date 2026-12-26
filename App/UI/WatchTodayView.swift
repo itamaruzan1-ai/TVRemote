@@ -111,7 +111,6 @@ private struct DeckView: View {
 
     @ObservedObject private var taste = Taste.shared
     @AppStorage("deckSwipes") private var swipes = 0
-    @State private var burst = 0
     @State private var saved: String?
     @State private var filter: WatchFilter = .all
     @State private var drag: CGSize = .zero
@@ -125,14 +124,7 @@ private struct DeckView: View {
             ZStack {
                 if taste.deck.isEmpty {
                     if taste.loadingDeck {
-                        VStack(spacing: 14) {
-                            Text(filter.emoji)
-                                .font(.system(size: 76))
-                                .phaseAnimator([false, true]) { v, up in
-                                    v.offset(y: up ? -16 : 6).rotationEffect(.degrees(up ? 8 : -8))
-                                } animation: { _ in .easeInOut(duration: 0.4) }
-                            Text(filter == .all ? "בוחר בשבילך…" : "מחפש \(filter.title) בשבילך…").foregroundStyle(.secondary)
-                        }
+                        SkeletonCard().transition(.opacity)
                     } else {
                         VStack(spacing: 16) {
                             Text("נגמרו ההצעות כאן").font(.headline)
@@ -145,7 +137,7 @@ private struct DeckView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay { if burst > 0 { EmojiBurst(emoji: filter.emoji).id(burst) } }
+            .animation(.easeOut(duration: 0.28), value: taste.deck.isEmpty)
             .overlay(alignment: .top) {
                 if let saved {
                     Button { showList() } label: {
@@ -166,7 +158,7 @@ private struct DeckView: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.75), value: saved)
             .environment(\.layoutDirection, .leftToRight)
             if swipes < 6 {
-                Text("ימינה 🔖 לרשימה שלי  ·  שמאלה ✕ לא בשבילי  ·  למעלה 🍿 להפעיל")
+                Text("ימינה לרשימה שלי  ·  שמאלה לא בשבילי  ·  למעלה להפעלה")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -177,7 +169,6 @@ private struct DeckView: View {
         .onChange(of: filter) { _, f in
             last = nil
             drag = .zero
-            burst += 1
             Task { await taste.loadDeck(f) }
         }
         .actionCard(isPresented: Binding(get: { rating != nil }, set: { if !$0 { rating = nil } })) {
@@ -201,12 +192,10 @@ private struct DeckView: View {
                 ForEach(WatchFilter.allCases) { f in
                     Button {
                         Haptics.tick()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { filter = f }
+                        withAnimation(.easeOut(duration: 0.18)) { filter = f }
                     } label: {
                         HStack(spacing: 6) {
                             Text(f.emoji)
-                                .scaleEffect(filter == f ? 1.25 : 1)
-                                .rotationEffect(.degrees(filter == f ? -10 : 0))
                             Text(f.title)
                         }
                             .font(.system(size: 15, weight: .semibold))
@@ -360,14 +349,14 @@ private struct SwipeCard: View {
                 .environment(\.layoutDirection, .rightToLeft)
             }
             .overlay(alignment: .top) {
-                stamp("🔖 לרשימה שלי", .green).opacity(sideways ? Double(drag.width / 110) : 0)
+                stamp("לרשימה שלי", .green).opacity(sideways ? Double(drag.width / 110) : 0)
             }
             .overlay(alignment: .top) {
                 stamp("לא בשבילי", .red).opacity(sideways ? Double(-drag.width / 110) : 0)
             }
             .overlay {
                 VStack(spacing: 8) {
-                    Text("🍿").font(.system(size: 90))
+                    Image(systemName: "play.circle.fill").font(.system(size: 78)).foregroundStyle(.white)
                     Text("להפעיל בטלוויזיה").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white)
                 }
                 .scaleEffect(min(1.15, 0.6 + max(0, -drag.height) / 260))
@@ -390,25 +379,34 @@ private struct SwipeCard: View {
     }
 }
 
-/// A handful of the category's emoji float up over the cards.
-private struct EmojiBurst: View {
-    let emoji: String
-    @State private var go = false
+/// Holds the card's place while suggestions load; a soft light passes over it.
+private struct SkeletonCard: View {
+    @State private var pass = false
 
     var body: some View {
-        GeometryReader { g in
-            ForEach(0..<12, id: \.self) { i in
-                let x = g.size.width * (0.06 + 0.08 * CGFloat(i))
-                Text(emoji)
-                    .font(.system(size: 26 + CGFloat((i * 7) % 5) * 7))
-                    .rotationEffect(.degrees(go ? Double((i * 53) % 60 - 30) : 0))
-                    .position(x: x, y: go ? g.size.height * (0.05 + 0.05 * CGFloat((i * 3) % 7)) : g.size.height + 40)
-                    .opacity(go ? 0 : 1)
-                    .animation(.easeOut(duration: 1.1).delay(Double((i * 5) % 12) * 0.035), value: go)
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .fill(Color.white.opacity(0.06))
+            .aspectRatio(2 / 3, contentMode: .fit)
+            .overlay(alignment: .bottomTrailing) {
+                VStack(alignment: .trailing, spacing: 12) {
+                    Capsule().frame(width: 170, height: 22)
+                    Capsule().frame(width: 110, height: 13)
+                    Capsule().frame(width: 230, height: 11)
+                }
+                .foregroundStyle(Color.white.opacity(0.08))
+                .padding(22)
             }
-        }
-        .allowsHitTesting(false)
-        .onAppear { go = true }
+            .overlay {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, .white.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.7)
+                        .offset(x: pass ? g.size.width * 1.1 : -g.size.width * 0.8)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { pass = true }
+            }
     }
 }
 

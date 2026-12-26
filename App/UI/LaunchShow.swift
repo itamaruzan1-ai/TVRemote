@@ -99,12 +99,11 @@ private struct LaunchShow: View {
     let match: MediaMatch
     @ObservedObject var flow: PlayFlow
     @State private var shown = false
-    @State private var shake = false
     @State private var start = Date()
 
     private var line: String {
         switch flow.phase {
-        case .working: return "מכינים את הפופקורן…"
+        case .working: return "מפעיל בטלוויזיה…"
         case .playing: return "מתחיל! צפייה נעימה"
         case .opened: return "נפתח ב-Nuvio"
         case .failed: return "הסטרימר לא עונה"
@@ -152,9 +151,7 @@ private struct LaunchShow: View {
                 } else {
                     Text("🍿")
                         .font(.system(size: 130))
-                        .rotationEffect(.degrees(shake ? 4 : -4), anchor: .bottom)
                         .offset(y: shown ? 0 : 260)
-                        .onTapGesture { Haptics.click() }
                 }
             }
             .padding(.horizontal, 28)
@@ -177,7 +174,6 @@ private struct LaunchShow: View {
         .onAppear {
             start = Date()
             withAnimation(.spring(response: 0.6, dampingFraction: 0.68)) { shown = true }
-            withAnimation(.easeInOut(duration: 0.11).repeatForever(autoreverses: true)) { shake = true }
         }
     }
 

@@ -711,15 +711,19 @@ final class Taste: ObservableObject {
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
-    /// For the widget: movies and series in turn, by taste, or what is popular while the taste isn't known.
+    /// For the widget: today's leading movies and series in turn, without what was already seen.
     func tonight() async -> [Candidate] {
         var lists: [[Candidate]] = []
         for kind in [WatchKind.movie, .series] {
-            var list = lessons.contains { $0.0.type == kind.rawValue && $0.0.tmdb != nil && $0.1 > 0.2 } ? await rank(.all, kind) : []
-            if list.count < 8 { list += await hot(kind) }
             let no = hidden
             var once = Set<String>()
-            lists.append(list.filter { !no.contains($0.id) && once.insert($0.id).inserted })
+            var list = (await hot(kind)).filter { !no.contains($0.id) && once.insert($0.id).inserted }
+            if list.count < 6 {             // most of them were seen: the next popular ones
+                let k = kind.tmdb
+                let floor = kind == .movie ? "vote_count.gte=300" : "vote_count.gte=100&without_genres=10763,10767"
+                list += (await Self.discover(k, "sort_by=popularity.desc&" + floor)).filter { !no.contains($0.id) && once.insert($0.id).inserted }
+            }
+            lists.append(list)
         }
         return (0..<10).flatMap { i in lists.compactMap { i < $0.count ? $0[i] : nil } }
     }

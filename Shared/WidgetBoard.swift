@@ -44,6 +44,7 @@ struct WidgetBoard: Codable, Equatable {
     var starting: Date?             // "Play" was pressed on the widget
     var picks: [Title] = []
     var picksDate: Date?
+    var picksFrom: String?          // how they were chosen; another way means choosing again
 
     var next: Next? { [series, movie].compactMap { $0 }.max { $0.date < $1.date } }
 

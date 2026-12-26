@@ -253,7 +253,7 @@ struct TonightWidget: Widget {
                 .containerBackground(for: .widget) { Color(white: 0.09) }
         }
         .configurationDisplayName("מה רואים הערב")
-        .description("המלצות לפי הטעם שלך, וחיפוש סרט בלחיצה.")
+        .description("הסרטים והסדרות המובילים היום, וחיפוש סרט בלחיצה.")
         .supportedFamilies([.systemMedium])
         .contentMarginsDisabled()
     }

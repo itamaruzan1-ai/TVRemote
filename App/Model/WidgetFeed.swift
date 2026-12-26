@@ -123,16 +123,17 @@ final class WidgetFeed {
 
     // MARK: tonight
 
-    /// Twelve recommendations, twice a day at most, and only for someone who has the widget.
+    /// Twelve of today's leaders, a few times a day at most, and only for someone who has the widget.
     func refreshPicks() async {
-        guard !picking, board.picks.count < 3 || Date().timeIntervalSince(board.picksDate ?? .distantPast) > 12 * 3600 else { return }
+        let stale = board.picksFrom != "hot" || board.picks.count < 3
+        guard !picking, stale || Date().timeIntervalSince(board.picksDate ?? .distantPast) > 6 * 3600 else { return }
         picking = true
         defer { picking = false }
         let used = await withCheckedContinuation { c in
             WidgetCenter.shared.getCurrentConfigurations { r in c.resume(returning: (try? r.get())?.contains { $0.kind == WidgetBoard.tonight } ?? false) }
         }
         // The first time they are made anyway, so that a new widget isn't empty.
-        guard used || board.picks.isEmpty else { return }
+        guard used || stale else { return }
         var picks: [WidgetBoard.Title] = []
         for c in await Taste.shared.tonight() where picks.count < 12 {
             guard let id = c.match.tmdb, let u = c.match.poster else { continue }
@@ -142,6 +143,7 @@ final class WidgetFeed {
         guard picks.count >= 3 else { return }
         board.picks = picks
         board.picksDate = Date()
+        board.picksFrom = "hot"
         WidgetBoard.page = 0
         write()
         clean()

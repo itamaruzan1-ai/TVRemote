@@ -1,0 +1,14 @@
+name: Runner test
+on:
+  push:
+    branches: [runner-test]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 3
+    steps:
+      - run: uname -m; ls -d /Applications/Xcode*.app | sort -V | tail -1

@@ -66,6 +66,8 @@ final class NowPlaying: ObservableObject {
             Task { @MainActor in
                 guard let self, let remote else { return }
                 if n % 15 == 0 { await self.refresh(remote: remote); return }
+                // In the background too, between the full looks: someone may have paused with the TV's own remote.
+                if n % 15 == 8, self.item != nil, Island.shared.wanted { await self.quickState(remote: remote); return }
                 // While you look at the remote: play/pause every other second, every second after a key.
                 guard self.item != nil, UIApplication.shared.applicationState == .active,
                       n % 2 == 0 || Date().timeIntervalSince(remote.lastKeyAt) < 3 else { return }
@@ -177,17 +179,49 @@ final class NowPlaying: ObservableObject {
         await refresh(remote: remote)
     }
 
-    /// Flip the play/pause glyph right away, then correct it from the TV's real state.
-    func playPausePressed(remote: RemoteSession, playing: Bool? = nil) {
-        isPlaying = playing ?? !isPlaying
-        expected = (isPlaying, Date())
+    private var wish = 0
+
+    /// Play, or pause: exactly what the key showed. The one key that does both turned things around
+    /// whenever the phone was wrong about the TV; this one can't. Then the TV is asked whether it happened.
+    func setPlaying(_ on: Bool, remote: RemoteSession) {
+        wish += 1
+        let mine = wish
+        remote.press(on ? .play : .pause)
+        mark(on)
+        Task {
+            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            guard mine == wish, store.useADB, let host = store.defaultDevice?.host else { return }
+            if let info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host), info.playing != on, mine == wish {
+                // The app on the TV didn't take the key: the same request, straight to its player.
+                _ = await ADB.shared.shell("cmd media_session dispatch \(on ? "play" : "pause")", host: host, timeout: 6)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            guard mine == wish else { return }
+            expected = nil                  // from here on only what the TV says
+            await refresh(remote: remote)
+        }
+    }
+
+    private func mark(_ playing: Bool) {
+        isPlaying = playing
+        expected = (playing, Date())
         if var p = playback {
             p.position = p.current
             p.date = Date()
-            p.playing = isPlaying
+            p.playing = playing
             playback = p
         }
-        Task { await refreshSoon(remote: remote) }
+    }
+
+    /// Flip the play/pause glyph right away, then correct it from the TV's real state.
+    func playPausePressed(remote: RemoteSession, playing: Bool? = nil) {
+        mark(playing ?? !isPlaying)
+        Task {
+            await refreshSoon(remote: remote)
+            // Once more when what was pressed no longer counts, only what the TV says.
+            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            await refresh(remote: remote)
+        }
     }
 
     func refresh(remote: RemoteSession) async {

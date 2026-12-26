@@ -165,7 +165,7 @@ private struct PlayingBoard: View {
                 bar(n)
                 HStack(spacing: 0) {
                     key(.rewind, "gobackward.10", 19, "10 שניות אחורה")
-                    key(.playPause, n.playing ? "pause.fill" : "play.fill", 25, n.playing ? "השהיה" : "נגינה")
+                    key(n.playing ? .pause : .play, n.playing ? "pause.fill" : "play.fill", 25, n.playing ? "השהיה" : "נגינה")
                     key(.forward, "goforward.10", 19, "10 שניות קדימה")
                     if n.series { key(.nextEpisode, "forward.end.fill", 17, "פרק הבא") }
                 }
@@ -180,7 +180,7 @@ private struct PlayingBoard: View {
             HStack(alignment: .top) {
                 Cover(file: n.file, title: "", corner: 8).frame(width: 44, height: 66)
                 Spacer()
-                Button(intent: TVControlIntent(.playPause)) {
+                Button(intent: TVControlIntent(n.playing ? .pause : .play)) {
                     Image(systemName: n.playing ? "pause.fill" : "play.fill").font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.black).frame(width: 44, height: 44).background(Circle().fill(.white))
                 }

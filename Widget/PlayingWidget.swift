@@ -188,7 +188,7 @@ private struct Keys: View {
             .background(Capsule().fill(.white.opacity(0.13)).frame(height: 32))
             Spacer(minLength: 6)
             key(.rewind, "gobackward.10", 20, "10 שניות אחורה")
-            key(.playPause, state.playing ? "pause.fill" : "play.fill", 25, state.playing ? "השהיה" : "נגינה")
+            key(state.playing ? .pause : .play, state.playing ? "pause.fill" : "play.fill", 25, state.playing ? "השהיה" : "נגינה")
             key(.forward, "goforward.10", 20, "10 שניות קדימה")
             if state.series { key(.nextEpisode, "forward.end.fill", 17, "פרק הבא") }
         }

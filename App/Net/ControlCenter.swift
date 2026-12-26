@@ -14,6 +14,9 @@ enum ControlBridge {
             r.press(.playPause)
             NowPlaying.shared.playPausePressed(remote: r)
             NowPlayingCenter.shared.update(NowPlaying.shared.item)
+        case .play, .pause:
+            NowPlaying.shared.setPlaying(a == .play, remote: r)
+            NowPlayingCenter.shared.update(NowPlaying.shared.item)
         case .rewind, .forward:
             r.press(a == .rewind ? .rewind : .fastForward)
             await NowPlaying.shared.refreshSoon(remote: r)
@@ -209,12 +212,11 @@ final class NowPlayingCenter {
                 defer { UIApplication.shared.endBackgroundTask(time) }
                 guard await MediaLauncher.ensureConnected() else { return }
                 let r = RemoteSession.shared
-                r.press(key)
                 switch key {
-                case .playPause: NowPlaying.shared.playPausePressed(remote: r)
-                case .play: NowPlaying.shared.playPausePressed(remote: r, playing: true)
-                case .pause: NowPlaying.shared.playPausePressed(remote: r, playing: false)
-                default: break
+                case .playPause: NowPlaying.shared.setPlaying(!NowPlaying.shared.isPlaying, remote: r)
+                case .play: NowPlaying.shared.setPlaying(true, remote: r)
+                case .pause: NowPlaying.shared.setPlaying(false, remote: r)
+                default: r.press(key)
                 }
                 await NowPlaying.shared.refreshSoon(remote: r)
             }

@@ -49,9 +49,9 @@ final class Island {
             if nudge {
                 nudged = item.key
                 let alert = AlertConfiguration(title: "הפרק נגמר עוד רגע", body: "אפשר לעבור לפרק הבא", sound: .named("quiet.wav"))
-                Task { await activity.update(content, alertConfiguration: alert) }
+                send { await activity.update(content, alertConfiguration: alert) }
             } else {
-                Task { await activity.update(content) }
+                send { await activity.update(content) }
             }
             return
         }
@@ -63,6 +63,16 @@ final class Island {
         } catch {
             broken = true
             DispatchQueue.main.async { NowPlayingCenter.shared.update(item) }
+        }
+    }
+
+    /// One after the other: an older picture must never arrive last and stay.
+    private var line: Task<Void, Never>?
+    private func send(_ work: @escaping @Sendable () async -> Void) {
+        let before = line
+        line = Task {
+            await before?.value
+            await work()
         }
     }
 

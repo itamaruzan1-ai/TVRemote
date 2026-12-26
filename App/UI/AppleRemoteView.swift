@@ -84,8 +84,13 @@ struct AppleRemoteView: View {
                     switch key {
                     case .play:
                         PlayPauseKey(size: (big ? 124 : 80) * k, glyph: (big ? 44 : 26) * k) {
-                            remote.press(.playPause)
-                            NowPlaying.shared.playPausePressed(remote: remote)
+                            let now = NowPlaying.shared
+                            if watching && now.item != nil && Store.shared.useADB {
+                                now.setPlaying(!now.isPlaying, remote: remote)
+                            } else {
+                                remote.press(.playPause)
+                                now.playPausePressed(remote: remote)
+                            }
                         }
                     case .back:
                         round("chevron.left", (big ? 124 : 80) * k, (big ? 42 : 27) * k) { remote.press(.back) }

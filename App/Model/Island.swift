@@ -1,0 +1,99 @@
+import ActivityKit
+import UIKit
+
+/// The end time in the Dynamic Island. It takes the place of Apple's player card, because the island
+/// has room for a wide display only while there is just one.
+@MainActor
+final class Island {
+    static let shared = Island()
+    private typealias State = PlayingAttributes.ContentState
+
+    private var activity: Activity<PlayingAttributes>?
+    private var last: State?
+    private var broken = false          // the phone refused: go back to the card until the next start
+    private var posterKey: String?
+    private var poster: Data?
+    private var posterFile: String?
+
+    /// Should the island be used instead of the player card?
+    var wanted: Bool { Store.shared.islandEndTime && !broken && ActivityAuthorizationInfo().areActivitiesEnabled }
+
+    func show(_ item: NowPlayingItem, _ playback: PlaybackPosition?, playing: Bool) {
+        if activity == nil { activity = Activity<PlayingAttributes>.activities.first { $0.activityState == .active } }
+        loadPoster(item)
+        guard let playback, playback.duration > 0 else { return }       // the length comes a moment later
+        let left = max(0, playback.duration - playback.current)
+        let end = Date().addingTimeInterval(left)
+        var s = State(title: String(item.title.prefix(80)), subtitle: item.subtitle.map { String($0.prefix(80)) }, playing: playing,
+                      start: end.addingTimeInterval(-playback.duration), end: end, left: Int(left),
+                      progress: playback.current / playback.duration, poster: posterFile == nil ? poster : nil, posterFile: posterFile)
+        if let l = last, activity != nil, l.title == s.title, l.subtitle == s.subtitle, l.playing == s.playing,
+           l.poster == s.poster, l.posterFile == s.posterFile {
+            // The island runs on its own. Only a jump, or a drift that can be noticed, is worth an update.
+            let same = playing ? abs(l.end.timeIntervalSince(s.end)) < 12 : abs(l.left - s.left) < 12
+            if same { return }
+        }
+        if let old = last, playing, old.playing, abs(old.end.timeIntervalSince(s.end)) < 12 { s.end = old.end; s.start = old.start }
+        // Long after the end nothing here is true any more (say, the app was closed by hand).
+        let content = ActivityContent(state: s, staleDate: end.addingTimeInterval(playing ? 300 : 3 * 3600))
+        if let activity {
+            last = s
+            Task { await activity.update(content) }
+            return
+        }
+        // iOS lets it start only while the app is on the screen; otherwise it starts when you come back.
+        guard UIApplication.shared.applicationState == .active else { return }
+        do {
+            activity = try Activity.request(attributes: PlayingAttributes(), content: content)
+            last = s
+        } catch {
+            broken = true
+            DispatchQueue.main.async { NowPlayingCenter.shared.update(item) }
+        }
+    }
+
+    func end() {
+        activity = nil
+        last = nil
+        for a in Activity<PlayingAttributes>.activities {
+            Task { await a.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
+    /// Two sizes: a tiny one that travels inside the update, and a sharp one through the shared folder where that works.
+    private func loadPoster(_ item: NowPlayingItem) {
+        guard posterKey != item.posterURL?.absoluteString else { return }
+        posterKey = item.posterURL?.absoluteString
+        poster = nil
+        posterFile = nil
+        guard let url = item.posterURL else { return }
+        let key = posterKey
+        Task {
+            guard let i = await Pictures.shared.load(url), key == posterKey else { return }
+            var small: Data?
+            for q in stride(from: 0.7, through: 0.1, by: -0.1) {
+                small = Self.sized(i, 60).jpegData(compressionQuality: q)
+                if (small?.count ?? 0) <= 2000 { break }
+            }
+            poster = (small?.count ?? 9999) <= 2300 ? small : nil
+            let name = "island-\(abs(url.absoluteString.hashValue)).jpg"
+            if let file = PlayingAttributes.file(name), let d = Self.sized(i, 200).jpegData(compressionQuality: 0.8),
+               (try? d.write(to: file, options: .atomic)) != nil {
+                let dir = file.deletingLastPathComponent()
+                for old in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("island-") && old != name {
+                    try? FileManager.default.removeItem(at: dir.appendingPathComponent(old))
+                }
+                posterFile = name
+            }
+            NowPlayingCenter.shared.update(NowPlaying.shared.item)
+        }
+    }
+
+    private static func sized(_ i: UIImage, _ width: CGFloat) -> UIImage {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        f.opaque = true
+        let size = CGSize(width: width, height: width * 1.5)
+        return UIGraphicsImageRenderer(size: size, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+}

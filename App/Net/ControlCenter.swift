@@ -10,9 +10,13 @@ enum ControlBridge {
         guard await MediaLauncher.ensureConnected() else { return }
         let r = RemoteSession.shared
         switch a {
-        case .playPause: r.press(.playPause)
-        case .rewind: r.press(.rewind)
-        case .forward: r.press(.fastForward)
+        case .playPause:
+            r.press(.playPause)
+            NowPlaying.shared.playPausePressed(remote: r)
+            NowPlayingCenter.shared.update(NowPlaying.shared.item)
+        case .rewind, .forward:
+            r.press(a == .rewind ? .rewind : .fastForward)
+            await NowPlaying.shared.refreshSoon(remote: r)
         case .volUp: r.press(.volUp)
         case .volDown: r.press(.volDown)
         case .mute: r.press(.mute)
@@ -40,7 +44,16 @@ final class AudioKeeper {
     private var holding = false
     /// The Now Playing card is on screen (something is really being watched).
     private(set) var cardActive = false
-    var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || cardActive }
+    /// The island is on. Its silent track mixes with other sound, so it neither stops music on the phone
+    /// nor has to stop with the movie: the app stays awake through a pause and keeps the time right.
+    private(set) var islandActive = false
+    var wantsKeepAlive: Bool { holding || Store.shared.keyboardNotify || cardActive || islandActive }
+
+    func setIsland(_ on: Bool) {
+        guard on != islandActive else { return }
+        islandActive = on
+        apply()
+    }
 
     /// iOS draws the card's button from what this app really does with sound, not from what it says:
     /// while the TV is paused the silent track has to be paused too, or the button turns back by itself.
@@ -67,7 +80,7 @@ final class AudioKeeper {
         let s = AVAudioSession.sharedInstance()
         if cardActive {
             try? s.setCategory(.playback)                       // needed to own the Now Playing card
-        } else if Store.shared.keyboardNotify || holding {
+        } else if Store.shared.keyboardNotify || holding || islandActive {
             try? s.setCategory(.playback, options: [.mixWithOthers])
         } else {
             try? s.setCategory(.ambient, options: [.mixWithOthers])
@@ -134,9 +147,24 @@ final class NowPlayingCenter {
                 center.playbackState = .stopped
                 unregister()
             }
+            Island.shared.end()
+            AudioKeeper.shared.setIsland(false)
             AudioKeeper.shared.setCard(false)
             return
         }
+        if Island.shared.wanted {
+            AudioKeeper.shared.setIsland(true)
+            if registered {
+                center.nowPlayingInfo = nil
+                center.playbackState = .stopped
+                unregister()
+            }
+            AudioKeeper.shared.setCard(false)
+            Island.shared.show(item, NowPlaying.shared.playback, playing: NowPlaying.shared.isPlaying)
+            return
+        }
+        Island.shared.end()
+        AudioKeeper.shared.setIsland(false)
         let playing = NowPlaying.shared.isPlaying
         AudioKeeper.shared.setCard(true, paused: !playing)
         register()

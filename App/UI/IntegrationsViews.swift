@@ -18,9 +18,15 @@ struct NowPlayingSettings: View {
             }
 
             Section {
-                Toggle("כרטיס במרכז הבקרה", isOn: $store.nowPlayingCenter)
+                Toggle("הצגה גם מחוץ לאפליקציה", isOn: $store.nowPlayingCenter)
+                if store.nowPlayingCenter {
+                    Picker("באי הדינמי", selection: $store.islandEndTime) {
+                        Text("שעת סיום").tag(true)
+                        Text("כרטיס נגן").tag(false)
+                    }
+                }
             } footer: {
-                Text("משאיר את השלט פעיל ברקע: צורך יותר סוללה ועוצר מוזיקה באייפון.")
+                Text("שעת סיום: באי הדינמי ובמסך הנעילה, עם כפתורי שליטה. כרטיס נגן: הכרטיס של אפל, גם במרכז הבקרה, אבל עם נקודות במקום שעה, והוא עוצר מוזיקה באייפון. שניהם משאירים את השלט פעיל ברקע.")
             }
 
             Section {

@@ -165,6 +165,8 @@ struct RemoteView: View {
             }
         }
         .onChange(of: nowPlaying.item) { _, item in NowPlayingCenter.shared.update(item) }
+        .onChange(of: phase) { _, p in if p == .active { NowPlayingCenter.shared.update(nowPlaying.item) } }
+        .onChange(of: store.islandEndTime) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .onChange(of: store.nowPlayingCenter) { _, _ in
             AudioKeeper.shared.apply()
             NowPlayingCenter.shared.update(nowPlaying.item)

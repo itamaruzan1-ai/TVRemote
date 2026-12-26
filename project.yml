@@ -18,6 +18,8 @@ targets:
       - path: App
       - path: Shared
     scheme: {}
+    dependencies:
+      - target: TVRemoteWidget
     info:
       path: App/Info.plist
       properties:
@@ -35,6 +37,7 @@ targets:
         NSBonjourServices: ["_androidtvremote2._tcp"]
         NSPhotoLibraryAddUsageDescription: "כדי לשמור צילומי מסך מהטלוויזיה"
         UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
         INAlternativeAppNames:
           - INAlternativeAppName: "טלוויזיה"
           - INAlternativeAppName: "הטלוויזיה"
@@ -43,3 +46,20 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  TVRemoteWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: "שלט"
+        CFBundleDevelopmentRegion: he
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gabriel.tvremote.widget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"

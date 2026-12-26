@@ -35,8 +35,9 @@ struct HubIntro: View {
     @ObservedObject private var marks = HubMarks.shared
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var start = Date()
+    @State private var beat = 0             // felt when the logo has arrived
 
-    private static let length = 1.55
+    private static let length = 1.6
 
     var body: some View {
         TimelineView(.animation) { clock in
@@ -55,8 +56,12 @@ struct HubIntro: View {
         .onTapGesture(perform: done)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
+        .sensoryFeedback(.impact(weight: .medium, intensity: 0.8), trigger: beat)
         .task {
-            try? await Task.sleep(nanoseconds: UInt64(Self.length * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(Self.length * 0.42 * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            beat += 1
+            try? await Task.sleep(nanoseconds: UInt64(Self.length * 0.58 * 1_000_000_000))
             if !Task.isCancelled { done() }
         }
     }
@@ -65,19 +70,17 @@ struct HubIntro: View {
 
     private struct Pose {
         var scale: CGFloat = 1, opacity = 1.0, blur: CGFloat = 0, shift: CGFloat = 0
-        var shown: CGFloat = 1          // how much of it is uncovered, from the left
     }
 
     private func pose(_ t: Double) -> Pose {
         let inn = Self.ease(t, 0.02, 0.32)
         if still { return Pose(opacity: inn) }
         switch hub.id {
-        case "netflix":                 // comes near, and then we go through it
-            let through = Self.ease(t, 0.6, 1)
-            return Pose(scale: 0.8 + 0.2 * inn + 5 * through * through, opacity: inn * (1 - Self.ease(t, 0.74, 0.92)))
-        case "disney":                  // uncovered as the light passes over it
-            return Pose(scale: 0.96 + 0.04 * Self.ease(t, 0, 0.8), shown: Self.ease(t, 0.12, 0.55))
-        case "hbo":                     // comes into focus
+        case "netflix":                 // revealed from the middle as the curtain opens
+            return Pose(scale: 1.08 - 0.08 * Self.ease(t, 0.1, 0.7), opacity: Self.ease(t, 0.2, 0.45))
+        case "disney":                  // floats up, light as a lantern
+            return Pose(scale: 0.92 + 0.08 * Self.ease(t, 0, 0.7), opacity: Self.ease(t, 0.1, 0.42), shift: 30 * (1 - Self.ease(t, 0, 0.7)))
+        case "hbo":                     // comes into focus out of the ripples
             return Pose(scale: 1.14 - 0.14 * inn, opacity: inn, blur: 22 * (1 - Self.ease(t, 0.05, 0.42)))
         case "apple":                   // quiet
             return Pose(scale: 0.94 + 0.06 * Self.ease(t, 0, 0.9), opacity: Self.ease(t, 0.05, 0.4))
@@ -113,12 +116,6 @@ struct HubIntro: View {
                 Text(hub.title).font(.system(size: 42, weight: .heavy)).foregroundStyle(.white).frame(width: 300, height: 110)
             }
         }
-        .mask(alignment: .leading) {
-            // As wide as is uncovered so far, with a soft edge.
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: max(0, p.shown * 1.15 - 0.15)),
-                                   .init(color: p.shown >= 1 ? .black : .clear, location: min(1, max(0.001, p.shown * 1.15)))],
-                           startPoint: .leading, endPoint: .trailing)
-        }
         .scaleEffect(p.scale)
         .blur(radius: p.blur)
         .opacity(p.opacity)
@@ -130,48 +127,35 @@ struct HubIntro: View {
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
         let c = CGPoint(x: size.width / 2, y: size.height / 2)
         switch hub.id {
-        case "netflix":         // threads of light run past
-            let out = Self.ease(t, 0.5, 1)
-            guard out > 0 else { return }
-            for i in 0..<34 {
-                let side = Double(i) - 16.5
-                let x = c.x + CGFloat(side * (4 + 26 * out) * (1 + out))
-                let w = CGFloat(1.5 + 7 * out * Self.dice(i))
-                let shade = 0.35 + 0.65 * Self.dice(i + 50)
-                ctx.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)),
-                         with: .linearGradient(Gradient(colors: [.clear, Color(red: 0.95 * shade, green: 0.05, blue: 0.1 + 0.2 * Self.dice(i + 9)), .clear]),
-                                               startPoint: CGPoint(x: x, y: c.y - size.height * 0.5 * out), endPoint: CGPoint(x: x, y: c.y + size.height * 0.5 * out)))
+        case "netflix":         // a red velvet curtain opens to both sides
+            let open = Self.ease(t, 0.12, 0.75)
+            let folds = 9, w = size.width / 2 / CGFloat(folds)
+            for side in [-1.0, 1.0] {
+                for i in 0..<folds {
+                    let near = CGFloat(i) * w * CGFloat(1 - 0.75 * open) + CGFloat(open) * size.width * 0.56
+                    let x = c.x + CGFloat(side) * near - (side < 0 ? w : 0)
+                    let sway = CGFloat(sin(t * 7 + Double(i))) * 3 * CGFloat(open)
+                    let fold = CGRect(x: x + sway, y: 0, width: w + 1, height: size.height)
+                    ctx.fill(Path(fold), with: .linearGradient(Gradient(colors: [Color(red: 0.2, green: 0, blue: 0.02), Color(red: 0.62, green: 0.03, blue: 0.07), Color(red: 0.2, green: 0, blue: 0.02)]),
+                                                               startPoint: CGPoint(x: fold.minX, y: 0), endPoint: CGPoint(x: fold.maxX, y: 0)))
+                }
             }
-        case "disney":          // a light passes over, and leaves dust
-            let go = Self.ease(t, 0.05, 0.62)
-            func at(_ u: Double) -> CGPoint {
-                let a = Double.pi * (1.06 - 1.12 * u)
-                return CGPoint(x: c.x + CGFloat(cos(a)) * 165, y: c.y + 26 - CGFloat(sin(a)) * 112)
+            glow(&ctx, c, 170 * open, .white.opacity(0.14 * open))
+        case "disney":          // paper lanterns drift up in a night sky
+            for i in 0..<16 {
+                let depth = 0.35 + 0.65 * Self.dice(i), r = CGFloat(5 + 11 * depth)
+                let x = CGFloat(Self.dice(i + 20)) * size.width + CGFloat(sin(t * 4 + Double(i))) * 8
+                let y = size.height * CGFloat(0.35 + 0.8 * Self.dice(i + 40)) - CGFloat(t * depth) * 260
+                let light = Self.ease(t, 0, 0.3)
+                glow(&ctx, CGPoint(x: x, y: y), r * 4, Color(red: 1, green: 0.72, blue: 0.35).opacity(0.3 * light * depth))
+                ctx.fill(Path(roundedRect: CGRect(x: x - r * 0.7, y: y - r, width: r * 1.4, height: r * 2), cornerRadius: r * 0.45),
+                         with: .color(Color(red: 1, green: 0.82, blue: 0.5).opacity(0.85 * light * depth)))
             }
-            var trail = Path()
-            let from = max(0, go - 0.55)
-            for i in 0...40 {
-                let p = at(from + (go - from) * Double(i) / 40)
-                if i == 0 { trail.move(to: p) } else { trail.addLine(to: p) }
-            }
-            let fade = 1 - Self.ease(t, 0.55, 0.8)
-            ctx.stroke(trail, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.9 * fade)]), startPoint: at(from), endPoint: at(go)),
-                       style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            for i in 0..<46 {
-                let born = Double(i) / 46
-                guard born < go else { continue }
-                let age = go - born, p = at(born), r = CGFloat(0.8 + 1.6 * Self.dice(i))
-                let x = p.x + CGFloat((Self.dice(i + 7) - 0.5) * 34 * age), y = p.y + CGFloat(70 * age * age + 12 * Self.dice(i + 3) * age)
-                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(.white.opacity(max(0, 0.95 - age * 1.3) * fade)))
-            }
-            glow(&ctx, at(go), 26, .white.opacity(0.9 * fade))
-        case "hbo":             // grain that settles
-            let noise = 1 - Self.ease(t, 0.12, 0.5)
-            guard noise > 0 else { return }
-            let frame = Int(t * 45)
-            for i in 0..<420 {
-                let x = CGFloat(Self.dice(i + frame * 131)) * size.width, y = CGFloat(Self.dice(i * 3 + frame * 57)) * size.height
-                ctx.fill(Path(CGRect(x: x, y: y, width: 3 + 9 * Self.dice(i), height: 1.5)), with: .color(.white.opacity(0.32 * noise * Self.dice(i + 5))))
+        case "hbo":             // violet ripples close in on the middle
+            for i in 0..<6 {
+                let g = Self.ease(t, 0.05 * Double(i), 0.45 + 0.05 * Double(i)), r = CGFloat(420 - 330 * g + 14 * Double(i))
+                ctx.stroke(Path(roundedRect: CGRect(x: c.x - r, y: c.y - r * 0.6, width: 2 * r, height: r * 1.2), cornerRadius: r * 0.6),
+                           with: .color(Color(red: 0.66, green: 0.42, blue: 1).opacity(0.65 * g * (1 - Self.ease(t, 0.5, 0.8)))), lineWidth: 1.6)
             }
         case "apple":
             glow(&ctx, c, 150 + 60 * Self.ease(t, 0.1, 0.8), .white.opacity(0.13 * Self.ease(t, 0.05, 0.4)))
@@ -185,19 +169,17 @@ struct HubIntro: View {
                 l.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: y)))
                 glow(&l, CGPoint(x: c.x, y: y), 190 * open, .cyan.opacity(0.4 * open))
             }
-        case "paramount":       // layers of blue rise from below
-            for i in 0..<4 {
-                let up = Self.ease(t, 0.04 * Double(i), 0.5 + 0.06 * Double(i))
-                let top = size.height - CGFloat(up) * size.height * (0.36 - 0.07 * CGFloat(i))
+        case "paramount":       // blue waves of light roll by
+            for i in 0..<5 {
+                let on = Self.ease(t, 0.04 * Double(i), 0.4 + 0.05 * Double(i))
                 var p = Path()
-                p.move(to: CGPoint(x: 0, y: size.height))
-                for k in 0...8 {
-                    let x = size.width * CGFloat(k) / 8
-                    p.addLine(to: CGPoint(x: x, y: top + CGFloat(Self.dice(i * 20 + k)) * 90))
+                for k in 0...48 {
+                    let u = Double(k) / 48
+                    let y = c.y + CGFloat(sin(u * 6 + t * 5 + Double(i) * 0.8)) * CGFloat(26 + 16 * i) + CGFloat(i - 2) * 34
+                    let q = CGPoint(x: size.width * CGFloat(u), y: y)
+                    if k == 0 { p.move(to: q) } else { p.addLine(to: q) }
                 }
-                p.addLine(to: CGPoint(x: size.width, y: size.height))
-                p.closeSubpath()
-                ctx.fill(p, with: .color(Color(red: 0.05, green: 0.25 + 0.1 * Double(i), blue: 0.75 + 0.06 * Double(i)).opacity(0.32)))
+                ctx.stroke(p, with: .color(Color(red: 0.25, green: 0.5 + 0.08 * Double(i), blue: 1).opacity(0.5 * on)), lineWidth: 2)
             }
         case "hulu":            // bars that beat and lie down
             let calm = 1 - Self.ease(t, 0.35, 0.72)

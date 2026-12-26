@@ -273,6 +273,9 @@ struct TitlePage: View {
     @State private var rating: Double = 0
     @State private var genres = ""
     @State private var loaded = false
+    @State private var trailer: Trailer?
+    @State private var showTrailer = false
+    @ObservedObject private var taste = Taste.shared
 
     var body: some View {
         ScrollView {
@@ -298,6 +301,7 @@ struct TitlePage: View {
                 }
                 .font(.subheadline)
                 if !genres.isEmpty { Text(genres).font(.subheadline).foregroundStyle(.secondary) }
+                actions
                 if let overview {
                     Text(overview).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 } else if loaded {
@@ -332,13 +336,62 @@ struct TitlePage: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .sheet(isPresented: $showTrailer) {
+            if let trailer { TrailerSheet(trailer: trailer, title: match.title) }
+        }
+    }
+
+    /// Trailer, "want to watch" and the votes that teach the suggestions.
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if let trailer {
+                Button {
+                    Haptics.click()
+                    showTrailer = true
+                } label: {
+                    Label(trailer.hebrew ? "טריילר בעברית" : "טריילר", systemImage: "play.rectangle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                }
+                .buttonStyle(TileStyle())
+                .transition(.opacity)
+            }
+            vote("bookmark.fill", .want, .green, "רוצה לראות")
+            vote("hand.thumbsup.fill", .liked, .green, "אהבתי")
+            vote("hand.thumbsdown.fill", .disliked, .red, "לא אהבתי")
+            if trailer == nil { Spacer(minLength: 0) }
+        }
+    }
+
+    private func vote(_ symbol: String, _ v: Taste.Vote, _ color: Color, _ name: String) -> some View {
+        let on = taste.vote(for: match) == v
+        return Button {
+            Haptics.tick()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { taste.set(on ? nil : v, for: match) }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(on ? .black : .white)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(on ? color : Color.white.opacity(0.12)))
+        }
+        .buttonStyle(TileStyle())
+        .accessibilityLabel(name)
     }
 
     private func load() async {
         overview = match.overview.flatMap { $0.isEmpty ? nil : $0 }
         defer { loaded = true }
         guard let id = match.tmdb else { return }
-        let path = "/\(match.type == "series" ? "tv" : "movie")/\(id)"
+        let kind = match.type == "series" ? "tv" : "movie"
+        let path = "/\(kind)/\(id)"
+        Task {
+            let t = await Trailer.find(kind: kind, id: id)
+            withAnimation { trailer = t }
+        }
         guard let d = await TMDB.get(path + "?language=he-IL") else { return }
         withAnimation(.easeOut(duration: 0.3)) {
             if let b = d["backdrop_path"] as? String { backdrop = URL(string: "https://image.tmdb.org/t/p/w780\(b)") }

@@ -12,6 +12,7 @@ struct RemoteView: View {
     @State private var showShortcuts = false
     @State private var showGallery = false
     @State private var showMovieSearch = false
+    @State private var showWatchToday = false
     @State private var editing = false
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
@@ -73,6 +74,7 @@ struct RemoteView: View {
         .overlay(alignment: .bottom) {
             if store.appleStyle && !editing {
                 HStack {
+                    watchTodayButton
                     Spacer()
                     popcornButton
                 }
@@ -124,6 +126,7 @@ struct RemoteView: View {
         .onReceive(NotificationCenter.default.publisher(for: .powerTapped)) { _ in powerTapped() }
         .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
+        .sheet(isPresented: $showWatchToday) { WatchTodayView() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {
             let r = remote
@@ -259,6 +262,17 @@ struct RemoteView: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
+    private var watchTodayButton: some View {
+        Button { showWatchToday = true } label: {
+            Image(systemName: "sparkles.tv.fill")
+                .font(.system(size: 25, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 62, height: 62)
+                .glassKey(Circle())
+        }
+        .accessibilityLabel("מה רואים היום?")
+    }
+
     private var popcornButton: some View {
         Button { showMovieSearch = true } label: {
                 ZStack(alignment: .bottomTrailing) {
@@ -307,6 +321,7 @@ struct RemoteView: View {
         }
         Divider()
         Button { showMovieSearch = true } label: { Label("חיפוש סרט", systemImage: "magnifyingglass") }
+        Button { showWatchToday = true } label: { Label("מה רואים היום?", systemImage: "sparkles.tv") }
         Button { showSettings = true } label: { Label("הגדרות", systemImage: "gearshape") }
         if !store.appleStyle {
             Button {

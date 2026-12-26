@@ -46,6 +46,53 @@ enum IsraelHeat {
         return out
     }
 
+    /// The other way round: for titles already in hand, how much Israel reads about each in two weeks, and is it rising.
+    static func interest(_ names: [String], _ kind: WatchKind) async -> [String: Double] {
+        let kinds = kind == .series ? ["סדרת טלוויזיה", "תוכנית טלוויזיה", "תכנית טלוויזיה"] : ["סרט"]
+        let words = kind == .series ? ["סדרת", "תוכנית", "תכנית", "סדרה", "television", "TV "] : ["סרט", "film"]
+        let titles = Array(Set(names.filter { !$0.contains("|") && !$0.isEmpty })).flatMap { n in [n] + kinds.map { "\(n) (\($0))" } }
+        var days: [String: [Double]] = [:], told: [String: String] = [:]
+        await withTaskGroup(of: [[String: Any]].self) { group in
+            for start in stride(from: 0, to: titles.count, by: 50) {
+                let part = titles[start..<min(start + 50, titles.count)].joined(separator: "|")
+                group.addTask {
+                    // The views come a few at a time, with a mark where to go on.
+                    var out: [[String: Any]] = [], more = ""
+                    for _ in 0..<6 {
+                        guard let j = await answer("prop=pageviews|description&pvipdays=15&titles=" + part + more) else { break }
+                        out += (j["query"] as? [String: Any])?["pages"] as? [[String: Any]] ?? []
+                        guard let next = j["continue"] as? [String: Any], !next.isEmpty else { break }
+                        more = next.map { "&\($0.key)=\($0.value)" }.joined()
+                    }
+                    return out
+                }
+            }
+            for await pages in group {
+                for page in pages where page["missing"] == nil {
+                    guard let title = page["title"] as? String else { continue }
+                    if let d = page["description"] as? String { told[title] = d }
+                    if let v = page["pageviews"] as? [String: Any] {
+                        // By date; a day with no count yet is left out.
+                        days[title] = v.sorted { $0.key < $1.key }.compactMap { ($0.value as? NSNumber)?.doubleValue }
+                    }
+                }
+            }
+        }
+        var out: [String: Double] = [:]
+        for (title, views) in days where views.count >= 4 {
+            let open = title.range(of: " (")
+            // A plain name can be anything ("הבריחה" is also a word), unless it is described as a show.
+            if open == nil, !words.contains(where: { told[title]?.contains($0) == true }) { continue }
+            let name = key(open.map { String(title[..<$0.lowerBound]) } ?? title)
+            let week = views.suffix(7), before = views.dropLast(7)
+            let now = week.reduce(0, +) / Double(week.count)
+            let then = before.isEmpty ? now : before.reduce(0, +) / Double(before.count)
+            let rise = now > 40 ? max(-0.5, min(1.5, log((now + 30) / (then + 30)))) : 0
+            out[name] = max(out[name] ?? 0, min(5, 1.4 * log(1 + now / 100)) + rise)
+        }
+        return out
+    }
+
     /// Without punctuation and doubled spaces, so that small differences in writing don't matter.
     static func key(_ s: String) -> String {
         s.replacingOccurrences(of: "[\"'׳״.,:!?–-]", with: "", options: .regularExpression)
@@ -191,16 +238,18 @@ enum IsraelHeat {
         return Array(out.prefix(10))
     }
 
-    private static func api(_ query: String) async -> [String: Any]? {
+    private static func api(_ query: String) async -> [String: Any]? { await answer(query)?["query"] as? [String: Any] }
+
+    private static func answer(_ query: String) async -> [String: Any]? {
         guard let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://he.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&" + q) else { return nil }
         var r = URLRequest(url: url, timeoutInterval: 10)
         r.setValue("TVRemote/1.0 (personal iPhone app)", forHTTPHeaderField: "User-Agent")
         guard let (d, _) = try? await URLSession.shared.data(for: r) else { return nil }
-        return (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["query"] as? [String: Any]
+        return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
     }
 
-    /// Yesterday's thousand most read articles that are a show (or a film).
+    /// Yesterday's thousand most read articles that are a show (or a film). It finds names; `interest` weighs them.
     private static func wikipedia(_ kind: WatchKind) async -> [String: Sign] {
         async let a = api("list=mostviewed&pvimlimit=500")
         async let b = api("list=mostviewed&pvimlimit=500&pvimoffset=500")
@@ -220,7 +269,7 @@ enum IsraelHeat {
         }
         func add(_ name: String, _ views: Int) {
             let k = key(name)
-            out[k] = Sign(weight: max(out[k]?.weight ?? 0, 2.2 * log(1 + Double(views) / 300)), sure: true)
+            out[k] = Sign(weight: max(out[k]?.weight ?? 0, 0.5 * log(1 + Double(views) / 300)), sure: true)
         }
         // "ארץ נהדרת" says nothing about itself: ask for the short descriptions.
         for start in stride(from: 0, to: min(plain.count, 700), by: 50) {

@@ -779,6 +779,10 @@ final class Taste: ObservableObject {
         }
         // News and talk shows are named in the ratings too.
         all = all.filter { !$0.value.genres.contains(10763) && !$0.value.genres.contains(10767) }
+        if page == 1 {
+            let read = await IsraelHeat.interest(all.values.flatMap { [$0.match.title, $0.original] }, kind)
+            for c in all.values { heat[c.id] = (heat[c.id] ?? 0) + (names(c).compactMap { read[$0] }.max() ?? 0) }
+        }
         let year = Calendar.current.component(.year, from: Date())
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))

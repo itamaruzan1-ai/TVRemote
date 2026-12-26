@@ -87,7 +87,7 @@ struct Hub: Identifiable {
             Brand(id: "natgeo", title: "National Geographic", movies: .lists("with_companies=7521"), series: .lists("with_networks=43"), logo: ("network/43", "National Geographic")),
             Brand(id: "star", title: "Hulu", movies: .lists("with_companies=127928|127929|25|43"), series: .lists("with_networks=453|88"), logo: ("network/453", "Hulu")),
         ], movies: [
-            Shelf("חדש ב-Disney+", newFilms),
+            Shelf("חדש ב-\u{2066}Disney+\u{2069}", newFilms),
             Shelf("היקום הקולנועי של Marvel", .lists("with_companies=420")),
             Shelf("הסיפורים של Pixar", .lists("with_companies=3")),
             Shelf("Star Wars", .lists("with_companies=1&with_genres=878")),
@@ -98,8 +98,8 @@ struct Hub: Identifiable {
             Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
             Shelf("National Geographic", .lists("with_companies=7521")),
         ], series: [
-            Shelf("Disney+ מקורי", .lists("with_networks=2739")),
-            Shelf("חדש ב-Disney+", newSeries),
+            Shelf("\u{2066}Disney+\u{2069} מקורי", .lists("with_networks=2739")),
+            Shelf("חדש ב-\u{2066}Disney+\u{2069}", newSeries),
             Shelf("הסדרות של Marvel", .lists("with_companies=420")),
             Shelf("Star Wars", .lists("with_companies=1&with_genres=10765")),
             Shelf("אנימציה למבוגרים", .service("with_genres=16,35&without_genres=10751,10762")),
@@ -203,7 +203,7 @@ struct Hub: Identifiable {
             Shelf("Nickelodeon", .lists("with_companies=2348")),
             Shelf("קלאסיקות", .lists("with_companies=4&primary_release_date.lte=1995-12-31")),
         ], series: [
-            Shelf("Paramount+ מקורי", .lists("with_networks=4330")),
+            Shelf("\u{2066}Paramount+\u{2069} מקורי", .lists("with_networks=4330")),
             Shelf("חדשות", newSeries),
             Shelf("הסדרות של Showtime", .lists("with_networks=67")),
             Shelf("הלהיטים של CBS", .lists("with_networks=16&without_genres=10763,10767")),
@@ -250,7 +250,7 @@ struct Hub: Identifiable {
             Shelf("סרטי אימה", .service("with_genres=27")),
             Shelf("קלאסיקות", .service("primary_release_date.lte=1999-12-31")),
         ], series: [
-            Shelf("MGM+ מקורי", .lists("with_networks=6219|922")),
+            Shelf("\u{2066}MGM+\u{2069} מקורי", .lists("with_networks=6219|922")),
             Shelf("דרמות", .service("with_genres=18")),
             Shelf("פשע ומתח", .service("with_genres=80")),
             Shelf("מדע בדיוני ואימה", .service("with_genres=10765|9648")),

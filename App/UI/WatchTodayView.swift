@@ -11,6 +11,7 @@ struct WatchTodayView: View {
     @State private var filter: WatchFilter = .all       // kept here: it outlives a switch between movies and series
     @State private var hub: String?                     // the page of one streaming service
     @State private var brand: String?                   // and of one studio in it
+    @State private var intro: Hub?                      // its logo, passing between
     @Namespace private var bar
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var trip: FlightPage.Trip?
@@ -68,8 +69,16 @@ struct WatchTodayView: View {
                        play: { flow.ask(t.match, episode: $0, always: $0 != nil) }, closed: { trip = nil })
                 .id(t.source)
         }
+        if let i = intro {
+            HubIntro(hub: i) { withAnimation(.easeOut(duration: 0.2)) { intro = nil } }
+                .id(i.id)
+                .transition(.opacity)
         }
-        .onChange(of: hub) { _, _ in brand = nil }
+        }
+        .onChange(of: hub) { _, now in
+            brand = nil
+            intro = Hub.find(now)
+        }
         .interactiveDismissDisabled(trip != nil)        // from a title, a pull goes back to the list
         .playFlow(flow) { dismiss() }
         .sheet(isPresented: $editingTaste) { TasteView() }
@@ -506,8 +515,11 @@ private struct ServiceRow: View {
                         } label: {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous).fill(h.tint)
-                                Text(h.title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(4)
-                                if let l = logos[h.id] { Poster(url: l, points: 62) }
+                                if let l = logos[h.id] {
+                                    Poster(url: l, points: 62)
+                                } else {
+                                    Text(h.title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(4)
+                                }
                             }
                             .frame(width: 62, height: 62)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -526,7 +538,10 @@ private struct ServiceRow: View {
             .scrollIndicators(.hidden)
             .onAppear { if let chosen { proxy.scrollTo(chosen, anchor: .center) } }
         }
-        .task { logos = await Taste.shared.hubLogos(kind) }
+        .task {
+            logos = await Taste.shared.hubLogos(kind)
+            await HubMarks.shared.load()
+        }
     }
 }
 
@@ -560,6 +575,9 @@ private struct HubView: View {
                     if inside == nil && !brands.isEmpty { tiles }
                     ForEach(page?.rails ?? []) { r in
                         RailRow(id: r.id, title: r.title, items: r.items.map(\.match), open: open, play: play)
+                    }
+                    if inside == nil, let note = page?.note {
+                        Text(note).font(.caption2).foregroundStyle(.white.opacity(0.4)).padding(.horizontal, 20)
                     }
                 }
                 .padding(.vertical, 10)

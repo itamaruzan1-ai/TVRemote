@@ -613,12 +613,16 @@ final class Taste: ObservableObject {
     ]
     private var providers: [WatchKind: [(id: Int, name: String, logo: String?)]] = [:]
 
+    /// "Disney+" inside a Hebrew line: without this the plus jumps to the other side.
+    nonisolated static func ltr(_ s: String) -> String { "\u{2066}" + s + "\u{2069}" }
+
     // MARK: the page of one service
 
     struct HubPage {
         var title = ""
         var ten: [Candidate] = []
         var rails: [Rail] = []
+        var note: String?           // why the published ranking is missing
     }
     private var hubKept: [String: (date: Date, page: HubPage)] = [:]
     private var hubLogoKept: [String: URL] = [:]
@@ -682,8 +686,10 @@ final class Taste: ObservableObject {
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
                 : Self.chartNames[h.id] == nil ? [] : await Self.charted(await IsraelHeat.chart(Self.chartNames[h.id] ?? "", kind), kind)
             let what = kind == .movie ? ("הסרטים המובילים", "הסרטים הפופולריים") : ("הסדרות המובילות", "הסדרות הפופולריות")
-            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(h.title)" + (h.id == "netflix" && ten.count >= 5 ? " ישראל" : "")
-            if ten.count >= 5 { page.ten = ten }
+            page.title = "10 \(ten.count >= 5 ? what.0 : what.1) ב-\(Self.ltr(h.title))" + (h.id == "netflix" && ten.count >= 5 ? " ישראל" : "")
+            if ten.count >= 5 { page.ten = ten } else if let name = Self.chartNames[h.id] {
+                page.note = "הדירוג היומי לא התקבל (\(IsraelHeat.chartNote(name)))"
+            }
         }
         if page.ten.isEmpty { page.ten = Array(popular.prefix(10)) }
 
@@ -862,11 +868,11 @@ final class Taste: ObservableObject {
                 var ten = id == "top10" ? items : charts[id] ?? []
                 var name = title
                 if ten.count >= 5 {
-                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.services[id]?.title ?? "")" }
+                    if id != "top10" { name = "10 \(kind == .movie ? "הסרטים המובילים" : "הסדרות המובילות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))" }
                 } else if id != "top10" {
                     // No published ranking today: the ten most popular of the service, by TMDB.
                     ten = items.prefix(10).enumerated().map { i, c in var c = c; c.place = i + 1; return c }
-                    name = "10 \(kind == .movie ? "הסרטים הפופולריים" : "הסדרות הפופולריות") ב-\(Self.services[id]?.title ?? "")"
+                    name = "10 \(kind == .movie ? "הסרטים הפופולריים" : "הסדרות הפופולריות") ב-\(Self.ltr(Self.services[id]?.title ?? ""))"
                 }
                 guard ten.count >= 4 else { return nil }
                 used.formUnion(ten.map(\.id))

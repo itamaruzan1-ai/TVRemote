@@ -6,13 +6,11 @@ struct WatchTodayView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var taste = Taste.shared
-    @ObservedObject private var np = NowPlaying.shared
+    @StateObject private var flow = PlayFlow()
     @AppStorage("watchTab") private var tab: Tab = .forYou
     @AppStorage("tasteStarted") private var started = false
-    @State private var path: [MediaMatch] = []
+    @State private var path = NavigationPath()
     @State private var editingTaste = false
-    @State private var playing: String?
-    @State private var asking: MediaMatch?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -22,7 +20,7 @@ struct WatchTodayView: View {
                 } else {
                     VStack(spacing: 0) {
                         if tab == .forYou {
-                            DeckView(open: { path.append($0) }, play: ask)
+                            DeckView(open: { path.append($0) }, play: { flow.ask($0) }, showList: { path.append("list") })
                         } else {
                             DiscoverView(open: { path.append($0) })
                         }
@@ -40,8 +38,11 @@ struct WatchTodayView: View {
             .navigationTitle(started ? "מה רואים היום?" : "מה אהבת?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("סגירה") { dismiss() } }
                 if started {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { path.append("list") } label: { Image(systemName: "bookmark") }
+                            .accessibilityLabel("הרשימה שלי")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button { editingTaste = true } label: { Image(systemName: "heart.text.square") }
                             .accessibilityLabel("הטעם שלי")
@@ -49,40 +50,55 @@ struct WatchTodayView: View {
                 }
             }
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: playing == m.id) { ask(m) }
+                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m) }
             }
+            .navigationDestination(for: String.self) { _ in MyListView { path.append($0) } }
         }
-        .actionCard(isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-            if let m = asking {
-                ConfirmCard(title: "להפעיל את \(m.title)?",
-                            message: np.item.map { "\($0.title) ייעצר" },
-                            confirm: "הפעלה",
-                            onConfirm: { asking = nil; play(m) },
-                            onCancel: { asking = nil }) {
-                    Poster(url: m.poster)
-                        .frame(width: 84, height: 126)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
+        .playFlow(flow) {
+            if let m = flow.lastStarted { taste.removeFromDeck(m.id) }
+            dismiss()
         }
         .sheet(isPresented: $editingTaste) { TasteView() }
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
     }
+}
 
-    private func ask(_ m: MediaMatch) {
-        if np.item == nil { play(m) } else { asking = m }
-    }
+/// Everything saved with a swipe to the right.
+private struct MyListView: View {
+    let open: (MediaMatch) -> Void
+    @ObservedObject private var taste = Taste.shared
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
-    private func play(_ m: MediaMatch) {
-        playing = m.id
-        MovieLibrary.shared.addFavorite(m)
-        RecentTitles.shared.add(m)
-        Task {
-            await MediaLauncher.play(m)
-            playing = nil
-            dismiss()
+    var body: some View {
+        ScrollView {
+            if taste.wantList.isEmpty {
+                VStack(spacing: 12) {
+                    Text("🔖").font(.system(size: 60))
+                    Text("הרשימה ריקה").font(.headline)
+                    Text("החלקה ימינה על כרטיס שומרת אותו כאן").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 140)
+            }
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(taste.wantList) { m in
+                    Button { open(m) } label: {
+                        Color(white: 0.13)
+                            .aspectRatio(2 / 3, contentMode: .fit)
+                            .overlay { Poster(url: m.poster) }
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(TileStyle())
+                    .contextMenu {
+                        Button("הסרה מהרשימה", role: .destructive) { withAnimation { taste.set(nil, for: m) } }
+                    }
+                }
+            }
+            .padding(20)
         }
+        .navigationTitle("הרשימה שלי")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -91,8 +107,12 @@ struct WatchTodayView: View {
 private struct DeckView: View {
     let open: (MediaMatch) -> Void
     let play: (MediaMatch) -> Void
+    let showList: () -> Void
 
     @ObservedObject private var taste = Taste.shared
+    @AppStorage("deckSwipes") private var swipes = 0
+    @State private var burst = 0
+    @State private var saved: String?
     @State private var filter: WatchFilter = .all
     @State private var drag: CGSize = .zero
     @State private var leaving = false
@@ -106,8 +126,12 @@ private struct DeckView: View {
                 if taste.deck.isEmpty {
                     if taste.loadingDeck {
                         VStack(spacing: 14) {
-                            ProgressView().controlSize(.large)
-                            Text("בוחר בשבילך…").foregroundStyle(.secondary)
+                            Text(filter.emoji)
+                                .font(.system(size: 76))
+                                .phaseAnimator([false, true]) { v, up in
+                                    v.offset(y: up ? -16 : 6).rotationEffect(.degrees(up ? 8 : -8))
+                                } animation: { _ in .easeInOut(duration: 0.4) }
+                            Text(filter == .all ? "בוחר בשבילך…" : "מחפש \(filter.title) בשבילך…").foregroundStyle(.secondary)
                         }
                     } else {
                         VStack(spacing: 16) {
@@ -121,12 +145,41 @@ private struct DeckView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { if burst > 0 { EmojiBurst(emoji: filter.emoji).id(burst) } }
+            .overlay(alignment: .top) {
+                if let saved {
+                    Button { showList() } label: {
+                        Label("\(saved) נשמר ברשימה שלי", systemImage: "bookmark.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
+                            .background(Capsule().fill(.white))
+                    }
+                    .padding(.horizontal, 30)
+                    .padding(.top, 10)
+                    .environment(\.layoutDirection, .rightToLeft)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: saved)
             .environment(\.layoutDirection, .leftToRight)
+            if swipes < 6 {
+                Text("ימינה 🔖 לרשימה שלי  ·  שמאלה ✕ לא בשבילי  ·  למעלה 🍿 להפעיל")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             buttons
         }
         .padding(.top, 6)
         .task { if taste.deck.isEmpty { await taste.loadDeck(filter) } }
-        .onChange(of: filter) { _, f in Task { await taste.loadDeck(f) } }
+        .onChange(of: filter) { _, f in
+            last = nil
+            drag = .zero
+            burst += 1
+            Task { await taste.loadDeck(f) }
+        }
         .actionCard(isPresented: Binding(get: { rating != nil }, set: { if !$0 { rating = nil } })) {
             if let c = rating {
                 VStack(spacing: 18) {
@@ -148,9 +201,14 @@ private struct DeckView: View {
                 ForEach(WatchFilter.allCases) { f in
                     Button {
                         Haptics.tick()
-                        filter = f
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { filter = f }
                     } label: {
-                        Text(f.title)
+                        HStack(spacing: 6) {
+                            Text(f.emoji)
+                                .scaleEffect(filter == f ? 1.25 : 1)
+                                .rotationEffect(.degrees(filter == f ? -10 : 0))
+                            Text(f.title)
+                        }
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(filter == f ? .black : .white)
                             .padding(.horizontal, 16)
@@ -171,7 +229,7 @@ private struct DeckView: View {
         SwipeCard(candidate: c, drag: top ? drag : .zero)
             .scaleEffect(top ? 1 : 1 - CGFloat(depth) * 0.05)
             .offset(y: top ? 0 : CGFloat(depth) * 14)
-            .offset(x: top ? drag.width : 0, y: top ? drag.height * 0.4 : 0)
+            .offset(x: top ? drag.width : 0, y: top ? drag.height * (drag.height < 0 ? 0.9 : 0.3) : 0)
             .rotationEffect(.degrees(top ? Double(drag.width / 22) : 0), anchor: .bottom)
             .allowsHitTesting(top && !leaving)
             .onTapGesture { open(c.match) }
@@ -180,7 +238,12 @@ private struct DeckView: View {
                     .onChanged { drag = $0.translation }
                     .onEnded { v in
                         let x = v.translation.width + v.predictedEndTranslation.width * 0.25
-                        if x > 130 { fly(c, .want) } else if x < -130 { fly(c, .skip) } else {
+                        let up = -(v.translation.height + v.predictedEndTranslation.height * 0.25)
+                        if up > 150 && up > abs(x) * 1.2 {
+                            swipes += 1
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { drag = .zero }
+                            play(c.match)
+                        } else if x > 130 { fly(c, .want) } else if x < -130 { fly(c, .skip) } else {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { drag = .zero }
                         }
                     }
@@ -239,6 +302,12 @@ private struct DeckView: View {
         last = c
         drag = .zero
         leaving = false
+        swipes += 1
+        if vote == .want {
+            saved = c.match.title
+            let mine = c.match.title
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if saved == mine { saved = nil } }
+        }
         // Running low: choose again, now with what was just learned.
         if taste.deck.count < 4 && !taste.loadingDeck { reload() }
     }
@@ -250,6 +319,7 @@ private struct SwipeCard: View {
     let candidate: Candidate
     let drag: CGSize
 
+    private var sideways: Bool { abs(drag.width) >= -drag.height }
     private var bigPoster: URL? {
         candidate.match.poster.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w342/", with: "/w780/")) }
     }
@@ -290,10 +360,19 @@ private struct SwipeCard: View {
                 .environment(\.layoutDirection, .rightToLeft)
             }
             .overlay(alignment: .top) {
-                stamp("רוצה לראות", .green).opacity(Double(drag.width / 110))
+                stamp("🔖 לרשימה שלי", .green).opacity(sideways ? Double(drag.width / 110) : 0)
             }
             .overlay(alignment: .top) {
-                stamp("לא בשבילי", .red).opacity(Double(-drag.width / 110))
+                stamp("לא בשבילי", .red).opacity(sideways ? Double(-drag.width / 110) : 0)
+            }
+            .overlay {
+                VStack(spacing: 8) {
+                    Text("🍿").font(.system(size: 90))
+                    Text("להפעיל בטלוויזיה").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white)
+                }
+                .scaleEffect(min(1.15, 0.6 + max(0, -drag.height) / 260))
+                .opacity(sideways ? 0 : Double(-drag.height / 130))
+                .shadow(color: .black, radius: 16)
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.12)))
@@ -308,6 +387,28 @@ private struct SwipeCard: View {
             .padding(.vertical, 9)
             .background(Capsule().fill(color))
             .padding(.top, 24)
+    }
+}
+
+/// A handful of the category's emoji float up over the cards.
+private struct EmojiBurst: View {
+    let emoji: String
+    @State private var go = false
+
+    var body: some View {
+        GeometryReader { g in
+            ForEach(0..<12, id: \.self) { i in
+                let x = g.size.width * (0.06 + 0.08 * CGFloat(i))
+                Text(emoji)
+                    .font(.system(size: 26 + CGFloat((i * 7) % 5) * 7))
+                    .rotationEffect(.degrees(go ? Double((i * 53) % 60 - 30) : 0))
+                    .position(x: x, y: go ? g.size.height * (0.05 + 0.05 * CGFloat((i * 3) % 7)) : g.size.height + 40)
+                    .opacity(go ? 0 : 1)
+                    .animation(.easeOut(duration: 1.1).delay(Double((i * 5) % 12) * 0.035), value: go)
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear { go = true }
     }
 }
 

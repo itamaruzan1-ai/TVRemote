@@ -1,8 +1,8 @@
 import SwiftUI
 import AVKit
 
-/// Search a movie/series. The search box is at the bottom, next to the thumb, with the best
-/// match (or the latest title) right above it. A row opens its page; only ▶ plays.
+/// Search a movie/series. Everything sits next to the thumb: the search box at the bottom,
+/// above it the latest titles, or the results – best match closest. Pull down to close.
 struct MovieSearchView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -10,70 +10,44 @@ struct MovieSearchView: View {
     @State private var results: [MediaMatch] = []
     @State private var loading = false
     @State private var searched = false
-    @State private var playing: String?
-    @State private var asking: MediaMatch?
     @State private var path: [MediaMatch] = []
+    @StateObject private var flow = PlayFlow()
     @ObservedObject private var recent = RecentTitles.shared
-    @ObservedObject private var np = NowPlaying.shared
     @FocusState private var focused: Bool
 
-    private let rowHeight: CGFloat = 98
+    private let rowHeight: CGFloat = 104
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var showsRecent: Bool { trimmed.isEmpty }
-    /// Last = closest to the search box.
-    private var rows: [MediaMatch] { (showsRecent ? recent.items : results).reversed() }
 
     /// Only as tall as what it shows.
     private var sheetHeight: CGFloat {
-        guard path.isEmpty else { return 640 }
-        let list = rows.isEmpty ? 90 : min(CGFloat(rows.count) * rowHeight, 5.5 * rowHeight)
-        return 64 + list + (showsRecent && !rows.isEmpty ? 34 : 0) + 78
+        guard path.isEmpty else { return 660 }
+        let bar: CGFloat = 78, top: CGFloat = 30
+        if showsRecent { return top + (recent.items.isEmpty ? 80 : 262) + bar }
+        return top + (results.isEmpty ? 110 : min(CGFloat(results.count), 5) * rowHeight) + bar
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
+                Color.clear.frame(height: 26)
                 Spacer(minLength: 0)
-                if rows.isEmpty {
-                    Text(showsRecent ? "סרטים שתפעיל יופיעו כאן" : (searched && !loading ? "לא מצאתי \"\(trimmed)\"" : " "))
-                        .foregroundStyle(.secondary)
-                        .padding(24)
+                if showsRecent {
+                    if recent.items.isEmpty { hint("סרטים שתפעיל יופיעו כאן") } else { recentRail }
+                } else if results.isEmpty {
+                    hint(searched && !loading ? "לא מצאתי \"\(trimmed)\"" : "מחפש…")
                 } else {
-                    list
-                }
-                if showsRecent && !rows.isEmpty {
-                    HStack {
-                        Text("חיפושים אחרונים").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("נקה") { withAnimation { recent.clear() } }.font(.footnote)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
+                    resultList
                 }
                 searchBar
             }
-            .navigationTitle("חיפוש סרט")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("סגירה") { dismiss() } } }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: playing == m.id) { ask(m) }
+                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m) }
             }
             .task(id: trimmed) { await live() }
         }
-        .actionCard(isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-            if let m = asking {
-                ConfirmCard(title: "להפעיל את \(m.title)?",
-                            message: np.item.map { "\($0.title) ייעצר" },
-                            confirm: "הפעלה",
-                            onConfirm: { asking = nil; play(m) },
-                            onCancel: { asking = nil }) {
-                    Poster(url: m.poster)
-                        .frame(width: 84, height: 126)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
-                }
-            }
-        }
+        .playFlow(flow) { dismiss() }
         .presentationDetents([.height(sheetHeight)])
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
@@ -81,40 +55,119 @@ struct MovieSearchView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var list: some View {
-        ScrollViewReader { proxy in
-            List {
-                ForEach(rows) { m in
-                    row(m)
-                        .frame(height: rowHeight)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
-                        .listRowBackground(Color.clear)
-                        .swipeActions(edge: .trailing) {
-                            if showsRecent {
-                                Button(role: .destructive) {
-                                    if let i = recent.items.firstIndex(of: m) { recent.remove(at: IndexSet(integer: i)) }
-                                } label: { Label("מחיקה", systemImage: "trash") }
-                            }
-                        }
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
-            .sharpScrollEdges()
-            .frame(maxHeight: CGFloat(rows.count) * rowHeight)
-            .onAppear { toBottom(proxy) }
-            .onChange(of: rows.last?.id) { _, _ in toBottom(proxy) }
-            .onChange(of: focused) { _, _ in toBottom(proxy, after: 0.35) }
-        }
+    private func hint(_ text: String) -> some View {
+        Text(text).foregroundStyle(.secondary).padding(28)
     }
 
-    private func toBottom(_ proxy: ScrollViewProxy, after delay: Double = 0.02) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            if let id = rows.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+    private func open(_ m: MediaMatch) {
+        focused = false
+        path.append(m)
+    }
+
+    // MARK: recent
+
+    private var recentRail: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("אחרונים").font(.title3.bold())
+                Spacer()
+                Button("ניקוי") { withAnimation { recent.clear() } }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 22)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(recent.items) { m in
+                        recentTile(m)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 198)
         }
+        .padding(.bottom, 8)
+    }
+
+    private func recentTile(_ m: MediaMatch) -> some View {
+        Button { open(m) } label: {
+            Color(white: 0.16)
+                .frame(width: 132, height: 198)
+                .overlay { Poster(url: m.poster) }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
+        }
+        .buttonStyle(TileStyle())
+        .overlay(alignment: .bottomLeading) { playButton(m, size: 42).padding(8) }
+        .contextMenu {
+            Button { flow.ask(m) } label: { Label("הפעלה", systemImage: "play.fill") }
+            Button(role: .destructive) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    if let i = recent.items.firstIndex(where: { $0.id == m.id }) { recent.remove(at: IndexSet(integer: i)) }
+                }
+            } label: { Label("מחיקה", systemImage: "trash") }
+        }
+        .accessibilityLabel(m.title)
+    }
+
+    private func playButton(_ m: MediaMatch, size: CGFloat) -> some View {
+        Button {
+            focused = false
+            flow.ask(m)
+        } label: {
+            Image(systemName: "play.fill")
+                .font(.system(size: size * 0.4, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: size, height: size)
+                .background(Circle().fill(.white))
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+        }
+        .buttonStyle(TileStyle())
+        .accessibilityLabel("הפעלת \(m.title)")
+    }
+
+    // MARK: results
+
+    private var resultList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(results.reversed()) { m in
+                    HStack(spacing: 12) {
+                        Button { open(m) } label: { resultLabel(m) }.buttonStyle(TileStyle())
+                        playButton(m, size: 44)
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(height: rowHeight)
+                }
+            }
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .sharpScrollEdges()
+        .clipped()
+        .frame(maxHeight: CGFloat(results.count) * rowHeight)
+        .id(trimmed.isEmpty ? "" : results.first?.id)      // new results start from the best match again
+    }
+
+    private func resultLabel(_ m: MediaMatch) -> some View {
+        HStack(spacing: 14) {
+            Poster(url: m.poster)
+                .frame(width: 60, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(m.title).font(.headline).lineLimit(1)
+                Text([m.year, m.type == "series" ? "סדרה" : "סרט"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                if let o = m.overview, !o.isEmpty {
+                    Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
     }
 
     private var searchBar: some View {
@@ -148,60 +201,6 @@ struct MovieSearchView: View {
         .onTapGesture { focused = true }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-    }
-
-    private func row(_ m: MediaMatch) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                focused = false
-                path.append(m)
-            } label: {
-                HStack(spacing: 14) {
-                    Poster(url: m.poster)
-                        .frame(width: 54, height: 81)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 4) {
-                        if showsRecent, let logo = m.logo {
-                            AsyncImage(url: logo) { img in
-                                img.resizable().aspectRatio(contentMode: .fit)
-                            } placeholder: {
-                                Text(m.title).font(.headline)
-                            }
-                            .frame(maxWidth: 170, maxHeight: 44, alignment: .leading)
-                        } else {
-                            Text(m.title).font(.headline).lineLimit(1)
-                        }
-                        Text([m.year, m.type == "series" ? "סדרה" : "סרט"].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
-                        if !showsRecent, let o = m.overview, !o.isEmpty {
-                            Text(o).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button { ask(m) } label: {
-                Group {
-                    if playing == m.id { ProgressView() } else {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 38))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-                .frame(width: 48, height: 60)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("הפעלת \(m.title)")
-        }
-    }
-
-    /// Plays right away – unless something else is on, then asks first.
-    private func ask(_ m: MediaMatch) {
-        focused = false
-        if np.item == nil { play(m) } else { asking = m }
     }
 
     /// Runs on every letter; a newer letter cancels it.
@@ -241,16 +240,6 @@ struct MovieSearchView: View {
         searched = true
     }
 
-    private func play(_ m: MediaMatch) {
-        playing = m.id
-        MovieLibrary.shared.addFavorite(m)   // next time Siri knows it by name
-        RecentTitles.shared.add(m)
-        Task {
-            await MediaLauncher.play(m)
-            playing = nil
-            dismiss()
-        }
-    }
 }
 
 extension View {

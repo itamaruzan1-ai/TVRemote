@@ -48,48 +48,110 @@ struct TitleFacts: Codable {
 }
 
 enum WatchFilter: String, CaseIterable, Identifiable {
-    case all, movie, series, short, comedy, thriller, action, israeli
+    case all, movie, series, israeli, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
+    case family, drama, adventure, war, documentary, fresh, classic, short
     var id: String { rawValue }
-    var title: String {
+
+    private var info: (String, String) {
         switch self {
-        case .all: return "הכל"
-        case .movie: return "סרט"
-        case .series: return "סדרה"
-        case .short: return "קצר"
-        case .comedy: return "קומדיה"
-        case .thriller: return "מתח"
-        case .action: return "אקשן"
-        case .israeli: return "ישראלי"
+        case .all: return ("✨", "הכל")
+        case .movie: return ("🎬", "סרטים")
+        case .series: return ("📺", "סדרות")
+        case .israeli: return ("🇮🇱", "ישראלי")
+        case .comedy: return ("😂", "קומדיה")
+        case .horror: return ("👻", "אימה")
+        case .action: return ("💥", "אקשן")
+        case .thriller: return ("😱", "מתח")
+        case .crime: return ("🕵️", "פשע")
+        case .romance: return ("❤️", "רומנטי")
+        case .scifi: return ("🚀", "מדע בדיוני")
+        case .animation: return ("🎨", "אנימציה")
+        case .anime: return ("🍥", "אנימה")
+        case .family: return ("👨‍👩‍👧", "משפחה")
+        case .drama: return ("🎭", "דרמה")
+        case .adventure: return ("🗺️", "הרפתקאות")
+        case .war: return ("🪖", "מלחמה")
+        case .documentary: return ("🎥", "דוקו")
+        case .fresh: return ("🔥", "חדשים")
+        case .classic: return ("📼", "קלאסיקות")
+        case .short: return ("⏱️", "קצרים")
         }
     }
-    /// Extra lists to pull so that a narrow filter still has plenty to show.
+    var emoji: String { info.0 }
+    var title: String { info.1 }
+
+    /// TMDB genre ids that belong here (movies and series use different ones).
+    private var genres: Set<Int> {
+        switch self {
+        case .comedy: return [35]
+        case .horror: return [27]
+        case .action: return [28, 10759]
+        case .thriller: return [53, 9648]
+        case .crime: return [80]
+        case .romance: return [10749]
+        case .scifi: return [878, 10765]
+        case .animation: return [16]
+        case .family: return [10751, 10762]
+        case .drama: return [18]
+        case .adventure: return [12]
+        case .war: return [10752, 10768]
+        case .documentary: return [99]
+        default: return []
+        }
+    }
+
+    /// The lists that fill this category.
     var queries: [(String, String)] {
+        let film = "&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.3"
+        let show = "&sort_by=popularity.desc&vote_count.gte=120&vote_average.gte=6.8"
+        func both(_ m: Int, _ t: Int) -> [(String, String)] {
+            [("movie", "with_genres=\(m)" + film), ("tv", "with_genres=\(t)" + show)]
+        }
         switch self {
         case .all: return []
-        case .movie: return [("movie", "sort_by=popularity.desc&vote_count.gte=500&vote_average.gte=6.8")]
-        case .series: return [("tv", "sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=7.2")]
-        case .short: return [("movie", "with_runtime.gte=60&with_runtime.lte=100&sort_by=popularity.desc&vote_count.gte=500&vote_average.gte=6.5")]
-        case .comedy: return [("movie", "with_genres=35&sort_by=popularity.desc&vote_count.gte=500&vote_average.gte=6.5"),
-                              ("tv", "with_genres=35&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=7")]
-        case .thriller: return [("movie", "with_genres=53&sort_by=popularity.desc&vote_count.gte=500&vote_average.gte=6.8"),
-                                ("tv", "with_genres=80|9648&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=7.2")]
-        case .action: return [("movie", "with_genres=28&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.6"),
-                              ("tv", "with_genres=10759&sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=7.2")]
-        case .israeli: return [("movie", "with_original_language=he&sort_by=popularity.desc"),
-                               ("tv", "with_original_language=he&sort_by=popularity.desc")]
+        case .movie: return [("movie", "with_runtime.gte=60" + film)]
+        case .series: return [("tv", "include_null_first_air_dates=false" + show)]
+        case .israeli: return [("tv", "with_original_language=he&sort_by=popularity.desc"),
+                               ("movie", "with_original_language=he&sort_by=popularity.desc")]
+        case .comedy: return both(35, 35)
+        case .horror: return [("movie", "with_genres=27&sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=6"),
+                              ("tv", "with_keywords=315058" + show)]
+        case .action: return both(28, 10759)
+        case .thriller: return both(53, 9648)
+        case .crime: return both(80, 80)
+        case .romance: return [("movie", "with_genres=10749" + film), ("tv", "with_keywords=9840" + show)]
+        case .scifi: return both(878, 10765)
+        case .animation: return both(16, 16)
+        case .anime: return [("tv", "with_keywords=210024" + show), ("movie", "with_keywords=210024" + film)]
+        case .family: return both(10751, 10751)
+        case .drama: return both(18, 18)
+        case .adventure: return both(12, 10759)
+        case .war: return both(10752, 10768)
+        case .documentary: return [("movie", "with_genres=99&sort_by=popularity.desc&vote_count.gte=60&vote_average.gte=6.8"),
+                                   ("tv", "with_genres=99&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=7")]
+        case .fresh:
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd"
+            let from = f.string(from: Date().addingTimeInterval(-300 * 86400))
+            return [("movie", "primary_release_date.gte=\(from)&sort_by=popularity.desc&vote_count.gte=80&vote_average.gte=6"),
+                    ("tv", "first_air_date.gte=\(from)&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=6.5")]
+        case .classic: return [("movie", "primary_release_date.lte=1999-12-31&sort_by=vote_count.desc&vote_average.gte=7"),
+                               ("tv", "first_air_date.lte=2004-12-31&sort_by=vote_count.desc&vote_average.gte=7.5")]
+        case .short: return [("movie", "with_runtime.gte=60&with_runtime.lte=98&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.4")]
         }
     }
-    func allows(_ c: Candidate, facts: TitleFacts?) -> Bool {
-        let g = Set(c.genres)
+
+    /// Does a title that came from elsewhere (say, "liked X") belong here?
+    func allows(_ c: Candidate) -> Bool {
         switch self {
         case .all: return true
         case .movie: return c.match.type == "movie"
         case .series: return c.match.type == "series"
-        case .short: return c.match.type == "movie" && (facts.map { $0.runtime > 0 && $0.runtime <= 100 } ?? false)
-        case .comedy: return g.contains(35)
-        case .thriller: return !g.isDisjoint(with: [53, 80, 9648])
-        case .action: return !g.isDisjoint(with: [28, 10759])
         case .israeli: return c.language == "he"
+        case .classic: return (c.match.year.flatMap(Int.init) ?? 9999) < 2000
+        case .fresh, .short, .anime: return false       // only their own lists
+        default: return !genres.isDisjoint(with: c.genres)
         }
     }
 }
@@ -284,7 +346,8 @@ final class Taste: ObservableObject {
     /// 1. "People who liked X also liked" for your titles, plus lists by your genres and themes.
     /// 2. A quick score picks the best 70, 3. their themes and people are compared to your profile,
     /// 4. the order is mixed so that similar titles don't come one after the other.
-    private func rank(_ filter: WatchFilter) async -> [Candidate] {
+    /// `early` gets a first version after the quick score, so there is something to see right away.
+    private func rank(_ filter: WatchFilter, early: (([Candidate]) -> Void)? = nil) async -> [Candidate] {
         let learned = lessons
         await learnFacts(learned.prefix(60).map(\.0))
         let p = profile()
@@ -308,7 +371,19 @@ final class Taste: ObservableObject {
             }
         }
 
-        var queries = filter.queries
+        // The category's own lists; everything in them belongs to it.
+        var own = Set<String>()
+        await withTaskGroup(of: [Candidate].self) { group in
+            for (k, q) in filter.queries {
+                for page in 1...2 { group.addTask { await Self.discover(k, q, page: page) } }
+            }
+            for await list in group {
+                pool.add(list)
+                own.formUnion(list.map(\.id))
+            }
+        }
+
+        var queries: [(String, String)] = []
         let topGenres = p.genres.filter { $0.value > 0.3 }.sorted { $0.value > $1.value }.prefix(2).map(\.key)
         let topThemes = p.keywords.filter { $0.value > 0.35 }.sorted { $0.value > $1.value }.prefix(6).map(\.key)
         if !topGenres.isEmpty {
@@ -324,7 +399,6 @@ final class Taste: ObservableObject {
         await withTaskGroup(of: [Candidate].self) { group in
             for (k, q) in queries {
                 group.addTask { await Self.discover(k, q) }
-                if filter != .all { group.addTask { await Self.discover(k, q, page: 2) } }
             }
             group.addTask { await Self.list("/trending/all/week") }
             for await list in group { pool.add(list) }
@@ -336,24 +410,26 @@ final class Taste: ObservableObject {
             let link = ((pool.links[c.id] ?? 0) / strongest).squareRoot()
             return 1.5 * link + 0.8 * Profile.match(c.genres, p.genres) + 0.5 * (c.quality - 6.4)
         }
-        let open = pool.items.values.filter { !skip.contains($0.id) && (filter == .short ? $0.match.type == "movie" : filter.allows($0, facts: nil)) }
+        let open = pool.items.values.filter { !skip.contains($0.id) && (own.contains($0.id) || filter.allows($0)) }
         let first = open.map { ($0, quick($0)) }.sorted { $0.1 > $1.1 }.prefix(70)
+        func withReason(_ c: Candidate) -> Candidate {
+            var item = c
+            item.reason = pool.why[c.id].map { "כי אהבת את \($0.0)" }
+            return item
+        }
+        early?(first.prefix(12).map { withReason($0.0) })
         await learnFacts(first.map(\.0.match))
 
         var scored: [(Candidate, Double)] = []
         for (c, base) in first {
-            let f = facts[c.id]
-            guard filter.allows(c, facts: f) else { continue }
             var s = base
-            if let f {
+            if let f = facts[c.id] {
                 s += 1.1 * Profile.match(f.keywords, p.keywords)
                 s += 0.7 * Profile.match(f.people, p.people)
                 s += 0.35 * (p.languages[f.language] ?? 0)
                 s += 0.25 * (p.decades[f.decade] ?? 0)
             }
-            var item = c
-            item.reason = pool.why[c.id].map { "כי אהבת את \($0.0)" }
-            scored.append((item, s))
+            scored.append((withReason(c), s))
         }
 
         // Mix: each pick loses a little for every genre it shares with the last few.
@@ -376,15 +452,34 @@ final class Taste: ObservableObject {
         return out
     }
 
+    private var deckFilter: WatchFilter?
+    private var kept: [WatchFilter: [Candidate]] = [:]
+
     func loadDeck(_ filter: WatchFilter) async {
         deckRun += 1
         let run = deckRun
+        if filter != deckFilter {
+            // Another category: its cards replace the old ones at once.
+            if let old = deckFilter { kept[old] = deck }
+            deckFilter = filter
+            let skip = hidden
+            deck = (kept[filter] ?? []).filter { !skip.contains($0.id) }
+            if deck.count >= 6 { loadingDeck = false; return }
+        }
         loadingDeck = true
-        let r = await rank(filter)
+        let full = await rank(filter) { early in
+            if run == self.deckRun && self.deck.isEmpty { self.deck = early }
+        }
         guard run == deckRun else { return }
-        deck = r
+        // Keep the cards already in sight; the better order comes after them.
+        let front = Array(deck.prefix(3))
+        let used = Set(front.map(\.id))
+        let skip = hidden
+        deck = front + full.filter { !used.contains($0.id) && !skip.contains($0.id) }
         loadingDeck = false
     }
+
+    func removeFromDeck(_ id: String) { deck.removeAll { $0.id == id } }
 
     // MARK: discovery
 

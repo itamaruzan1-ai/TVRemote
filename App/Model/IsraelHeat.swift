@@ -208,23 +208,34 @@ enum IsraelHeat {
         return Array(out.prefix(8))
     }
 
-    /// The hundred Israeli films with the most tickets sold, kept up to date on the Hebrew Wikipedia.
-    /// A million tickets weigh about 4, a hundred thousand 1.5; an old success counts for half.
-    private static func tickets() async -> [String: Sign] {
+    struct Sale: Sendable { let name: String; let year: Int; let sold: Double }
+
+    /// The hundred Israeli films with the most tickets sold, kept up to date on the Hebrew Wikipedia. Most first.
+    static func sales() async -> [Sale] {
         let name = "מאה_הסרטים_הישראליים_הנצפים_ביותר_בכל_הזמנים"
         guard let path = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let html = await page("https://he.wikipedia.org/wiki/" + path) else { return [:] }
+              let html = await page("https://he.wikipedia.org/wiki/" + path) else { return [] }
         let now = Calendar.current.component(.year, from: Date())
-        var out: [String: Sign] = [:]
+        var out: [Sale] = []
         for row in matches("<tr[^>]*>(.*?)</tr>", in: html) {
             let cells = matches("<td[^>]*>(.*?)</td>", in: row).map {
                 plain($0).split(separator: "\n").joined().trimmingCharacters(in: .whitespacesAndNewlines)
             }
             // number, name, director, year, tickets
-            guard cells.count >= 5, let year = Int(cells[3].prefix(4)), (1930...now + 1).contains(year),
+            guard cells.count >= 5, let year = Int(cells[3].prefix(4)), year > 1930, year <= now + 1,
                   let sold = Double(cells[4].prefix { $0.isNumber || $0 == "," }.filter(\.isNumber)), sold > 1000 else { continue }
-            let w = max(0, 2.2 * log10(sold / 20000)) * (now - year > 10 ? 0.5 : 1)
-            out[key(cells[1])] = Sign(weight: w, sure: now - year <= 10)
+            out.append(Sale(name: cells[1], year: year, sold: sold))
+        }
+        return out.sorted { $0.sold > $1.sold }
+    }
+
+    /// A million tickets weigh about 4, a hundred thousand 1.5; an old success counts for half.
+    private static func tickets() async -> [String: Sign] {
+        let now = Calendar.current.component(.year, from: Date())
+        var out: [String: Sign] = [:]
+        for s in await sales() {
+            let w = max(0, 2.2 * log10(s.sold / 20000)) * (now - s.year > 10 ? 0.5 : 1)
+            out[key(s.name)] = Sign(weight: w, sure: now - s.year <= 10)
         }
         return out
     }

@@ -415,6 +415,7 @@ private struct DiscoverView: View {
     @State private var hot: [Candidate] = []
     @State private var front: String?
     @State private var list: [Candidate] = []
+    @State private var box: [Candidate] = []            // the box office, among the Israeli films
     @State private var page = 0
     @State private var loading = false
     @State private var ended = false
@@ -425,7 +426,17 @@ private struct DiscoverView: View {
     private var home: Bool { filter == .all }
     /// The turning row: today's ten, or the ten leaders of the chosen category.
     private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
-    private var grid: [Candidate] { home ? list : Array(list.dropFirst(10)) }
+    private var grid: [Candidate] {
+        if home { return list }
+        let shelf = Set(boxShelf.map(\.id))
+        return list.dropFirst(10).filter { !shelf.contains($0.id) }
+    }
+    /// Without the ones that lead right above it.
+    private var boxShelf: [Candidate] {
+        guard filter == .israeli, kind == .movie, !list.isEmpty else { return [] }
+        let led = Set(leaders.map(\.id))
+        return Array(box.filter { !led.contains($0.id) }.prefix(18))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -436,6 +447,7 @@ private struct DiscoverView: View {
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
                     if home { shelves }
+                    if boxShelf.count >= 3 { rail("box", "שוברי הקופות בכל הזמנים", boxShelf.map(\.match)) }
                     if !grid.isEmpty || !home {
                         Text(home ? "עוד לגלות" : "הכול ב\(filter.title)").font(.title3.bold()).padding(.horizontal, 20)
                     }
@@ -469,6 +481,7 @@ private struct DiscoverView: View {
             }
         }
         .onAppear { if !home && list.isEmpty { loadMore() } }
+        .task(id: filter) { if filter == .israeli && kind == .movie && box.isEmpty { box = await taste.boxOffice() } }
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }

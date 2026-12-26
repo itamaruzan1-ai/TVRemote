@@ -825,7 +825,43 @@ final class Taste: ObservableObject {
             return 1.2 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
                 - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (heat[c.id] ?? 0)
         }
-        return all.values.sorted { score($0) > score($1) }
+        let sorted = all.values.sorted { score($0) > score($1) }
+        guard kind == .movie && page == 1 else { return sorted }
+        // The leaders are of now: this year's films, then last year's, as far as people know them. The rest follow.
+        func recent(_ c: Candidate) -> Int? {
+            guard let y = c.match.year.flatMap(Int.init), y >= year - 1, (heat[c.id] ?? 0) > 0.8 || c.votes >= 8 else { return nil }
+            return y >= year ? 0 : 1
+        }
+        let lead = sorted.filter { recent($0) == 0 } + sorted.filter { recent($0) == 1 }
+        let led = Set(lead.map(\.id))
+        return lead + sorted.filter { !led.contains($0.id) }
+    }
+
+    private var boxKept: (date: Date, items: [Candidate])?
+
+    /// The Israeli films that sold the most tickets ever, most first.
+    func boxOffice() async -> [Candidate] {
+        if let k = boxKept, Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
+        let sales = Array(await IsraelHeat.sales().prefix(36))
+        var got: [Int: Candidate] = [:]
+        await withTaskGroup(of: (Int, Candidate?).self) { group in
+            for (i, s) in sales.enumerated() {
+                group.addTask {
+                    let q = s.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s.name
+                    let name = IsraelHeat.key(s.name)
+                    // By name and year: several old films share a name with a newer one.
+                    let found = await Self.list("/search/movie?query=\(q)", kind: "movie").first {
+                        $0.isIsraeli && abs(($0.match.year.flatMap(Int.init) ?? 0) - s.year) <= 1
+                            && (IsraelHeat.key($0.match.title) == name || IsraelHeat.key($0.original) == name)
+                    }
+                    return (i, found)
+                }
+            }
+            for await (i, c) in group { got[i] = c }
+        }
+        let items = got.sorted { $0.key < $1.key }.map(\.value)
+        if !items.isEmpty { boxKept = (Date(), items) }
+        return items
     }
 
     /// One category, page after page, most popular first. Only what you disliked stays out.

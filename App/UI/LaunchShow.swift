@@ -220,6 +220,7 @@ private struct LaunchShow: View {
         .preferredColorScheme(.dark)
         .task { await art.load(match.poster) }
         .task(id: start) { await popHaptics() }
+        .task(id: start) { await glassHaptics() }
         .onChange(of: flow.phase) { _, p in
             if p == .working { start = Date() }         // another try
             if p == .playing { Task { await ending() } }
@@ -368,19 +369,24 @@ private struct LaunchShow: View {
         flow.hide()
     }
 
+    /// A firmer touch when a kernel reaches the glass.
+    private func glassHaptics() async {
+        let began = Date(), seed = PopcornStorm.seed(start)
+        for k in 0..<4 {
+            let g = PopcornStorm.glass(k, seed: seed)
+            let wait = 0.35 + g.launch + g.flight * 0.92 - Date().timeIntervalSince(began)
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            guard !Task.isCancelled, flow.phase == .working, flow.showing != nil else { return }
+            Haptics.pop(0.85 - Double(k) * 0.12)
+        }
+    }
+
     /// Light taps with the bursts, fading away after a few seconds.
     private func popHaptics() async {
         let began = Date()
         for wave in 0..<14 {
             let wait = 0.35 + PopcornStorm.time(ofWave: wave) - Date().timeIntervalSince(began)
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-            if PopcornStorm.glassCount(wave) > 0 {
-                // A firmer touch when one reaches the glass.
-                Task {
-                    try? await Task.sleep(nanoseconds: UInt64(PopcornStorm.glassFlight * 1_000_000_000))
-                    if flow.phase == .working, flow.showing != nil { Haptics.pop(0.9 * exp(-Double(wave) * 0.1)) }
-                }
-            }
             for _ in 0..<3 {
                 guard !Task.isCancelled, flow.phase == .working, flow.showing != nil else { return }
                 Haptics.pop(0.6 * exp(-Double(wave) * 0.13))
@@ -403,15 +409,28 @@ private struct PopcornStorm: View {
     let now: Date
     let origin: Double
 
-    private static let perWave = 10
+    private static let perWave = 14         // about a third of them never pop
 
-    /// Every 0.3 s for six seconds, then calmer.
+    /// Different in every launch, steady while it runs.
+    static func seed(_ start: Date) -> Double {
+        let v = start.timeIntervalSinceReferenceDate * 7.31
+        return (v - v.rounded(.down)) * 40
+    }
+
+    private static func random(_ i: Int, _ salt: Double, _ seed: Double) -> Double {
+        let v = sin(Double(i) * 12.9898 + salt * 78.233 + seed) * 43758.5453
+        return v - v.rounded(.down)
+    }
+
+    private func random(_ i: Int, _ salt: Double) -> Double { Self.random(i, salt, Self.seed(start)) }
+
+    /// Roughly every 0.3 s for six seconds, then calmer.
     static func time(ofWave w: Int) -> Double { w < 20 ? Double(w) * 0.3 : 6 + Double(w - 20) * 0.7 }
     private static func waves(until t: Double) -> Int { t < 0 ? 0 : t < 6 ? Int(t / 0.3) + 1 : 21 + Int((t - 6) / 0.7) }
 
-    private func random(_ i: Int, _ salt: Double) -> Double {
-        let v = sin(Double(i) * 12.9898 + salt * 78.233) * 43758.5453
-        return v - v.rounded(.down)
+    /// When the k-th kernel sets out toward the glass, and how long it takes. Never evenly spaced.
+    static func glass(_ k: Int, seed: Double) -> (launch: Double, flight: Double) {
+        (0.45 + Double(k) * 1.35 + 0.95 * random(k, 24, seed), 0.8 + 0.55 * random(k, 25, seed))
     }
 
     var body: some View {
@@ -423,7 +442,8 @@ private struct PopcornStorm: View {
             guard kernels.count == 3, large.count == 3, t > 0 else { return }
             let waves = Self.waves(until: min(t, last))
             pile(ctx, size, t, last, waves, kernels)
-            atGlass(ctx, size, t, last, waves, large)        } symbols: {
+            atGlass(ctx, size, t, last, large)
+        } symbols: {
             ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
             // The same kernels drawn large, so they stay sharp when they come close.
             ForEach(0..<3, id: \.self) { Kernel(kind: $0).scaleEffect(4).frame(width: 160, height: 160).tag($0 + 3) }
@@ -432,34 +452,28 @@ private struct PopcornStorm: View {
         .accessibilityHidden(true)
     }
 
-    static let glassFlight = 1.0
-    /// Rare, so it stays a surprise: one about every second and a half.
-    static func glassCount(_ wave: Int) -> Int { wave % 5 == 2 ? 1 : 0 }
-
-    /// Kernels that fly straight at you: past the side of the poster, larger and softer, and gone.
-    private func atGlass(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
+    /// Now and then one flies toward you: out from behind any side of the poster, larger and softer, and gone.
+    private func atGlass(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double,
                          _ large: [GraphicsContext.ResolvedSymbol]) {
-        for wave in max(0, waves - 5)..<max(waves, 0) {
-            for n in 0..<Self.glassCount(wave) {
-                let seed = wave * 7 + n * 3
-                let launch = Self.time(ofWave: wave) + 0.03 + Double(n) * 0.12
-                let p = (t - launch) / Self.glassFlight
-                guard p > 0, p < 1, launch <= last else { continue }
-                let z = 1 - 0.8 * p                                // distance left to the glass
-                let near = 1 / z
-                let side = (wave / 5) % 2 == 0 ? 1.0 : -1.0         // right, then left
-                let reach = size.width * 0.13
-                let rise = size.height * 0.05 * (random(seed, 21) - 0.5)
-                var c = ctx
-                c.translateBy(x: size.width / 2 + side * reach * (near - 1),
-                              y: origin + rise * (near - 1) - 40 * sin(p * .pi))
-                c.rotate(by: .degrees((random(seed, 23) - 0.5) * 500 * p))
-                let scale = 0.62 * near / 4
-                c.scaleBy(x: scale, y: scale)
-                c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
-                if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
-                c.draw(large[seed % 3], at: .zero)
-            }
+        let seed = Self.seed(start)
+        let newest = max(0, Int(t / 1.35))
+        for k in max(0, newest - 2)...newest {
+            let (launch, flight) = Self.glass(k, seed: seed)
+            let p = (t - launch) / flight
+            guard p > 0, p < 1, launch <= last else { continue }
+            let near = 1 / (1 - (0.72 + 0.1 * random(k, 26)) * p)       // how close to the glass
+            // Turns by an uneven step each time, so it goes everywhere without repeating a side.
+            let angle = Double(k) * 2.4 + 1.5 * random(k, 21) + seed
+            let push = 0.85 + 0.5 * random(k, 22)
+            var c = ctx
+            c.translateBy(x: size.width / 2 + cos(angle) * size.width * 0.13 * push * (near - 1),
+                          y: origin + sin(angle) * size.height * 0.08 * push * (near - 1) - 34 * sin(p * .pi))
+            c.rotate(by: .degrees((random(k, 23) - 0.5) * 600 * p))
+            let scale = (0.45 + 0.3 * random(k, 27)) * near / 4
+            c.scaleBy(x: scale, y: scale)
+            c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
+            if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
+            c.draw(large[k % 3], at: .zero)
         }
     }
 
@@ -469,14 +483,16 @@ private struct PopcornStorm: View {
         let perRow = max(12, Int(size.width / 23))
         let count = waves * Self.perWave
         for i in max(0, count - 400)..<max(count, 0) {
-            let launch = Self.time(ofWave: i / Self.perWave) + Double(i % Self.perWave) * 0.018
+            // Some bursts come early, some late, and kernels of one burst don't leave in line.
+            let wave = i / Self.perWave
+            let launch = Self.time(ofWave: wave) + 0.16 * random(wave, 32) + 0.2 * pow(random(i, 33), 1.6)
             let s = t - launch
-            guard s > 0, launch <= last else { continue }
+            guard random(i, 31) > 0.33, s > 0, launch <= last else { continue }
             let across = random(i, 4)
             let mound = 0.5 + 0.5 * sin(across * .pi)               // higher in the middle
             let to = CGPoint(x: 10 + (size.width - 20) * across,
                              y: size.height - 8 - (Double(min(i / perRow, 9)) * 17 + 8 * random(i, 7)) * mound)
-            let flight = 1.15 + 0.5 * random(i, 1)
+            let flight = 0.85 + 0.85 * random(i, 1)                 // low and quick, or high and slow
             let u = min(s, flight)
             let up = (origin - to.y + 0.5 * gravity * flight * flight) / flight
             var y = origin - up * u + 0.5 * gravity * u * u

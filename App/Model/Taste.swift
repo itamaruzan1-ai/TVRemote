@@ -659,6 +659,7 @@ final class Taste: ObservableObject {
             .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }.map(\.element)
 
         var got: [String: [Candidate]] = [:]
+        var netflixLocal = false
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
@@ -667,10 +668,12 @@ final class Taste: ObservableObject {
                     continue
                 }
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
+                if id == "netflix" { group.addTask { (id, 0, await Self.netflixIsrael(kind)) } }
             }
             var pages: [String: [Int: [Candidate]]] = [:]
             for await (id, page, items) in group { pages[id, default: [:]][page] = items }
-            for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
+            for (id, byPage) in pages { got[id] = (byPage[0] ?? []) + (byPage[1] ?? []) + (byPage[2] ?? []) }
+            netflixLocal = !(pages["netflix"]?[0] ?? []).isEmpty
         }
         func rail(_ id: String, _ title: String, _ logo: URL?, _ items: [Candidate]) -> Rail? {
             var mine = Set<String>()
@@ -679,7 +682,7 @@ final class Taste: ObservableObject {
             used.formUnion(left.map(\.id))
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))
         }
-        let common = all.compactMap { rail($0.id, $0.title, $0.logo, got[$0.id] ?? []) }
+        let common = all.compactMap { rail($0.id, $0.id == "netflix" && netflixLocal ? "נצפים עכשיו בנטפליקס ישראל" : $0.title, $0.logo, got[$0.id] ?? []) }
         guard run == railsRun, !common.isEmpty else { return }
         shown[kind] = used
         let learned = lessons.filter { $0.0.type == kind.rawValue && $0.0.tmdb != nil }
@@ -717,6 +720,24 @@ final class Taste: ObservableObject {
     }
 
     /// Israeli titles by how well they are known: many votes, still looked up today, not too old, described in Hebrew.
+    /// What Israel watches on Netflix this week, in Netflix's order.
+    nonisolated private static func netflixIsrael(_ kind: WatchKind) async -> [Candidate] {
+        let names = await IsraelHeat.netflix(kind)
+        return await withTaskGroup(of: (Int, Candidate?).self) { group in
+            for (i, name) in names.enumerated() {
+                group.addTask {
+                    let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+                    // Several titles share a name: the one people look up now is the one on the list.
+                    let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
+                    return (i, found.prefix(8).max { $0.popularity < $1.popularity })
+                }
+            }
+            var got: [Int: Candidate] = [:]
+            for await (i, c) in group { got[i] = c }
+            return got.sorted { $0.key < $1.key }.map(\.value)
+        }
+    }
+
     private static var israeliKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
     private static func israeli(_ kind: WatchKind, page: Int) async -> [Candidate] {
@@ -756,6 +777,8 @@ final class Taste: ObservableObject {
             }
             for await r in group { if let (c, w) = r { all[c.id] = c; heat[c.id] = max(heat[c.id] ?? 0, w) } }
         }
+        // News and talk shows are named in the ratings too.
+        all = all.filter { !$0.value.genres.contains(10763) && !$0.value.genres.contains(10767) }
         let year = Calendar.current.component(.year, from: Date())
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))

@@ -22,7 +22,10 @@ enum IsraelHeat {
             let fade = max(0, 1 - Date().timeIntervalSince(pressSince) / (200 * 86400))
             for (name, w) in press where fade > 0 { out[key(name)] = Sign(weight: w * fade, sure: true) }
         }
-        for (name, s) in await wikipedia(kind) {
+        async let read = wikipedia(kind)
+        async let rated = kind == .series ? ratings() : [:]
+        for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
+        for (name, s) in await read {
             out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false))
         }
         return out
@@ -32,6 +35,53 @@ enum IsraelHeat {
     static func key(_ s: String) -> String {
         s.replacingOccurrences(of: "[\"'׳״.,:!?–-]", with: "", options: .regularExpression)
             .split(separator: " ").joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: pages
+
+    private static func page(_ address: String) async -> String? {
+        guard let url = URL(string: address) else { return nil }
+        var r = URLRequest(url: url, timeoutInterval: 12)
+        r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                   forHTTPHeaderField: "User-Agent")
+        guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    private static func plain(_ html: String) -> String {
+        var t = html.replacingOccurrences(of: "(?s)<(script|style)\\b.*?</\\1>", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>]*>", with: "\n", options: .regularExpression)
+        for (a, b) in [("&quot;", "\""), ("&#34;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&nbsp;", " "),
+                       ("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{05F4}", "\""), ("&amp;", "&")] {
+            t = t.replacingOccurrences(of: a, with: b)
+        }
+        return t
+    }
+
+    private static func matches(_ pattern: String, in s: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return [] }
+        return re.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { m in Range(m.range(at: 1), in: s).map { String(s[$0]) } }
+    }
+
+    /// The daily ratings news: the shows it names, by how often. News and talk shows are dropped later by genre.
+    private static func ratings() async -> [String: Double] {
+        guard let html = await page("https://www.ice.co.il/tv-rating") else { return [:] }
+        var count: [String: Int] = [:]
+        for name in matches("\"(\\p{Hebrew}[^\"\\n]{1,28})\"(?!\\p{Hebrew})", in: plain(html)) { count[key(name), default: 0] += 1 }
+        return count.filter { !$0.key.isEmpty }.mapValues { min(4.5, 2 + 0.5 * Double($0)) }
+    }
+
+    /// Netflix's own weekly top ten in Israel, in English, first to last. Empty when the page can't be read.
+    static func netflix(_ kind: WatchKind) async -> [String] {
+        guard let html = await page("https://www.netflix.com/tudum/top10/israel" + (kind == .series ? "/tv" : "")) else { return [] }
+        var out: [String] = []
+        for cell in matches("data-uia=\"top10-table-row-title\"[^>]*>(.*?)</td>", in: html) {
+            guard let name = plain(cell).split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) })
+                .last(where: { !$0.isEmpty && Int($0) == nil }) else { continue }
+            let clean = name.replacingOccurrences(of: ":\\s*(Season|Part|Volume|Book) \\d+.*$|:\\s*Limited Series$", with: "", options: .regularExpression)
+            if !out.contains(clean) { out.append(clean) }
+        }
+        return Array(out.prefix(10))
     }
 
     private static func api(_ query: String) async -> [String: Any]? {

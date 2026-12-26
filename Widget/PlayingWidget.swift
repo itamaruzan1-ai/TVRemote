@@ -26,7 +26,11 @@ struct PlayingLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     // The whole display may be 160 points tall, no more: every row here is counted.
-                    PosterView(state: s).frame(width: 36, height: 54).padding(.leading, 6)
+                    // It reaches into the empty strips above and below its row, so the row itself stays 54 points.
+                    PosterView(state: s).frame(width: 48, height: 72)
+                        .padding(.top, -4)
+                        .padding(.bottom, -14)
+                        .padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 1) {

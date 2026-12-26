@@ -94,7 +94,7 @@ enum Episodes {
             if content == nil { content = (d?["external_ids"] as? [String: Any])?["imdb_id"] as? String }
             if content?.hasPrefix("tt") != true { content = "tmdb:\(id)" }
             if let b = d?["backdrop_path"] as? String { backdrop = "https://image.tmdb.org/t/p/w1280\(b)" }
-            if let art = TitleLogo.pick(d?["images"]) { logo = "https://image.tmdb.org/t/p/w500\(art.path)" }
+            if let art = TitleLogo.pick(d?["images"], orEnglish: true) { logo = "https://image.tmdb.org/t/p/w500\(art.path)" }
         }
         guard let content else { return nil }
         if logo == nil, content.hasPrefix("tt") { logo = "https://images.metahub.space/logo/medium/\(content)/img" }

@@ -108,7 +108,7 @@ final class Island {
         guard let key, let id = item.tmdbID else { return }
         let m = MediaMatch(title: item.title, year: nil, type: item.isTV ? "series" : "movie", tmdb: id, imdb: nil, poster: nil, overview: nil)
         Task {
-            guard let i = await TitleLogo.image(for: m, hebrewOnly: true), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
+            guard let i = await TitleLogo.image(for: m), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
             // At most 150 by 32 points, in the island's three pixels per point.
             let k = min(150 / i.size.width, 32 / i.size.height)
             let size = CGSize(width: (i.size.width * k).rounded(.up), height: (i.size.height * k).rounded(.up))

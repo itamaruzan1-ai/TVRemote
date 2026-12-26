@@ -21,11 +21,10 @@ struct Shimmer: View {
     }
 }
 
-/// The title as its own logo: Hebrew when there is one, then English. Plain text only when there is none.
+/// The title as its own logo, only when there is one in Hebrew. Otherwise the Hebrew name, as text.
 struct TitleLogo: View {
     struct Art: Equatable {
         let path: String
-        let hebrew: Bool
     }
 
     let title: String
@@ -46,9 +45,6 @@ struct TitleLogo: View {
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
                     .accessibilityLabel(title)
                     .transition(.opacity)
-                if art?.hebrew == false {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
-                }
             } else if failed || (decided && art == nil) {
                 Text(title).font(.title2.bold()).transition(.opacity)
             } else {
@@ -66,14 +62,15 @@ struct TitleLogo: View {
     }
 
     /// From TMDB's "images" of a title. SVG files can't be drawn, here or on the TV.
-    static func pick(_ images: Any?) -> Art? {
+    /// `orEnglish` is for the TV, where Nuvio shows its own loading screen.
+    static func pick(_ images: Any?, orEnglish: Bool = false) -> Art? {
         let logos = ((images as? [String: Any])?["logos"] as? [[String: Any]] ?? [])
             .filter { ($0["file_path"] as? String)?.hasSuffix(".png") == true }
         func first(_ language: String) -> String? {
             logos.first { $0["iso_639_1"] as? String == language }?["file_path"] as? String
         }
-        if let p = first("he") { return Art(path: p, hebrew: true) }
-        return (first("en") ?? logos.first?["file_path"] as? String).map { Art(path: $0, hebrew: false) }
+        if let p = first("he") { return Art(path: p) }
+        return orEnglish ? (first("en") ?? logos.first?["file_path"] as? String).map { Art(path: $0) } : nil
     }
 
     private static let drawn = NSCache<NSString, UIImage>()
@@ -81,13 +78,13 @@ struct TitleLogo: View {
 
     static func remember(_ art: Art?, for m: MediaMatch) { if let art { known[m.id] = art } }
 
-    /// The logo of a title, ready to draw. nil: it has none (or, with `hebrewOnly`, none in Hebrew).
-    static func image(for m: MediaMatch, hebrewOnly: Bool = false) async -> UIImage? {
+    /// The logo of a title, ready to draw. nil: it has none in Hebrew.
+    static func image(for m: MediaMatch) async -> UIImage? {
         if known[m.id] == nil, let id = m.tmdb {
             let j = await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)/images?include_image_language=he,en,null")
             remember(pick(j), for: m)
         }
-        guard let art = known[m.id], art.hebrew || !hebrewOnly else { return nil }
+        guard let art = known[m.id] else { return nil }
         return await load(art.path)
     }
 

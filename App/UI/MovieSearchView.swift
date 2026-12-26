@@ -22,15 +22,16 @@ struct MovieSearchView: View {
     /// Only as tall as what it shows.
     private var sheetHeight: CGFloat {
         guard path.isEmpty else { return 660 }
-        let bar: CGFloat = 78, top: CGFloat = 30
-        if showsRecent { return top + (recent.items.isEmpty ? 80 : 262) + bar }
+        // With the keyboard up iOS adds about 20 points of its own; without this they show as a gap on top.
+        let bar: CGFloat = 76, top: CGFloat = focused ? 6 : 26
+        if showsRecent { return top + (recent.items.isEmpty ? 80 : 243) + bar }
         return top + (results.isEmpty ? 110 : min(CGFloat(results.count), 5) * rowHeight) + bar
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                Color.clear.frame(height: 26)
+                Color.clear.frame(minHeight: 14, maxHeight: 26)
                 Spacer(minLength: 0)
                 if showsRecent {
                     if recent.items.isEmpty { hint("סרטים שתפעיל יופיעו כאן") } else { recentRail }

@@ -93,7 +93,7 @@ enum Genre {
 enum Shelves {
     static let all: [(id: String, title: String)] = [
         ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
-        ("buzz", "מדוברים בישראל עכשיו"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
+        ("buzz", "מדוברים בישראל עכשיו"), ("wish", "אקשן, הרפתקה ונוסטלגיה"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
         ("again", "לצפות שוב"), ("hulu", "Hulu"), ("genres", "ז׳אנרים לפי הטעם שלך"),
@@ -694,6 +694,8 @@ final class Taste: ObservableObject {
             service("hulu"),
         ]
         plans += genres.map { list("g\($0.0)", $0.1, "with_genres=\($0.0)&sort_by=popularity.desc&" + floor) }
+        // Asked for by name: here every day.
+        plans += Self.wishes(kind).enumerated().map { list("wish\($0.offset)", $0.element.0, $0.element.1) }
         // Four moods a day, others tomorrow.
         let moods = Self.moods(kind), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         plans += (0..<4).map { i in
@@ -701,7 +703,7 @@ final class Taste: ObservableObject {
             return list("mood\(i)", m.0, m.1)
         }
         func shelf(_ id: String) -> String {
-            id.hasPrefix("mood") ? "moods" : id.hasPrefix("like") ? "like" : id.hasPrefix("g") && Int(id.dropFirst()) != nil ? "genres" : id
+            id.hasPrefix("wish") ? "wish" : id.hasPrefix("mood") ? "moods" : id.hasPrefix("like") ? "like" : id.hasPrefix("g") && Int(id.dropFirst()) != nil ? "genres" : id
         }
         func place(_ id: String) -> Int { order.firstIndex(of: shelf(id)) ?? order.count }
         // In the user's own order: it also decides which shelf keeps a title that fits two.
@@ -809,6 +811,18 @@ final class Taste: ObservableObject {
     }
 
     /// Israeli titles by how well they are known: many votes, still looked up today, not too old, described in Hebrew.
+    private static func wishes(_ kind: WatchKind) -> [(String, String)] {
+        kind == .movie ? [
+            ("אקשן בלי הפסקה", "with_genres=28&without_genres=16&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.4"),
+            ("יוצאים להרפתקה", "with_genres=12&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.5"),
+            ("נוסטלגיה", "primary_release_date.gte=1985-01-01&primary_release_date.lte=2005-12-31&sort_by=vote_count.desc&vote_average.gte=6.8"),
+        ] : [
+            ("אקשן בלי הפסקה", "with_genres=10759&without_genres=16,10765&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=6.8"),
+            ("יוצאים להרפתקה", "with_genres=10759,10765&without_genres=16&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=6.8"),
+            ("נוסטלגיה", "first_air_date.gte=1988-01-01&first_air_date.lte=2007-12-31&without_genres=10767,10763&sort_by=vote_count.desc&vote_average.gte=7"),
+        ]
+    }
+
     /// Shelves by mood; the page shows three of them a day.
     private static func moods(_ kind: WatchKind) -> [(String, String)] {
         let m = "&sort_by=popularity.desc&vote_count.gte=600&vote_average.gte=6.3"
@@ -825,7 +839,6 @@ final class Taste: ObservableObject {
             ("עולם אחרי הסוף", "with_keywords=4565" + m),
             ("מי הרוצח?", "with_genres=9648,53" + m),
             ("ערב אימה", "with_genres=27" + m),
-            ("אקשן בלי הפסקה", "with_genres=28,53" + m),
             ("סרט שאפשר לראות עם ההורים", "with_genres=35,18&without_genres=27,53,80&certification_country=US&certification.lte=PG-13" + m),
             ("יקרה או לא יקרה?", "with_genres=10749,18" + m),
             ("צחוק מובטח", "with_genres=35&without_genres=16,10749" + m),
@@ -837,7 +850,6 @@ final class Taste: ObservableObject {
             ("זה באמת קרה", "with_keywords=9672" + s),
             ("סוכנים וריגול", "with_keywords=470" + s),
             ("דרמות שנכנסות ללב", "with_genres=18&without_genres=80,10765,9648,16" + s),
-            ("אקשן והרפתקה", "with_genres=10759&without_genres=16" + s),
             ("רוצחים סדרתיים", "with_keywords=10714" + s),
             ("משפחה לא בוחרים", "with_genres=35,10751&without_genres=16" + s),
             ("סדרות אמריקאיות", "with_origin_country=US&without_genres=16,10767,10763,10764" + s),

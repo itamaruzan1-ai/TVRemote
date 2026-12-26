@@ -9,12 +9,18 @@ struct NowPlayingBar: View {
     let item: NowPlayingItem
     @ObservedObject private var np = NowPlaying.shared
     @State private var showDetail = false
+    @State private var scrub: Scrub?
 
     var body: some View {
         VStack(spacing: 0) {
             strip
+                .opacity(scrub == nil ? 1 : 0)
+                .overlay {
+                    if let scrub { ScrubReadout(scrub: scrub).transition(.opacity) }
+                }
+                .animation(.easeOut(duration: 0.15), value: scrub == nil)
             if let p = np.playback {
-                PlaybackStrip(playback: p).transition(.opacity)
+                PlaybackStrip(playback: p, scrub: $scrub).transition(.opacity)
             }
         }
         .glassKey(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -68,59 +74,92 @@ struct NowPlayingBar: View {
     }
 }
 
-/// How far the movie got, how long is left and when it ends. Hold the bar for a moment to drag it.
+/// The bar is held: where it points, and how finely it moves.
+struct Scrub: Equatable {
+    var time: Double
+    var step = 0
+
+    static let names = ["גרירה רגילה · למטה לדיוק", "חצי מהירות", "רבע מהירות", "מדויק"]
+    /// How far below the bar each finer step begins.
+    static let starts: [CGFloat] = [36, 92, 148]
+}
+
+/// Large and above the bar, where the finger can't cover it.
+private struct ScrubReadout: View {
+    let scrub: Scrub
+
+    var body: some View {
+        let s = Int(scrub.time)
+        VStack(spacing: 2) {
+            Text(s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+            Text(Scrub.names[scrub.step])
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.15), value: scrub.step)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// How far the movie got, how long is left and when it ends. Hold the bar for a moment to drag it;
+/// pull the finger down for finer steps, as in Apple's player, Infuse and VLC.
 private struct PlaybackStrip: View {
     let playback: PlaybackPosition
-    @State private var target: Double?          // set while the bar is held
+    @Binding var scrub: Scrub?                  // set while the bar is held
     @State private var last: CGFloat?
-    @State private var steps: [(time: Date, length: Double)] = []       // of the finger, the last tenth of a second
-    @State private var fine = true              // slow finger: seconds; quick finger: the whole movie
-    @State private var gain: Double = 0
+    @State private var gain: Double = 1
     @State private var moved = false
     @GestureState private var touching = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            let at = target ?? playback.current
+            let at = scrub?.time ?? playback.current
             let left = max(0, playback.duration - at)
             VStack(spacing: 6) {
                 bar(at / max(1, playback.duration))
                 HStack {
-                    if target != nil {
-                        Text(clock(at, seconds: fine)).font(.system(size: fine ? 17 : 15, weight: .bold)).foregroundStyle(.white)
-                    } else {
-                        Text(remaining(left))
-                    }
+                    Text(remaining(left))
                     Spacer()
-                    Text("מסתיים ב־\(timeline.date.addingTimeInterval(left).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "he_IL"))))")
+                    Text("מסתיים ב־\(Self.hour.string(from: timeline.date.addingTimeInterval(left)))")
                 }
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.65))
-                .frame(height: 20)
             }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
         .environment(\.layoutDirection, .rightToLeft)
         .accessibilityElement(children: .combine)
+        // A call or a notification can cut the touch off; then nothing moves.
+        .onChange(of: touching) { _, on in if !on { DispatchQueue.main.async { scrub = nil } } }
+        .onDisappear { scrub = nil }
     }
+
+    private static let hour: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     /// Fills from right to left, so its end is right above "ends at".
     private func bar(_ part: Double) -> some View {
         GeometryReader { g in
-            let held = target != nil
+            let held = scrub != nil
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.18))
                 Capsule().fill(.white).frame(width: max(4, g.size.width * min(1, max(0, part))))
             }
-            .frame(height: held ? (fine ? 14 : 8) : 4)
+            .frame(height: held ? 12 : 4)
             .frame(maxHeight: .infinity)
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: held)
             .contentShape(Rectangle())
             .gesture(hold(width: g.size.width))
-            // A call or a notification can cut the touch off; then nothing moves.
-            .onChange(of: touching) { _, on in if !on { DispatchQueue.main.async { target = nil } } }
         }
         .frame(height: 26)
     }
@@ -131,51 +170,49 @@ private struct PlaybackStrip: View {
             .updating($touching) { _, on, _ in on = true }
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
-                if target == nil {
-                    target = playback.current
-                    moved = false
+                if scrub == nil {
                     last = nil
-                    steps = []
-                    fine = true
-                    gain = 0
+                    gain = 1
+                    moved = false
+                    scrub = Scrub(time: playback.current)
                     Haptics.strong()
                 }
                 guard let drag else { return }
-                if abs(drag.translation.width) > 4 { moved = true }
-                let x = drag.location.x
-                defer { last = x }
-                guard let before = last, let now = target else { return }
-                let dx = Double(x - before)
-                var recent = steps.filter { drag.time.timeIntervalSince($0.time) < 0.1 }
-                recent.append((drag.time, abs(dx)))
-                steps = recent
-                let speed = recent.reduce(0) { $0 + $1.length } / 0.1       // points per second
-                // Two clear gears, with room between them so it doesn't flicker.
-                if fine && speed > 170 {
-                    withAnimation(.easeOut(duration: 0.15)) { fine = false }
-                    Haptics.tick()
-                } else if !fine && speed < 75 {
-                    withAnimation(.easeOut(duration: 0.15)) { fine = true }
-                    Haptics.tap()
-                }
-                let perPoint = playback.duration / Double(max(1, width))
-                let slow = min(1, 0.8 / max(0.1, perPoint))                 // about a second per point, in any length
-                var wanted = fine ? min(1, slow * (1 + 3 * min(1, speed / 170))) : 1
-                let away = abs(drag.translation.height)                     // further from the bar is slower, like Apple's
-                if away > 200 { wanted *= 0.25 } else if away > 100 { wanted *= 0.5 }
-                gain = gain == 0 ? wanted : gain + (wanted - gain) * 0.45
-                // Relative to where the movie is, never a jump to the finger. Left is forward.
-                let to = min(playback.duration, max(0, now - dx * perPoint * gain))
-                let notch: Double = fine ? 10 : 300                         // a tick every 10 seconds, or every 5 minutes
-                if Int(to / notch) != Int(now / notch) { Haptics.tick() }
-                target = to
+                move(drag, width: width)
             }
             .onEnded { _ in
-                guard let to = target else { return }
+                guard let to = scrub?.time else { return }
                 if moved { Task { await NowPlaying.shared.seek(to: to, remote: RemoteSession.shared) } }
                 Haptics.tap()
-                target = nil
+                scrub = nil
             }
+    }
+
+    private func move(_ drag: DragGesture.Value, width: CGFloat) {
+        let x = drag.location.x
+        defer { last = x }
+        guard let before = last, var now = scrub else { return }
+        if abs(drag.translation.width) > 4 { moved = true }
+
+        // The lines between the steps give a little on the way back, so they don't flicker.
+        var step = 0
+        for (i, start) in Scrub.starts.enumerated()
+            where drag.location.y > start - (now.step > i ? 10 : 0) { step = i + 1 }
+        if step != now.step {
+            now.step = step
+            Haptics.click()
+        }
+
+        let perPoint = playback.duration / Double(max(1, width))
+        // The finest step is about a second per point, however long the movie is.
+        let wanted = [1, 0.5, 0.25, min(0.12, 0.8 / max(0.1, perPoint))][step]
+        gain += (wanted - gain) * 0.5
+        // Relative to where the movie is, never a jump to the finger. Left is forward.
+        let to = min(playback.duration, max(0, now.time - Double(x - before) * perPoint * gain))
+        let notch: Double = step == 3 ? 10 : step == 0 ? 300 : 60
+        if Int(to / notch) != Int(now.time / notch) { Haptics.tick() }
+        now.time = to
+        scrub = now
     }
 
     private func remaining(_ seconds: Double) -> String {
@@ -185,13 +222,6 @@ private struct PlaybackStrip: View {
         let h = m / 60, rest = m % 60
         let hours = h == 1 ? "שעה" : h == 2 ? "שעתיים" : "\(h) שעות"
         return (h == 1 ? "נותרה " : "נותרו ") + hours + (rest == 0 ? "" : " ו־\(rest) דק׳")
-    }
-
-    /// Seconds appear only when they can really be chosen.
-    private func clock(_ t: Double, seconds: Bool) -> String {
-        let s = Int(t)
-        if playback.duration < 3600 { return String(format: "%d:%02d", s / 60, s % 60) }
-        return seconds ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 3600, s / 60 % 60)
     }
 }
 

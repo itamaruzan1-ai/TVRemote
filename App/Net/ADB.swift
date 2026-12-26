@@ -298,6 +298,20 @@ final class ADB: ObservableObject {
         return out.contains("Starting") && !out.contains("Error")
     }
 
+    /// Starts one episode, the way Nuvio's own row on the TV's home screen does. The link itself means nothing to it.
+    func openEpisode(content: String, video: String, name: String, poster: String?, episode: Episode, host h: String) async -> Bool {
+        func quoted(_ s: String) -> String {
+            "'" + s.replacingOccurrences(of: "'", with: "’").filter { !$0.isNewline } + "'"
+        }
+        var cmd = "am start --activity-clear-task -a android.intent.action.VIEW -d 'nuvio://episode' --es launchMode stream --es contentType series"
+        cmd += " --es contentId \(quoted(content)) --es videoId \(quoted(video)) --es name \(quoted(name.isEmpty ? "-" : name))"
+        cmd += " --ei season \(episode.season) --ei episode \(episode.number)"
+        if let t = episode.name, !t.isEmpty { cmd += " --es episodeTitle \(quoted(t))" }
+        if let poster { cmd += " --es poster \(quoted(poster))" }
+        guard let out = await shell(cmd + " 2>&1", host: h, timeout: 12) else { return false }
+        return out.contains("Starting") && !out.contains("Error")
+    }
+
     func installedPackages(host h: String) async -> [String] {
         guard let out = await shell("pm list packages -3", host: h) else { return [] }
         return out.split(separator: "\n")

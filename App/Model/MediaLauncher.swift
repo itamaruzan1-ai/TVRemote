@@ -174,8 +174,63 @@ enum MediaLauncher {
     /// Connects (if needed), wakes the TV, opens the title in Nuvio and presses Play.
     /// Returns when it really plays; `note` tells what is happening on the way.
     @discardableResult
-    static func play(_ m: MediaMatch, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
-        await play(link: m.nuvioLink, note: note)
+    static func play(_ m: MediaMatch, episode: Episode? = nil, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
+        if let episode { return await play(episode, of: m, note: note) }
+        return await play(link: m.nuvioLink, note: note)
+    }
+
+    /// One episode. Nuvio goes straight to its sources and plays, so there is no Play button to press.
+    private static func play(_ e: Episode, of m: MediaMatch, note: @escaping (String) -> Void) async -> Outcome {
+        let remote = RemoteSession.shared
+        async let known = Episodes.ids(for: m, e)
+        guard await ensureConnected(), let host = store.defaultDevice?.host, let ids = await known else { return .failed }
+        if !remote.isOn {
+            remote.press(.power)
+            await pause(3)
+        }
+        if await ADB.shared.nuvioIsPlaying(host: host) {
+            remote.press(.back)             // lets Nuvio save where the current one stopped
+            await pause(1)
+        }
+        guard await ADB.shared.openEpisode(content: ids.content, video: ids.video, name: m.title,
+                                           poster: m.poster?.absoluteString, episode: e, host: host) else { return .failed }
+        if let id = m.tmdb { Episodes.remember(e, show: id) }
+        await waitForNuvio(host)
+        for source in 2...6 {
+            var now = await settle(host: host)
+            if now == .unknown && source == 2 { now = await settle(host: host) }       // a cold start takes longer
+            switch now {
+            case .playing: return .playing
+            case .unknown: return .opened
+            case .notice:
+                guard source <= 5 else { return .noSource }
+                note("המקור לא מוכן, מנסה מקור \(source)…")
+                await openEpisodeSource(source)
+            }
+        }
+        return .noSource
+    }
+
+    /// Back from the player, Nuvio stands on the episode in the series page. The menu key opens its
+    /// options, and "play manually" is the last of them; then number `n` from the top of the sources.
+    private static func openEpisodeSource(_ n: Int) async {
+        let remote = RemoteSession.shared
+        remote.press(.back)
+        await pause(5)
+        remote.press(.menu)
+        await pause(1.2)
+        for _ in 0..<10 {
+            remote.press(.down)
+            await pause(0.12)
+        }
+        remote.press(.center)
+        await pause(6)                      // the sources arrive one by one
+        for _ in 1..<n {
+            remote.press(.down)
+            await pause(0.3)
+        }
+        remote.press(.center)
+        await pause(2)
     }
 
     @discardableResult

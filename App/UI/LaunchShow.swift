@@ -7,6 +7,7 @@ final class PlayFlow: ObservableObject {
     enum Phase { case working, playing, opened, noSource, failed }
 
     @Published var asking: MediaMatch?
+    private(set) var episode: Episode?              // of a series, when a certain one was chosen
     @Published var showing: MediaMatch?
     @Published private(set) var phase: Phase = .working
     @Published private(set) var note: String?
@@ -16,20 +17,22 @@ final class PlayFlow: ObservableObject {
     private var run = 0
 
     /// `always`: also when nothing would be interrupted (a poster tap is easy to make by mistake).
-    func ask(_ m: MediaMatch, always: Bool = false) {
+    func ask(_ m: MediaMatch, episode: Episode? = nil, always: Bool = false) {
+        self.episode = episode
         if NowPlaying.shared.item == nil && !always { start(m) } else { asking = m }
     }
 
     func start(_ m: MediaMatch) {
         run += 1
         let mine = run
+        let episode = self.episode
         phase = .working
         note = nil
         setShowing(m)
         Haptics.strong()
         Task {
             let began = Date()
-            let result = await MediaLauncher.play(m) { [weak self] text in
+            let result = await MediaLauncher.play(m, episode: episode) { [weak self] text in
                 guard let self, mine == self.run else { return }
                 withAnimation(.easeOut(duration: 0.25)) { self.note = text }
             }
@@ -135,7 +138,8 @@ private struct PlayFlowPresenter: ViewModifier {
             .actionCard(isPresented: Binding(get: { flow.asking != nil }, set: { if !$0 { flow.asking = nil } })) {
                 if let m = flow.asking {
                     ConfirmCard(title: "להפעיל את \(m.title)?",
-                                message: NowPlaying.shared.item.map { "\($0.title) ייעצר" },
+                                message: [flow.episode?.label, NowPlaying.shared.item.map { "\($0.title) ייעצר" }]
+                                    .compactMap { $0 }.joined(separator: "\n").nonEmpty,
                                 confirm: "הפעלה",
                                 onConfirm: { flow.asking = nil; flow.start(m) },
                                 onCancel: { flow.asking = nil }) {
@@ -185,7 +189,7 @@ private struct LaunchShow: View {
 
     private var line: String {
         switch flow.phase {
-        case .working: return flow.note ?? "מפעיל בטלוויזיה…"
+        case .working: return flow.note ?? flow.episode.map { "מפעיל את \($0.label)…" } ?? "מפעיל בטלוויזיה…"
         case .playing: return "מתחיל! צפייה נעימה"
         case .opened: return "נפתח ב-Nuvio"
         case .noSource: return "לא מצאתי מקור שעובד. אפשר לבחור מקור ידנית בטלוויזיה."
@@ -583,4 +587,8 @@ private enum KernelArt {
             }
         }
     }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
 }

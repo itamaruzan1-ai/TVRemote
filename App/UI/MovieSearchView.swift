@@ -49,7 +49,7 @@ struct MovieSearchView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m) }
+                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m, episode: $0, always: $0 != nil) }
             }
             .task(id: trimmed) { await live() }
         }
@@ -334,8 +334,9 @@ extension View {
 struct TitlePage: View {
     let match: MediaMatch
     let busy: Bool
-    let play: () -> Void
+    let play: (Episode?) -> Void
 
+    @State private var seasons: [Int] = []
     @State private var overview: String?
     @State private var backdrop: URL?
     @State private var facts: [String] = []
@@ -377,6 +378,12 @@ struct TitlePage: View {
                 } else if loaded {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
                 }
+                if let id = match.tmdb, !seasons.isEmpty, Store.shared.useADB {
+                    EpisodesView(show: id, seasons: seasons, busy: busy) { e in
+                        Haptics.click()
+                        play(e)
+                    }
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
@@ -386,7 +393,7 @@ struct TitlePage: View {
         .safeAreaInset(edge: .bottom) {
             Button {
                 Haptics.click()
-                play()
+                play(nil)
             } label: {
                 HStack(spacing: 10) {
                     if busy { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
@@ -483,6 +490,7 @@ struct TitlePage: View {
             rating = d["vote_average"] as? Double ?? 0
             genres = (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined(separator: " · ")
             if let m = d["runtime"] as? Int, m > 0 { facts = ["\(m) דק׳"] }
+            if kind == "tv" { seasons = Episodes.seasons(in: d) }
             if let n = d["number_of_seasons"] as? Int, n > 0 { facts = [n == 1 ? "עונה אחת" : "\(n) עונות"] }
         }
         if overview == nil, let en = await TMDB.get(path + "?language=en-US"),

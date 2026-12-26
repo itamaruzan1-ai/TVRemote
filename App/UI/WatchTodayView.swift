@@ -60,7 +60,7 @@ struct WatchTodayView: View {
                 }
             }
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m) }
+                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m, episode: $0, always: $0 != nil) }
                     .navigationTransition(.zoom(sourceID: zoomID, in: zoom))
             }
             .navigationDestination(for: String.self) { _ in MyListView(zoom: zoom, open: open) }

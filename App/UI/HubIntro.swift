@@ -42,7 +42,16 @@ struct HubIntro: View {
     @State private var finished = false
     @State private var beat = 0
 
-    private var duration: Double { still ? 0.34 : 1.65 }
+    @State private var layout = LogoLayout()
+
+    private var duration: Double {
+        if still { return 0.34 }
+        switch hub.id {
+        case "netflix": return 3.1
+        case "apple": return 2.35
+        default: return 1.65
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -50,7 +59,7 @@ struct HubIntro: View {
             TimelineView(.animation(paused: finished)) { clock in
                 let elapsed = start.map { clock.date.timeIntervalSince($0) } ?? 0
                 let t = min(1, max(0, elapsed / duration))
-                let grow = still || from == nil ? 1 : 1 - pow(1 - min(1, t / 0.25), 3)
+                let grow = still || from == nil ? 1 : 1 - pow(1 - min(1, elapsed / 0.41), 3)
                 let fade = still || from == nil ? smooth(t, 0, 0.17) : 1
                 stage(page, grow, t)
                     .opacity(fade * (1 - smooth(t, still ? 0.5 : 0.83, 1)))
@@ -65,6 +74,7 @@ struct HubIntro: View {
         .task(id: still) {
             guard !finished else { return }
             image = HubMarks.shared.images[hub.id]
+            layout = still ? LogoLayout() : LogoLayout(hub.id, image: image)
             start = Date()
             do {
                 if still {
@@ -93,7 +103,7 @@ struct HubIntro: View {
         let rect = local ?? CGRect(origin: .zero, size: page.size)
         let w = max(1, rect.width + (page.width - rect.width) * grow)
         let h = max(1, rect.height + (page.height - rect.height) * grow)
-        let scene = IntroScene(hub.id, t, still, hasLogo: image != nil)
+        let scene = IntroScene(hub.id, t, still, hasLogo: image != nil, layout: layout)
         let unit = min(page.width / 390, page.height / 450)
         return ZStack {
             Color.black
@@ -124,33 +134,166 @@ struct HubIntro: View {
                   y: rect.midY + (page.height / 2 - rect.midY) * grow)
     }
 
-    private func mark(_ scene: IntroScene) -> some View {
-        let ink = Color(introRGB: scene.ink)
-        return Group {
+    private var template: some View {
+        Group {
             if let image {
                 Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+            } else if hub.id == "apple" {
+                HStack(spacing: 6) {
+                    Image(systemName: "apple.logo")
+                    Text("tv")
+                }.font(.system(size: 82, weight: .semibold))
             } else {
                 Text(hub.title).font(.system(size: 44, weight: .heavy))
                     .minimumScaleFactor(0.55).lineLimit(1)
             }
         }
-        .foregroundStyle(ink)
         .frame(width: 224, height: 112)
-        .mask {
-            if let lower = scene.lowerWipe {
-                VStack(spacing: 0) {
-                    reveal(scene.wipe).frame(height: 62)
-                    reveal(lower).frame(height: 50)
+    }
+
+    @ViewBuilder private func mark(_ scene: IntroScene) -> some View {
+        if !scene.panes.isEmpty {
+            ZStack {
+                ForEach(scene.panes.indices, id: \.self) { index in
+                    pane(scene.panes[index])
                 }
-            } else {
-                reveal(scene.wipe)
             }
+            .frame(width: 224, height: 112)
+        } else {
+            template.foregroundStyle(Color(introRGB: scene.ink))
+                .mask {
+                    if let lower = scene.lowerWipe {
+                        VStack(spacing: 0) {
+                            reveal(scene.wipe).frame(height: layout.split)
+                            reveal(lower).frame(height: 112 - layout.split)
+                        }
+                    } else {
+                        reveal(scene.wipe)
+                    }
+                }
         }
+    }
+
+    private func pane(_ pane: IntroScene.Pane) -> some View {
+        let gradient = LinearGradient(colors: pane.colors.map { Color(introRGB: $0) },
+                                      startPoint: .topLeading, endPoint: .bottomTrailing)
+        return template.foregroundStyle(gradient)
+            .mask(alignment: .leading) {
+                Rectangle().frame(width: 224 * pane.width).offset(x: 224 * pane.left)
+            }
+            .rotation3DEffect(.degrees(pane.angle), axis: (x: 0, y: 1, z: 0),
+                              anchor: UnitPoint(x: pane.left + pane.width / 2, y: 0.5), perspective: 0.65)
+            .offset(x: pane.offset)
+            .opacity(pane.opacity)
+            .blendMode(.plusLighter)
     }
 
     private func reveal(_ edge: Double) -> some View {
         LinearGradient(colors: [.white, .clear], startPoint: UnitPoint(x: edge - 0.16, y: 0),
                        endPoint: UnitPoint(x: edge, y: 0))
+    }
+}
+
+// Measure the same template used by scaledToFit once, before starting the clock.
+private extension LogoLayout {
+    init(_ id: String, image: UIImage?) {
+        self.init()
+        guard ["apple", "disney", "prime"].contains(id), let cg = image?.cgImage,
+              cg.width > 0, cg.height > 0 else { return }
+        let w = 360
+        let h = Int((Double(w * cg.height) / Double(cg.width)).rounded())
+        guard (32...360).contains(h) else { return }
+        var pixels = [UInt8](repeating: 0, count: 4 * w * h)
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            let info = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: 4 * w, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: info) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        if rendered {
+            let alpha = stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+            self = LogoLayout(id, alpha, w, h)
+        }
+    }
+}
+
+private struct LogoLayout {
+    var track: [CGPoint] = []
+    var split = 62.0
+    var slices = [0.0...1.0]
+
+    init() {}
+
+    init(_ id: String, _ pixels: [UInt8], _ w: Int, _ h: Int) {
+        let fit = min(224.0 / Double(w), 112.0 / Double(h))
+        func covered(_ x: Int, _ y: Int) -> Bool { pixels[y * w + x] > 48 }
+        if id == "apple" {
+            // Only separate the glyphs where the artwork has genuine clear space.
+            var groups: [ClosedRange<Double>] = []
+            var start: Int?
+            for x in 0...w {
+                if x < w && (0..<h).contains(where: { covered(x, $0) }) {
+                    if start == nil { start = x }
+                } else if let first = start {
+                    let lo = 0.5 + Double(first - w / 2 - 1) * fit / 224
+                    let hi = 0.5 + Double(x - w / 2 + 1) * fit / 224
+                    groups.append(max(0, lo)...min(1, hi))
+                    start = nil
+                }
+            }
+            if (2...4).contains(groups.count) { slices = groups }
+            return
+        }
+
+        // Follow the connected stroke from the crown outwards. At the arrow,
+        // stay on the smile instead of jumping to the separate arrowhead.
+        let top = id == "disney"
+        let mid = w / 2
+        let rows = top ? Array(0..<h) : Array((0..<h).reversed())
+        guard let seed = rows.first(where: { covered(mid, $0) }) else { return }
+        func walk(_ step: Int) -> [CGPoint] {
+            var result: [CGPoint] = []
+            var y = seed
+            var x = mid
+            while (0..<w).contains(x) {
+                let reach = max(3, w / 55)
+                let range = max(0, y - reach)...min(h - 1, y + reach)
+                guard let pixel = range.filter({ covered(x, $0) }).min(by: { abs($0-y) < abs($1-y) }) else { break }
+                var lo = pixel, hi = pixel
+                while lo > 0 && covered(x, lo - 1) { lo -= 1 }
+                while hi + 1 < h && covered(x, hi + 1) { hi += 1 }
+                guard hi - lo < h / 4 else { break }
+                y = (lo + hi) / 2
+                let px = (Double(x) + 0.5 - Double(w) / 2) * fit
+                let py = (Double(lo + hi + 1 - h) / 2) * fit
+                result.append(CGPoint(x: px, y: py))
+                x += step
+            }
+            return result
+        }
+        let left = walk(-1), right = walk(1)
+        guard let first = left.last, let last = right.last, let center = left.first,
+              last.x - first.x > 55 else { return }
+        let sign = top ? 1.0 : -1.0
+        guard (first.y - center.y) * sign > 4, (last.y - center.y) * sign > 4 else { return }
+        track = Array(left.reversed()) + right.dropFirst()
+        if !top {
+            let gap = (h / 3...2 * h / 3).reversed().first { row in
+                !(w / 5...4 * w / 5).contains { covered($0, row) }
+            }
+            split = 56 + (Double(gap ?? h / 2) - Double(h) / 2) * fit
+        }
+    }
+
+    func point(_ fraction: Double) -> CGPoint? {
+        guard track.count > 1 else { return nil }
+        let x = min(1, max(0, fraction)) * Double(track.count - 1)
+        let i = min(Int(x), track.count - 2)
+        let a = track[i], b = track[i + 1]
+        let u = x - Double(i)
+        return CGPoint(x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u)
     }
 }
 
@@ -163,9 +306,11 @@ private func smooth(_ t: Double, _ a: Double, _ b: Double) -> Double {
 private struct IntroScene {
     enum Light {
         case glow(CGPoint, Double, Int, Double)
+        case shade([CGPoint], CGPoint, CGPoint, [Int], Double)
         case path([CGPoint], Double, Int, Double)
     }
 
+    var panes: [Pane] = []
     var lights: [Light] = []
     var ink = 0xffffff
     var alpha = 1.0
@@ -173,7 +318,7 @@ private struct IntroScene {
     var wipe = 1.2
     var lowerWipe: Double?
 
-    init(_ id: String, _ t: Double, _ still: Bool, hasLogo: Bool) {
+    init(_ id: String, _ t: Double, _ still: Bool, hasLogo: Bool, layout: LogoLayout) {
         if id == "hulu" { ink = 0x1ce783 }
         if id == "mgm" { ink = 0xffdb8e }
         if still {
@@ -183,10 +328,10 @@ private struct IntroScene {
         alpha = smooth(t, 0.18, 0.44)
         switch id {
         case "netflix": ribbons(t)
-        case "disney": comet(t, hasLogo)
+        case "disney": comet(t, hasLogo, layout)
         case "hbo": iris(t)
-        case "apple": prism(t)
-        case "prime": smile(t, hasLogo)
+        case "apple": glass(t, layout)
+        case "prime": smile(t, hasLogo, layout)
         case "paramount": stars(t)
         case "hulu": pulse(t)
         case "mgm": gold(t)
@@ -210,52 +355,98 @@ private struct IntroScene {
         line([CGPoint(x: p.x, y: p.y - size), CGPoint(x: p.x, y: p.y + size)], 1, 0xffffff, 0.9)
     }
 
-    // Three overlapping strips pull tight into an N, then fly past the camera.
+    // A folded ribbon. The back faces darken where they pass underneath the
+    // diagonal. The bottom edge follows a shallow curve across all three faces.
     private mutating func ribbons(_ t: Double) {
         alpha = 0
-        let rush = pow(smooth(t, 0.53, 0.88), 3)
-        let z = 1 + 11 * rush
-        let red = 1 - smooth(t, 0.61, 0.77)
-        glow(0, 0, 205, 0x930014, 0.29 * red)
-        let strips = [(-36.0, 74.0, -36.0, -74.0, 0.10, 0xb20710),
-                      (36.0, 74.0, 36.0, -74.0, 0.32, 0xb20710),
-                      (-36.0, -74.0, 36.0, 74.0, 0.21, 0xf00819)]
-        for (x, y, X, Y, delay, color) in strips {
-            let p = smooth(t, delay, delay + 0.16)
-            guard p > 0 else { continue }
-            let end = x + (X - x) * p
-            let bottom = y + (Y - y) * p
-            let quad = [CGPoint(x: (x - 17) * z, y: y * z), CGPoint(x: (x + 17) * z, y: y * z),
-                        CGPoint(x: (end + 17) * z, y: bottom * z), CGPoint(x: (end - 17) * z, y: bottom * z)]
-            lights.append(.path(quad, 0, color, red))
-            line([quad[1], quad[2]], 1.1 * z, 0xff645b, 0.62 * red)
+        let zoom = pow(smooth(t, 0.34, 0.57), 2.7)
+        let z = 1 + 12 * zoom
+        let opacity = 1 - smooth(t, 0.49, 0.59)
+        let focus = 26 * smooth(t, 0.35, 0.55)
+        func point(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: (x + focus) * z, y: y * z)
         }
-        let colors = [0xff0838, 0xfa5023, 0xffba43, 0xff0a24, 0xe50281, 0x7920ef, 0x016bff, 0x0daaff]
-        let spread = smooth(t, 0.57, 0.97)
-        guard spread > 0 else { return }
-        for i in 0..<76 {
-            let n = Double(i) - 37.5
-            let x = n * (0.8 + 14 * spread)
-            let band = i / 10
-            let c = colors[i % 6 == 0 ? (band + 2) % colors.count : band]
-            let intensity = 0.55 + 0.42 * sin(Double(i) * 39.7)
-            let strength = smooth(t, 0.57, 0.74) * intensity
-            let beam = [CGPoint(x: x, y: -560), CGPoint(x: x, y: 560)]
-            line(beam, 15, c, strength * 0.21)
-            line(beam, 1 + 5 * intensity, c, strength)
+        func base(_ x: Double) -> Double { 68 + 4 * x * x / 1681 }
+        let rise = smooth(t, 0.045, 0.19)
+        let fold = smooth(t, 0.135, 0.29)
+        let finish = smooth(t, 0.235, 0.37)
+        if opacity > 0 {
+            for face in [0, 1, 2] {
+                let diagonal = face == 2
+                let p = [rise, finish, fold][face]
+                guard p > 0 else { continue }
+                let x = face == 1 ? 15.0 : -41.0
+                func edge(_ u: Double, _ progress: Double) -> CGPoint {
+                    let a = x + 26 * u
+                    let b = diagonal ? a + 56 : a
+                    let y = diagonal ? -72 + (base(b) + 72) * progress : base(a) - (base(a) + 72) * progress
+                    return point(a + (b - a) * progress, y)
+                }
+                let top = (0...10).map { edge(Double($0) / 10, 0) }
+                let bottom = (0...10).map { edge(1 - Double($0) / 10, p) }
+                let colors: [Int]
+                let start: CGPoint, end: CGPoint
+                if diagonal {
+                    colors = [0xf8111d, 0xe80612, 0xef0613, 0xe10711, 0xfe1620]
+                    start = point(-13, 0)
+                    end = point(9.4, -8.8)
+                } else {
+                    colors = [0xb1060f, 0xb20710, 0xb0060f, 0xa8050d, 0x8e050b, 0x590307, 0x210003]
+                    let side = face == 0 ? -1.0 : 1.0
+                    start = point(51 * side, -15 * side)
+                    end = point(10 * side, -6 * side)
+                }
+                lights.append(.shade(top + bottom, start, end, colors, opacity))
+                // Fine filaments catch different amounts of light as the camera approaches.
+                for i in 0..<32 {
+                    let u = (Double(i) + 0.5) / 32
+                    let noise = sin(Double(i) * 71.31)
+                    let shine = (0.065 + 0.12 * zoom) * abs(noise) * opacity
+                    line([edge(u, 0), edge(u, p)], (0.26 + 0.17 * noise) * z,
+                         noise > 0 ? 0xff8577 : 0x300000, shine)
+                }
+            }
+        }
+
+        // Light develops inside the red upright, then separates into irregular
+        // groups at different depths. Hold the spectrum before the final drift.
+        let open = smooth(t, 0.455, 0.66)
+        guard open > 0 else { return }
+        let drift = smooth(t, 0.60, 1)
+        let colors = [0x5123fa, 0x126cff, 0xff3759, 0xff9628, 0xffce73, 0xf52909,
+                      0xef0018, 0xe60049, 0x9c16b6, 0x0064ff, 0x25cbff, 0x195aff, 0xc327da]
+        for i in 0..<117 {
+            let n = Double(i - 58)
+            let seed = Double(i) * 45.83
+            let depth = 0.5 + 0.5 * sin(seed * 0.72)
+            let lane = n + 1.5 * sin(n * 0.42) + 0.39 * cos(seed)
+            let x = lane * (0.36 + 3.6 * open + drift * (1.85 + depth))
+            let y = 640.0
+            let color = colors[i / 9]
+            let intensity = pow(0.5 + 0.5 * sin(seed), 2)
+            let strength = smooth(t, 0.455 + 0.06 * depth, 0.60 + 0.05 * depth)
+            let a = strength * (0.18 + 0.82 * intensity)
+            let beam = [CGPoint(x: x, y: -y), CGPoint(x: x, y: y)]
+            let width = (0.4 + 4.2 * depth * depth) * (0.45 + open)
+            line(beam, width * 5, color, 0.09 * a)
+            line(beam, width * 2, color, 0.22 * a)
+            line(beam, width, color, a)
+            if intensity > 0.8 { line(beam, 0.65, 0xfff4eb, 0.68 * a) }
         }
     }
 
-    private mutating func comet(_ t: Double, _ hasLogo: Bool) {
+    private mutating func comet(_ t: Double, _ hasLogo: Bool, _ layout: LogoLayout) {
         glow(15, 100, 610, 0x05499b, 0.89)
         glow(55, -92, 230, 0x008398, 0.42)
         let p = smooth(t, 0.14, 0.71)
         let tail = 1 - smooth(t, 0.62, 0.83)
         // The image already contains its arch. Trace it with light instead of adding another.
         if hasLogo {
-            let tip = CGPoint(x: -61 + 143 * p, y: -26 - 160 * p * (1 - p) + 25 * p)
-            spark(tip, 14 * tail, 0x5cfaff)
             wipe = 0.30 + 0.71 * p + 0.19 * smooth(t, 0.59, 0.73)
+            if let tip = layout.point(p) {
+                wipe = max(wipe, 0.60 + tip.x / 224)
+                spark(tip, 13 * tail * smooth(t, 0.14, 0.21), 0x5cfaff)
+            }
             return
         }
         func point(_ u: Double) -> CGPoint {
@@ -284,18 +475,43 @@ private struct IntroScene {
         scale = 0.36 + 0.64 * smooth(t, 0.11, 0.56)
     }
 
-    private mutating func prism(_ t: Double) {
-        let x = -150 + 300 * smooth(t, 0.12, 0.72)
-        let a = smooth(t, 0.09, 0.28) * (1 - smooth(t, 0.48, 0.83))
-        glow(x - 28, -14, 143, 0x5f6eff, 0.53 * a)
-        glow(x + 28, 14, 130, 0xff7d97, 0.44 * a)
-        glow(x, 0, 98, 0xc0faff, 0.83 * a)
-        glow(0, 0, 180, 0x58637f, 0.24)
-        wipe = 1.2 * smooth(t, 0.12, 0.72)
-        scale = 1.14 - 0.14 * smooth(t, 0.1, 0.8)
+    struct Pane {
+        let left, width, angle, offset, opacity: Double
+        let colors: [Int]
     }
 
-    private mutating func smile(_ t: Double, _ hasLogo: Bool) {
+    // Successive glass silhouettes turn on the same spindle for each glyph.
+    // Their edges fan out in colour and register as one white logo at rest.
+    private mutating func glass(_ t: Double, _ layout: LogoLayout) {
+        let palettes = [
+            [0x09f09e, 0xa2ef3e, 0xff9224], [0x20c8ff, 0x078bff, 0x7323ff],
+            [0xff7c11, 0xff2c07, 0xcf0826], [0xfd186c, 0x9b0fff, 0x1849ff],
+            [0x035fff, 0x1bf6ff, 0x20de81], [0xffef5e, 0xff4a1a, 0xf01587],
+            [0xffffff, 0xffffff, 0xffffff]
+        ]
+        alpha = smooth(t, 0.055, 0.21)
+        scale = 1.23 - 0.23 * smooth(t, 0.09, 0.76)
+        for (index, bounds) in layout.slices.enumerated() {
+            let delay = Double(index) * 0.041
+            let energy = smooth(t, 0.06 + delay, 0.27 + delay) * (1 - smooth(t, 0.42 + delay, 0.68 + delay))
+            let center = 112 * (bounds.lowerBound + bounds.upperBound - 1)
+            glow(center, 0, 94, index == 0 ? 0x0badee : 0xcf127d, 0.17 * energy)
+            for layer in palettes.indices {
+                let lead = Double(layer) / 6
+                let start = 0.045 + delay + 0.135 * (1 - lead)
+                let p = smooth(t, start, start + 0.49)
+                let angle = -106 * (1 - p)
+                let offset = (lead - 0.5) * 42 * energy
+                let front = layer == 6
+                let a = front ? smooth(t, 0.39 + delay, 0.67 + delay) : energy * (0.21 + 0.18 * lead)
+                guard a > 0 else { continue }
+                panes.append(Pane(left: bounds.lowerBound, width: bounds.upperBound - bounds.lowerBound,
+                                  angle: angle, offset: offset, opacity: a, colors: palettes[layer]))
+            }
+        }
+    }
+
+    private mutating func smile(_ t: Double, _ hasLogo: Bool, _ layout: LogoLayout) {
         glow(0, 85, 510, 0x0062bc, 0.92)
         glow(0, 45, 170, 0x009bff, 0.5)
         let p = smooth(t, 0.27, 0.64)
@@ -303,9 +519,11 @@ private struct IntroScene {
         if hasLogo {
             // Reveal the word first, then the smile in the bottom of the image.
             wipe = 1.2 * smooth(t, 0.11, 0.39)
-            lowerWipe = 0.23 + 0.97 * p
-            let tip = CGPoint(x: -58 + 117 * p, y: 8 + 87 * p * (1 - p) + 4 * p)
-            spark(tip, 12 * a * smooth(t, 0.27, 0.37), 0x41ccff)
+            if let tip = layout.point(p) {
+                let edge = 0.59 + tip.x / 224
+                lowerWipe = edge * smooth(t, 0.24, 0.31) + 0.55 * smooth(t, 0.56, 0.7)
+                spark(tip, 12 * a * smooth(t, 0.27, 0.37), 0x41ccff)
+            }
             return
         }
         let curve = (0...42).map { i -> CGPoint in
@@ -398,6 +616,12 @@ private extension IntroScene {
                 let gradient = Gradient(colors: [color.opacity(alpha), color.opacity(0)])
                 context.fill(Path(ellipseIn: bounds), with: .radialGradient(gradient, center: center,
                                                                             startRadius: 0, endRadius: r))
+            case let .shade(points, start, end, colors, alpha):
+                var path = Path()
+                path.addLines(points)
+                path.closeSubpath()
+                let gradient = Gradient(colors: colors.map { Color(introRGB: $0).opacity(alpha) })
+                context.fill(path, with: .linearGradient(gradient, startPoint: start, endPoint: end))
             case let .path(points, width, rgb, alpha):
                 var path = Path()
                 path.addLines(points)

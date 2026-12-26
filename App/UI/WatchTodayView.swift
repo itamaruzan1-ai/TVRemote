@@ -657,7 +657,7 @@ private struct DiscoverView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(zip(r.items, r.places)), id: \.0.id) { m, n in
-                        HStack(alignment: .top, spacing: 4) {      // beside the poster, so that no digit is cut
+                        HStack(alignment: .top, spacing: -18) {      // a little of the digit is behind the poster
                             tile(m, in: r.id, width: 116).zIndex(1)
                             OutlineNumber(number: n, height: 112).padding(.top, 58)
                         }
@@ -797,10 +797,10 @@ private struct Showcase: View {
         .buttonStyle(TileStyle())
         .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
         .background(alignment: .bottomLeading) {
-            // Whole, between its poster and the next one; the last has the free side to itself.
-            let tall = min(130, 130 * (place > 9 ? 112 : 82) / max(1, OutlineNumber.width(place, height: 130)))
+            // A little of it is behind its own poster; the rest fits before the next one.
+            let tall = min(150, 150 * (place > 9 ? 136 : 106) / max(1, OutlineNumber.width(place, height: 150)))
             OutlineNumber(number: place, height: tall)
-                .offset(x: -5 - OutlineNumber.width(place, height: tall), y: -8)
+                .offset(x: 24 - OutlineNumber.width(place, height: tall), y: -8)
         }
         .accessibilityLabel("מקום \(place), \(c.match.title)")
     }

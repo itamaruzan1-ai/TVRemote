@@ -10,6 +10,7 @@ struct TVRemoteWidgets: WidgetBundle {
         PlayingLiveActivity()
         PlayingWidget()
         TonightWidget()
+        PlayingControl()
     }
 }
 

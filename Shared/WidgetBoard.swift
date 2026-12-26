@@ -48,7 +48,7 @@ struct WidgetBoard: Codable, Equatable {
 
     var next: Next? { [series, movie].compactMap { $0 }.max { $0.date < $1.date } }
 
-    static let playing = "TVPlaying", tonight = "TVTonight"
+    static let playing = "TVPlaying", tonight = "TVTonight", control = "TVPlayingControl"
     private static var url: URL? { PlayingAttributes.file("board.json") }
 
     static func load() -> WidgetBoard {
@@ -65,6 +65,22 @@ struct WidgetBoard: Codable, Equatable {
     static var page: Int {
         get { UserDefaults(suiteName: SharedGroup.name)?.integer(forKey: "boardPage") ?? 0 }
         set { UserDefaults(suiteName: SharedGroup.name)?.set(newValue, forKey: "boardPage") }
+    }
+}
+
+/// The tile in Control Center. Runs inside the app, like the other keys.
+struct SetPlayingIntent: SetValueIntent, AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "נגינה או השהיה בטלוויזיה"
+    static var isDiscoverable: Bool = false
+
+    @Parameter(title: "מתנגן")
+    var value: Bool
+
+    func perform() async throws -> some IntentResult {
+        #if !WIDGET_EXTENSION
+        await ControlBridge.setPlaying(value)
+        #endif
+        return .result()
     }
 }
 

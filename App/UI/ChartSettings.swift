@@ -9,7 +9,10 @@ struct ChartSettings: View {
     var body: some View {
         Form {
             Section {
-                TextField("API Key", text: $key)
+                if key.isEmpty {
+                    Label("המפתח שלך מובנה באפליקציה ✓", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                }
+                TextField("מפתח אחר (רשות)", text: $key)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.footnote.monospaced())
@@ -18,7 +21,7 @@ struct ChartSettings: View {
             } header: {
                 Text("מפתח")
             } footer: {
-                Text("נרשמים באתר, מעתיקים את המפתח ומדביקים כאן. הוא נשמר רק בטלפון. התוכנית החינמית נותנת 1,000 בקשות בחודש, והאפליקציה מבקשת כל דירוג פעם ביום.\nבלי מפתח מוצגים עשרת הפופולריים לפי TMDB.")
+                Text("אין צורך לעשות כלום. אם המפתח המובנה יפסיק לעבוד, אפשר להוציא חדש באתר ולהדביק כאן. התוכנית החינמית נותנת 1,000 בקשות בחודש, והאפליקציה מבקשת כל דירוג פעם ביום.\nכשאין דירוג מוצגים עשרת הפופולריים לפי TMDB.")
             }
             Section {
                 Button {

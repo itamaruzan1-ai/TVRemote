@@ -1,12 +1,16 @@
 import Foundation
 
 /// The top tens the streaming services publish themselves, from the Streaming Availability API (movieofthenight.com).
-/// The key is free and personal: it is typed in the settings and stays on the phone.
+/// The owner's free key is built in, by his choice; another one can be typed in the settings.
 /// A free key allows 1,000 questions a month, so each list is asked for once a day.
 actor TopCharts {
     static let shared = TopCharts()
     static let keyName = "topChartsKey"
-    static var key: String { (UserDefaults.standard.string(forKey: keyName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static let builtIn = "motn-key-v4-y7v1mnv12moVLdz8TrKkfXBnRSQzR3a5"
+    static var key: String {
+        let typed = (UserDefaults.standard.string(forKey: keyName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? builtIn : typed
+    }
 
     struct Entry: Codable, Sendable { let place: Int; let tmdb: Int }
     struct Chart: Codable, Sendable {

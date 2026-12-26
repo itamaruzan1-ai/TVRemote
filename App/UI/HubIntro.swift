@@ -18,11 +18,17 @@ final class HubMarks: ObservableObject {
     func load() async {
         guard !asked else { return }
         asked = true
-        for h in Hub.all {
-            guard let place = Self.places[h.id],
-                  let url = await Taste.shared.brandLogo(Hub.Brand(id: h.id, title: h.title, logo: place)),
-                  let image = await Pictures.shared.load(url) else { continue }
-            images[h.id] = image
+        // All together, so that a logo is ready before its service is opened.
+        await withTaskGroup(of: (String, UIImage?).self) { group in
+            for h in Hub.all {
+                guard let place = Self.places[h.id] else { continue }
+                let id = h.id, brand = Hub.Brand(id: h.id, title: h.title, logo: place)
+                group.addTask { @MainActor in
+                    guard let url = await Taste.shared.brandLogo(brand) else { return (id, nil) }
+                    return (id, await Pictures.shared.load(url))
+                }
+            }
+            for await (id, image) in group { if let image { images[id] = image } }
         }
         if images.isEmpty { asked = false }         // no net: another time
     }

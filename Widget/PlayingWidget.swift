@@ -42,10 +42,12 @@ struct PlayingLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        TitleMark(state: s)
-                        if let sub = s.subtitle { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        // A movie has the place to itself; an episode shares it with its number. Together 52 points
+                        // at most: with more, the island passes its limit and the keys below are cut.
+                        TitleMark(state: s, height: s.series ? 32 : 48, lines: s.series ? 1 : 2)
+                        if s.series, let sub = s.subtitle { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, s.series ? 4 : 2)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 5) {
@@ -136,6 +138,8 @@ private struct PosterView: View {
 /// The logo of the title, or its name when there is none.
 private struct TitleMark: View {
     let state: PlayingAttributes.ContentState
+    let height: CGFloat
+    let lines: Int
 
     private var logo: UIImage? {
         guard let n = state.logoFile, let u = PlayingAttributes.file(n), let d = try? Data(contentsOf: u) else { return nil }
@@ -144,11 +148,12 @@ private struct TitleMark: View {
 
     var body: some View {
         if let logo {
+            let k = min(1, height / max(1, logo.size.height))
             Image(uiImage: logo).resizable().aspectRatio(contentMode: .fit)
-                .frame(maxWidth: logo.size.width, maxHeight: logo.size.height)
+                .frame(maxWidth: logo.size.width * k, maxHeight: logo.size.height * k)
                 .accessibilityLabel(state.title)
         } else {
-            Text(state.title).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+            Text(state.title).font(.headline).lineLimit(lines).multilineTextAlignment(.center).minimumScaleFactor(0.75)
         }
     }
 }

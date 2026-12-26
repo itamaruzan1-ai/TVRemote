@@ -169,7 +169,7 @@ private final class PosterArt: ObservableObject {
     }
 }
 
-/// Popcorn bursts out from behind the poster and piles up below while the TV gets ready.
+/// Popcorn bursts out from behind the poster while the TV gets ready.
 /// When the movie really plays, the poster turns once, grows, and lands on "now playing" in the remote.
 private struct LaunchShow: View {
     let match: MediaMatch
@@ -274,7 +274,7 @@ private struct LaunchShow: View {
         let cover = 1 - Self.clamp(land * 1.25)
 
         ZStack {
-            Color.black.opacity((e > 0 ? Self.mix(0.92, 1, Self.clamp(e / 0.3)) : 0.92) * cover)
+            Color.black.opacity(cover)
             RadialGradient(colors: [Color(red: 0.75, green: 0.1, blue: 0.12).opacity(0.5), .clear],
                            center: .init(x: 0.5, y: 0.4), startRadius: 10, endRadius: 380)
                 .opacity((1 - Self.clamp((e - 0.2) / 0.8)) * cover)
@@ -401,8 +401,7 @@ private struct LaunchShow: View {
     }
 }
 
-/// Kernels fly out in bursts from behind the poster. Each one falls to its own place in the pile and
-/// stays there. All of it is behind the poster: nothing ever covers the picture.
+/// Kernels fly out in bursts from behind the poster and fall off the screen. All of it is behind the poster: nothing ever covers the picture.
 private struct PopcornStorm: View {
     let start: Date
     let stop: Date?
@@ -425,8 +424,8 @@ private struct PopcornStorm: View {
     private func random(_ i: Int, _ salt: Double) -> Double { Self.random(i, salt, Self.seed(start)) }
 
     /// Roughly every 0.3 s for six seconds, then calmer.
-    static func time(ofWave w: Int) -> Double { w < 20 ? Double(w) * 0.3 : 6 + Double(w - 20) * 0.7 }
-    private static func waves(until t: Double) -> Int { t < 0 ? 0 : t < 6 ? Int(t / 0.3) + 1 : 21 + Int((t - 6) / 0.7) }
+    static func time(ofWave w: Int) -> Double { w < 20 ? Double(w) * 0.3 : 6 + Double(w - 20) * 0.4 }
+    private static func waves(until t: Double) -> Int { t < 0 ? 0 : t < 6 ? Int(t / 0.3) + 1 : 21 + Int((t - 6) / 0.4) }
 
     /// When the k-th kernel sets out toward the glass, and how long it takes. Never evenly spaced.
     static func glass(_ k: Int, seed: Double) -> (launch: Double, flight: Double) {
@@ -440,7 +439,7 @@ private struct PopcornStorm: View {
             guard t > 0 else { return }
             let kernels = KernelArt.images.map { ctx.resolve(Image(uiImage: $0)) }
             let waves = Self.waves(until: min(t, last))
-            pile(ctx, size, t, last, waves, kernels)
+            shower(ctx, size, t, last, waves, kernels)
             atGlass(ctx, size, t, last, kernels)
         }
         .allowsHitTesting(false)
@@ -472,38 +471,28 @@ private struct PopcornStorm: View {
         }
     }
 
-    private func pile(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
-                      _ kernels: [GraphicsContext.ResolvedImage]) {
-        let gravity = size.height * 1.6
-        let perRow = max(12, Int(size.width / 23))
+    /// Up from behind the poster, spread to the sides, and down off the bottom of the screen.
+    private func shower(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
+                        _ kernels: [GraphicsContext.ResolvedImage]) {
+        let gravity = size.height * 1.35
         let count = waves * Self.perWave
-        for i in max(0, count - 400)..<max(count, 0) {
+        for i in max(0, count - 12 * Self.perWave)..<max(count, 0) {        // older ones are long gone
             // Some bursts come early, some late, and kernels of one burst don't leave in line.
             let wave = i / Self.perWave
             let launch = Self.time(ofWave: wave) + 0.16 * random(wave, 32) + 0.2 * pow(random(i, 33), 1.6)
             let s = t - launch
             guard random(i, 31) > 0.33, s > 0, launch <= last else { continue }
-            let across = random(i, 4)
-            let mound = 0.5 + 0.5 * sin(across * .pi)               // higher in the middle
-            let to = CGPoint(x: 10 + (size.width - 20) * across,
-                             y: size.height - 8 - (Double(min(i / perRow, 9)) * 17 + 8 * random(i, 7)) * mound)
-            let flight = 0.85 + 0.85 * random(i, 1)                 // low and quick, or high and slow
-            let u = min(s, flight)
-            let up = (origin - to.y + 0.5 * gravity * flight * flight) / flight
-            var y = origin - up * u + 0.5 * gravity * u * u
-            let landed = s - flight
-            if landed > 0, landed < 0.24 { y -= 7 * sin(landed / 0.24 * .pi) }      // one small bounce
+            let up = size.height * (0.45 + 0.6 * random(i, 3))
+            let y = origin - up * s + 0.5 * gravity * s * s
+            guard y < size.height + 40 else { continue }
             var c = ctx
-            c.translateBy(x: size.width / 2 + (to.x - size.width / 2) * u / flight, y: y)
-            c.rotate(by: .degrees(1080 * (random(i, 5) - 0.5) * u))
-            let far = i % 4 == 0                                    // some are small and further away
-            let scale = far ? 0.5 + 0.15 * random(i, 6) : 0.8 + 0.45 * random(i, 6)
+            c.translateBy(x: size.width * (0.5 + (random(i, 4) - 0.5) * 0.9 * s), y: y)
+            c.rotate(by: .degrees(1080 * (random(i, 5) - 0.5) * s))
+            let scale = 0.7 + 0.7 * random(i, 6)
             c.scaleBy(x: scale, y: scale)
-            if far { c.opacity = 0.8 }
             c.draw(kernels[i % 3], in: KernelArt.small)
         }
     }
-
 }
 
 /// One small burst from behind the poster on the question card, then it is quiet.
@@ -542,40 +531,17 @@ private struct PopcornPop: View {
     }
 }
 
-/// Three popped kernels, shaded like the real thing. Drawn once and reused, so hundreds of them stay cheap.
+/// Three plain kernels in cream and butter. Drawn once and reused, so hundreds of them stay cheap.
 private enum KernelArt {
     /// The usual size, and the one for kernels that come close; both around the point they are drawn at.
     static let small = CGRect(x: -20, y: -20, width: 40, height: 40)
     static let large = CGRect(x: -80, y: -80, width: 160, height: 160)
 
-    private struct Blob {
-        let x, y, rx, ry, turn: CGFloat
-        init(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ turn: CGFloat) {
-            self.x = x; self.y = y; self.rx = rx; self.ry = ry; self.turn = turn * .pi / 180
-        }
-    }
-
-    /// Back to front, on a 40-point field around its center.
-    private static let blobs: [[Blob]] = [
-        [Blob(3, 9, 6, 4.8, 15), Blob(9.5, 3, 5.2, 6.2, -20), Blob(-4, 5, 8.5, 6.4, 28), Blob(6, -5, 8.4, 6.2, 38), Blob(-10, -2, 4.8, 5.6, 10), Blob(-4, -7.5, 6.6, 7.6, -28), Blob(3.5, 2.5, 5.2, 4.4, -30)],
-        [Blob(-6, 8, 5.4, 4.8, -20), Blob(5.5, 6.5, 8.2, 5.6, -22), Blob(-9.5, 0, 5.6, 6.6, 18), Blob(11, -1.5, 4.4, 5.2, 0), Blob(4, -7, 7.2, 7.8, 30), Blob(-4.5, -6, 6.2, 5, -35), Blob(-1.5, 1.5, 6.6, 4.8, 22)],
-        [Blob(7, 7, 5.2, 4.6, 30), Blob(-3, 7.5, 6.6, 5.2, -12), Blob(10, 0, 5.4, 6.8, -12), Blob(-8.5, 1.5, 6.6, 5, 40), Blob(-6, -7, 5.4, 5.8, 12), Blob(2.5, -6, 8.6, 6.6, -24), Blob(1.5, 2.5, 4.6, 5.4, 15)],
-    ]
-    /// The bit of brown shell that shows in the crease.
-    private static let shells: [Blob] = [Blob(-2.5, 0.5, 2.6, 1.5, -35), Blob(4.5, 0.8, 2.4, 1.4, 25), Blob(-3, -1, 2.5, 1.5, 70)]
-
     static let images: [UIImage] = (0..<3).map(draw)
 
-    private static func gradient(_ stops: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)]) -> CGGradient? {
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                   colors: stops.map { UIColor(red: $0.1, green: $0.2, blue: $0.3, alpha: $0.4).cgColor } as CFArray,
-                   locations: stops.map(\.0))
-    }
-
     private static func draw(_ kind: Int) -> UIImage {
-        let shade = gradient([(0, 0.48, 0.28, 0.08, 0.42), (1, 0.48, 0.28, 0.08, 0)])
-        let puff = gradient([(0, 1, 1, 0.98, 1), (0.45, 1, 0.975, 0.89, 1), (0.75, 0.985, 0.90, 0.69, 1), (1, 0.86, 0.67, 0.36, 1)])
-        let brown = gradient([(0, 0.80, 0.48, 0.16, 0.85), (0.7, 0.60, 0.32, 0.09, 0.7), (1, 0.60, 0.32, 0.09, 0)])
+        let cream = UIColor(red: 1, green: 0.96, blue: 0.82, alpha: 1)
+        let butter = UIColor(red: 1, green: 0.84, blue: 0.45, alpha: 1)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = false
@@ -583,47 +549,15 @@ private enum KernelArt {
             let c = r.cgContext
             c.translateBy(x: 80, y: 80)
             c.scaleBy(x: 4, y: 4)
-            func within(_ b: Blob, _ scale: CGFloat, _ body: () -> Void) {
-                c.saveGState()
-                c.translateBy(x: b.x, y: b.y)
-                c.rotate(by: b.turn)
-                c.scaleBy(x: b.rx * scale, y: b.ry * scale)
-                body()
-                c.restoreGState()
+            func dot(_ size: CGFloat, _ x: CGFloat, _ y: CGFloat, _ color: UIColor) {
+                color.setFill()
+                c.fillEllipse(in: CGRect(x: x - size / 2, y: y - size / 2, width: size, height: size))
             }
-            for (n, b) in blobs[kind].enumerated() {
-                if n == blobs[kind].count - 1, let brown {
-                    within(shells[kind], 1) {
-                        c.drawRadialGradient(brown, startCenter: CGPoint(x: -0.2, y: -0.3), startRadius: 0.1,
-                                             endCenter: .zero, endRadius: 1, options: [.drawsBeforeStartLocation])
-                    }
-                }
-                within(b, 1.1) {            // a soft shadow in the creases
-                    guard let shade else { return }
-                    let at = CGPoint(x: 0.05, y: 0.12)
-                    c.drawRadialGradient(shade, startCenter: at, startRadius: 0.72, endCenter: at, endRadius: 1,
-                                         options: [.drawsBeforeStartLocation])
-                }
-                within(b, 1) {
-                    guard let puff else { return }
-                    let path = CGMutablePath()
-                    for k in 0..<60 {       // not quite round
-                        let a = CGFloat(k) / 60 * 2 * .pi
-                        let radius = 1 + 0.07 * sin(3 * a + b.x) + 0.04 * sin(5 * a + b.y)
-                        let point = CGPoint(x: radius * cos(a), y: radius * sin(a))
-                        if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                    }
-                    path.closeSubpath()
-                    c.addPath(path)
-                    c.clip()
-                    // Light from the upper left, whichever way the puff is turned.
-                    let light = -125 * CGFloat.pi / 180 - b.turn
-                    let spot = CGPoint(x: 0.42 * cos(light), y: 0.42 * sin(light))
-                    c.drawRadialGradient(puff, startCenter: spot, startRadius: 0.05,
-                                         endCenter: CGPoint(x: spot.x * 0.3, y: spot.y * 0.3), endRadius: 1.12,
-                                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                }
-            }
+            dot(15, 1, 3, butter)
+            dot(16, -7, -2, cream)
+            dot(kind == 1 ? 18 : 14, 6, -5, cream)
+            if kind != 2 { dot(13, 0, -9, cream) }
+            dot(6, kind == 0 ? 2 : -3, 0, butter.withAlphaComponent(0.7))
         }
     }
 }

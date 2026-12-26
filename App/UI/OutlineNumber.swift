@@ -10,8 +10,7 @@ struct OutlineNumber: View {
 
     var body: some View {
         let p = path, box = p.boundingRect
-        p.fill(.black.opacity(0.35))
-            .overlay(p.stroke(.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineJoin: .miter)))
+        p.stroke(.white, style: StrokeStyle(lineWidth: 1.8, lineJoin: .miter))      // empty inside
             .frame(width: box.width, height: box.height)
             .accessibilityHidden(true)
     }

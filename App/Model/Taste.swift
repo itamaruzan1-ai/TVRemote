@@ -711,6 +711,19 @@ final class Taste: ObservableObject {
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
+    /// For the widget: movies and series in turn, by taste, or what is popular while the taste isn't known.
+    func tonight() async -> [Candidate] {
+        var lists: [[Candidate]] = []
+        for kind in [WatchKind.movie, .series] {
+            var list = lessons.contains { $0.0.type == kind.rawValue && $0.0.tmdb != nil && $0.1 > 0.2 } ? await rank(.all, kind) : []
+            if list.count < 8 { list += await hot(kind) }
+            let no = hidden
+            var once = Set<String>()
+            lists.append(list.filter { !no.contains($0.id) && once.insert($0.id).inserted })
+        }
+        return (0..<10).flatMap { i in lists.compactMap { i < $0.count ? $0[i] : nil } }
+    }
+
     /// What the world watches today, in order.
     func hot(_ kind: WatchKind) async -> [Candidate] {
         if let k = hotKept[kind], Date().timeIntervalSince(k.date) < 3 * 3600 { return k.items }

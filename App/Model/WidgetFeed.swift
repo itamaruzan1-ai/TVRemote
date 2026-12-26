@@ -1,0 +1,167 @@
+import UIKit
+import WidgetKit
+
+/// Keeps the home screen widgets up to date. It writes only when something really changed.
+@MainActor
+final class WidgetFeed {
+    static let shared = WidgetFeed()
+    private var board = WidgetBoard.load()
+    private let born = Date()
+    private var seen = false                                        // something played since the app opened
+    private var last: (item: NowPlayingItem, progress: Double)?
+    private var picking = false
+
+    // MARK: playing now, and where to go on
+
+    /// Called often, with whatever is known.
+    func playing(_ item: NowPlayingItem?) {
+        guard let item else {
+            // Just opened: the TV wasn't asked yet, so what the widget says may still be right.
+            guard seen || Date().timeIntervalSince(born) > 40 else { return }
+            if let l = last { last = nil; Task { await leftOff(l.item, l.progress) } }
+            if board.now != nil { board.now = nil; write() }
+            return
+        }
+        guard let p = NowPlaying.shared.playback, p.duration > 0 else { return }
+        seen = true
+        let playing = NowPlaying.shared.isPlaying
+        let progress = p.current / p.duration, end = Date().addingTimeInterval(p.duration - p.current)
+        if let l = last, l.item.key != item.key { Task { await leftOff(l.item, l.progress) } }
+        let first = last?.item.key != item.key
+        last = (item, progress)
+        var now = WidgetBoard.Now(title: item.title, subtitle: item.subtitle, playing: playing, start: end.addingTimeInterval(-p.duration), end: end,
+                                  progress: progress, left: Int(p.duration - p.current), series: item.isTV && item.episode != nil, file: board.now?.file)
+        if first || board.now?.title != item.title { now.file = nil }
+        if let old = board.now, old.title == now.title, old.subtitle == now.subtitle, old.playing == playing, old.series == now.series,
+           playing ? abs(old.end.timeIntervalSince(end)) < 45 : abs(old.left - now.left) < 45 { return }
+        board.now = now
+        board.starting = nil
+        write()
+        guard now.file == nil, let url = item.posterURL else { return }
+        let name = "w-now-\(item.tmdbID ?? 0).jpg"
+        Task {
+            guard await store(url, name), board.now?.title == item.title else { return }
+            board.now?.file = name
+            write()
+        }
+    }
+
+    /// It stopped. Watched to the end: on to the next episode. In the middle: go on from there.
+    private func leftOff(_ item: NowPlayingItem, _ progress: Double) async {
+        guard let id = item.tmdbID, progress > 0.02 else { return }
+        let t = WidgetBoard.Title(title: item.title, type: item.isTV ? "series" : "movie", tmdb: id, year: nil, poster: item.posterURL)
+        let done = progress > 0.9
+        if !item.isTV {
+            board.movie = done ? nil : .init(title: t, progress: progress)
+        } else if let s = item.season, let e = item.episode {
+            if !done {
+                board.series = .init(title: t, season: s, episode: e, progress: progress)
+            } else if let next = await following(id, s, e) {
+                board.series = .init(title: t, season: next.season, episode: next.number, progress: 0)
+            } else if board.series?.title.tmdb == id {
+                board.series = nil                                  // caught up
+            }
+        } else {
+            return
+        }
+        if let u = item.posterURL { _ = await store(u, t.file) }
+        write()
+    }
+
+    private func following(_ show: Int, _ s: Int, _ e: Int) async -> Episode? {
+        if let n = await Episodes.load(show: show, season: s)?.first(where: { $0.number == e + 1 }) { return n.aired ? n : nil }
+        return await Episodes.load(show: show, season: s + 1)?.first(where: { $0.number == 1 && $0.aired })
+    }
+
+    /// The Play button of the widget.
+    func playNext() async {
+        guard let next = board.next else { return }
+        let m = match(next.title)
+        let episode = next.season.flatMap { s in next.episode.map { Episode(season: s, number: $0) } }
+        board.starting = Date()
+        write()
+        AudioKeeper.shared.hold(true)                               // it can take longer than iOS gives by itself
+        let connected = await MediaLauncher.ensureConnected()
+        Task {
+            var ok = false
+            if connected {
+                let o = await MediaLauncher.play(m, episode: episode)
+                ok = o == .playing
+                if ok {
+                    NowPlaying.shared.adopt(m, episode: episode)
+                    NowPlaying.shared.start(remote: RemoteSession.shared)
+                }
+            }
+            if !ok { board.starting = nil; write() }
+            if ok { try? await Task.sleep(nanoseconds: 8_000_000_000) }     // until what plays holds the app awake
+            AudioKeeper.shared.hold(false)
+        }
+    }
+
+    private func match(_ t: WidgetBoard.Title) -> MediaMatch {
+        MediaMatch(title: t.title, year: t.year, type: t.type, tmdb: t.tmdb, imdb: nil, poster: t.poster, overview: nil)
+    }
+
+    /// tvremote://title/movie/123 → the title behind it.
+    func title(from url: URL) -> MediaMatch? {
+        guard url.host() == "title" else { return nil }
+        let p = url.pathComponents.filter { $0 != "/" }
+        guard p.count == 2, let id = Int(p[1]) else { return nil }
+        let all = board.picks + [board.series?.title, board.movie?.title].compactMap { $0 }
+        return all.first { $0.type == p[0] && $0.tmdb == id }.map(match)
+    }
+
+    // MARK: tonight
+
+    /// Twelve recommendations, twice a day at most, and only for someone who has the widget.
+    func refreshPicks() async {
+        guard !picking, board.picks.count < 3 || Date().timeIntervalSince(board.picksDate ?? .distantPast) > 12 * 3600 else { return }
+        picking = true
+        defer { picking = false }
+        let used = await withCheckedContinuation { c in
+            WidgetCenter.shared.getCurrentConfigurations { r in c.resume(returning: (try? r.get())?.contains { $0.kind == WidgetBoard.tonight } ?? false) }
+        }
+        // The first time they are made anyway, so that a new widget isn't empty.
+        guard used || board.picks.isEmpty else { return }
+        var picks: [WidgetBoard.Title] = []
+        for c in await Taste.shared.tonight() where picks.count < 12 {
+            guard let id = c.match.tmdb, let u = c.match.poster else { continue }
+            let t = WidgetBoard.Title(title: c.match.title, type: c.match.type, tmdb: id, year: c.match.year, poster: u)
+            if await store(u, t.file) { picks.append(t) }
+        }
+        guard picks.count >= 3 else { return }
+        board.picks = picks
+        board.picksDate = Date()
+        WidgetBoard.page = 0
+        write()
+        clean()
+    }
+
+    // MARK: files
+
+    private func write() {
+        board.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetBoard.playing)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetBoard.tonight)
+    }
+
+    private func store(_ url: URL, _ name: String) async -> Bool {
+        guard let file = PlayingAttributes.file(name), let i = await Pictures.shared.load(url) else { return false }
+        return await Task.detached {
+            let size = CGSize(width: 300, height: 450)
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            f.opaque = true
+            let small = UIGraphicsImageRenderer(size: size, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+            return (try? small.jpegData(compressionQuality: 0.82)?.write(to: file, options: .atomic)) != nil
+        }.value
+    }
+
+    private func clean() {
+        guard let dir = PlayingAttributes.file("x")?.deletingLastPathComponent() else { return }
+        let keep = Set(board.picks.map(\.file) + [board.now?.file, board.series?.title.file, board.movie?.title.file].compactMap { $0 })
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where n.hasPrefix("w-") && !keep.contains(n) {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))
+        }
+    }
+}

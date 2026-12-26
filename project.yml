@@ -38,6 +38,9 @@ targets:
         NSPhotoLibraryAddUsageDescription: "כדי לשמור צילומי מסך מהטלוויזיה"
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.gabriel.tvremote
+            CFBundleURLSchemes: [tvremote]
         INAlternativeAppNames:
           - INAlternativeAppName: "טלוויזיה"
           - INAlternativeAppName: "הטלוויזיה"

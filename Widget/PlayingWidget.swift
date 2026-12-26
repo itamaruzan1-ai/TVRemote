@@ -6,7 +6,11 @@ import WidgetKit
 
 @main
 struct TVRemoteWidgets: WidgetBundle {
-    var body: some Widget { PlayingLiveActivity() }
+    var body: some Widget {
+        PlayingLiveActivity()
+        PlayingWidget()
+        TonightWidget()
+    }
 }
 
 struct PlayingLiveActivity: Widget {

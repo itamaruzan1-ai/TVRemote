@@ -13,6 +13,7 @@ struct RemoteView: View {
     @State private var showGallery = false
     @State private var showMovieSearch = false
     @State private var showWatchToday = false
+    @State private var fromWidget: MediaMatch?
     @State private var editing = false
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
@@ -21,7 +22,30 @@ struct RemoteView: View {
     @State private var askStopRecording = false
 
     private var recordingBusy: Bool { maintenance.recording || maintenance.fetchingVideo }
-    private var covered: Bool { showSettings || showKeyboard || showShortcuts || showGallery || showMovieSearch || showWatchToday }
+    /// A poster or the search key of the home screen widget.
+    private func opened(_ url: URL) {
+        let title = WidgetFeed.shared.title(from: url)
+        guard title != nil || url.host() == "search" else { return }
+        let wait = covered ? 0.6 : 0.3          // another page may be open; it has to leave first
+        showSettings = false
+        showKeyboard = false
+        showShortcuts = false
+        showGallery = false
+        showWatchToday = false
+        fromWidget = nil
+        if title != nil { showMovieSearch = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            if let title { fromWidget = title } else { showMovieSearch = true }
+        }
+    }
+
+    private func feedWidgets() async {
+        guard phase == .active else { return }
+        try? await Task.sleep(nanoseconds: 6_000_000_000)       // the remote comes first
+        if !Task.isCancelled { await WidgetFeed.shared.refreshPicks() }
+    }
+
+    private var covered: Bool { showSettings || showKeyboard || showShortcuts || showGallery || showMovieSearch || showWatchToday || fromWidget != nil }
 
     private var pollNowPlaying: Bool {
         store.nowPlaying && remote.isConnected && (phase == .active || store.nowPlayingCenter) &&
@@ -135,6 +159,9 @@ struct RemoteView: View {
         .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
         .sheet(isPresented: $showWatchToday) { WatchTodayView() }
+        .sheet(item: $fromWidget) { TitleSheet(match: $0) }
+        .onOpenURL { opened($0) }
+        .task(id: phase) { await feedWidgets() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {
             let r = remote

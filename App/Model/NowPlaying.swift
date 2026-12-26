@@ -100,6 +100,7 @@ final class NowPlaying: ObservableObject {
         item = nil
         playback = nil
         isPlaying = false
+        WidgetFeed.shared.playing(nil)
     }
 
     private var expected: (playing: Bool, date: Date)?

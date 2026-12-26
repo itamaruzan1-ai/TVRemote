@@ -8,6 +8,7 @@ struct WatchTodayView: View {
     @ObservedObject private var taste = Taste.shared
     @StateObject private var flow = PlayFlow()
     @State private var tab: Tab = .discover
+    @State private var filter: WatchFilter = .all       // kept here: it outlives a switch between movies and series
     @Namespace private var bar
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var trip: FlightPage.Trip?
@@ -19,7 +20,7 @@ struct WatchTodayView: View {
         NavigationStack(path: $path) {
             ZStack {
                 if tab == .discover {
-                    DiscoverView(kind: kind, open: open, play: { flow.ask($0) })
+                    DiscoverView(kind: kind, filter: $filter, open: open, play: { flow.ask($0) })
                         .id(kind)
                         .transition(.opacity)
                 } else {
@@ -403,6 +404,7 @@ private struct PosterTile: View {
 /// Everything here can be played on the TV with one tap (or by holding a poster).
 private struct DiscoverView: View {
     let kind: WatchKind
+    @Binding var filter: WatchFilter
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
@@ -410,7 +412,6 @@ private struct DiscoverView: View {
     @AppStorage("filterOrder") private var order = ""
     @AppStorage("filterHidden") private var hiddenFilters = ""
     @Namespace private var pill
-    @State private var filter: WatchFilter = .all
     @State private var hot: [Candidate] = []
     @State private var front: String?
     @State private var list: [Candidate] = []
@@ -467,6 +468,7 @@ private struct DiscoverView: View {
                 if home { front = h.first?.id }
             }
         }
+        .onAppear { if !home && list.isEmpty { loadMore() } }
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }
@@ -514,6 +516,7 @@ private struct DiscoverView: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
+            .onAppear { if !home { proxy.scrollTo(filter.id, anchor: .center) } }
         }
     }
 

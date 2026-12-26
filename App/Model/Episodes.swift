@@ -78,14 +78,14 @@ enum Episodes {
         return p.count == 2 ? Episode(season: p[0], number: p[1]) : nil
     }
 
-    /// How Nuvio names the series and the episode: by IMDb when there is one, since most sources know only that.
-    static func ids(for m: MediaMatch, _ e: Episode) async -> (content: String, video: String)? {
+    /// How Nuvio names the title and what to play in it: by IMDb when there is one, since most sources know only that.
+    static func ids(for m: MediaMatch, _ e: Episode?) async -> (content: String, video: String)? {
         var content = m.imdb
         if content == nil, let id = m.tmdb {
-            content = (await TMDB.get("/tv/\(id)/external_ids"))?["imdb_id"] as? String
+            content = (await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)/external_ids"))?["imdb_id"] as? String
             if content?.hasPrefix("tt") != true { content = "tmdb:\(id)" }
         }
         guard let content else { return nil }
-        return (content, "\(content):\(e.season):\(e.number)")
+        return (content, e.map { "\(content):\($0.season):\($0.number)" } ?? content)
     }
 }

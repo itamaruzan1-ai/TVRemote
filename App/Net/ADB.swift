@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Network
 import Security
 
@@ -219,6 +220,34 @@ final class ADB: ObservableObject {
         return d
     }
 
+    private static var rawScreen = true
+
+    /// The TV's screen as fast as possible, for looking at it again and again. Turning it into a PNG
+    /// is slow work for the streamer; the raw picture, lightly packed, is not.
+    func quickScreen(host h: String) async -> UIImage? {
+        if Self.rawScreen {
+            if let d = await service("exec:screencap | gzip -1", host: h, timeout: 10), let i = Self.image(raw: d) { return i }
+            Self.rawScreen = false
+        }
+        return await screenshot(host: h).flatMap { UIImage(data: $0) }
+    }
+
+    /// A gzip of: width, height, format (and more, depending on the version), then four bytes a pixel.
+    private static func image(raw zipped: Data) -> UIImage? {
+        guard zipped.count > 40, zipped.prefix(4) == Data([0x1f, 0x8b, 8, 0]),
+              let d = try? (Data(zipped.dropFirst(10).dropLast(8)) as NSData).decompressed(using: .zlib) as Data, d.count > 16 else { return nil }
+        let b = [UInt8](d.prefix(8))
+        let w = Int(b[0]) | Int(b[1]) << 8 | Int(b[2]) << 16, height = Int(b[4]) | Int(b[5]) << 8 | Int(b[6]) << 16
+        let header = d.count - w * height * 4
+        guard w > 100, height > 100, header >= 12, header <= 64,
+              let provider = CGDataProvider(data: Data(d.dropFirst(header)) as CFData),
+              let cg = CGImage(width: w, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
     /// Graceful restart (same path as the TV's own "Restart" menu: apps are told to
     /// shut down and save first). Falls back to the direct ADB reboot only if needed.
     func reboot(host h: String) async {
@@ -298,15 +327,15 @@ final class ADB: ObservableObject {
         return out.contains("Starting") && !out.contains("Error")
     }
 
-    /// Starts one episode, the way Nuvio's own row on the TV's home screen does. The link itself means nothing to it.
-    func openEpisode(content: String, video: String, name: String, poster: String?, episode: Episode, host h: String) async -> Bool {
+    /// Starts a movie or one episode, the way Nuvio's own row on the TV's home screen does. The link itself means nothing to it.
+    func openStream(content: String, video: String, name: String, poster: String?, episode: Episode?, host h: String) async -> Bool {
         func quoted(_ s: String) -> String {
             "'" + s.replacingOccurrences(of: "'", with: "’").filter { !$0.isNewline } + "'"
         }
-        var cmd = "am start --activity-clear-task -a android.intent.action.VIEW -d 'nuvio://episode' --es launchMode stream --es contentType series"
+        var cmd = "am start --activity-clear-task -a android.intent.action.VIEW -d 'nuvio://episode' --es launchMode stream --es contentType \(episode == nil ? "movie" : "series")"
         cmd += " --es contentId \(quoted(content)) --es videoId \(quoted(video)) --es name \(quoted(name.isEmpty ? "-" : name))"
-        cmd += " --ei season \(episode.season) --ei episode \(episode.number)"
-        if let t = episode.name, !t.isEmpty { cmd += " --es episodeTitle \(quoted(t))" }
+        if let episode { cmd += " --ei season \(episode.season) --ei episode \(episode.number)" }
+        if let t = episode?.name, !t.isEmpty { cmd += " --es episodeTitle \(quoted(t))" }
         if let poster { cmd += " --es poster \(quoted(poster))" }
         guard let out = await shell(cmd + " 2>&1", host: h, timeout: 12) else { return false }
         return out.contains("Starting") && !out.contains("Error")

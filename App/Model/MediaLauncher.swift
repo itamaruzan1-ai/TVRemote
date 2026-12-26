@@ -176,7 +176,34 @@ enum MediaLauncher {
     @discardableResult
     static func play(_ m: MediaMatch, episode: Episode? = nil, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
         if let episode { return await play(episode, of: m, note: note) }
+        if m.type == "movie", store.useADB, store.siriAutoPlay, let direct = await playMovie(m, note: note) { return direct }
         return await play(link: m.nuvioLink, note: note)
+    }
+
+    /// A movie, straight to its sources: no title page and no Play button to wait for.
+    /// nil: it didn't work this way, so open the page and press Play like before.
+    private static func playMovie(_ m: MediaMatch, note: @escaping (String) -> Void) async -> Outcome? {
+        let remote = RemoteSession.shared
+        async let known = Episodes.ids(for: m, nil)
+        guard await ensureConnected() else { return .failed }
+        guard let host = store.defaultDevice?.host, let ids = await known, ids.content.hasPrefix("tt") else { return nil }
+        if !remote.isOn {
+            remote.press(.power)
+            await pause(3)
+        }
+        if await ADB.shared.nuvioIsPlaying(host: host) {
+            remote.press(.back)             // lets Nuvio save where the current one stopped
+            await pause(1)
+        }
+        guard await ADB.shared.openStream(content: ids.content, video: ids.video, name: m.title,
+                                          poster: m.poster?.absoluteString, episode: nil, host: host) else { return nil }
+        await waitForNuvio(host)
+        let start = Date()
+        while !(await ADB.shared.nuvioIsPlaying(host: host)) {
+            if Date().timeIntervalSince(start) > 40 { return nil }
+            await pause(0.4)
+        }
+        return await settleOnSource(host: host, link: m.nuvioLink, note: note)
     }
 
     /// One episode. Nuvio goes straight to its sources and plays, so there is no Play button to press.
@@ -192,7 +219,7 @@ enum MediaLauncher {
             remote.press(.back)             // lets Nuvio save where the current one stopped
             await pause(1)
         }
-        guard await ADB.shared.openEpisode(content: ids.content, video: ids.video, name: m.title,
+        guard await ADB.shared.openStream(content: ids.content, video: ids.video, name: m.title,
                                            poster: m.poster?.absoluteString, episode: e, host: host) else { return .failed }
         await waitForNuvio(host)
         for source in 2...6 {
@@ -289,10 +316,10 @@ enum MediaLauncher {
     }
 
     private static func waitForNuvio(_ host: String) async {
-        await pause(1.5)                    // the old screens are going away
-        for _ in 0..<30 {
+        await pause(1)                      // the old screens are going away
+        for _ in 0..<60 {
             if await ADB.shared.nuvioInForeground(host: host) { return }
-            await pause(0.5)
+            await pause(0.25)
         }
     }
 
@@ -324,6 +351,10 @@ enum MediaLauncher {
     /// ("Torrent is being downloaded…") is replaced with the next one in the list.
     private static func watchAndPlay(host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
         await pressPlay(host: host, timeout: 45)
+        return await settleOnSource(host: host, link: link, note: note)
+    }
+
+    private static func settleOnSource(host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
         for source in 2...6 {
             switch await settle(host: host) {
             case .playing: return .playing
@@ -338,7 +369,7 @@ enum MediaLauncher {
     }
 
     private static func playButtonVisible(_ host: String) async -> Bool {
-        guard let data = await ADB.shared.screenshot(host: host), let img = UIImage(data: data) else { return false }
+        guard let img = await ADB.shared.quickScreen(host: host) else { return false }
         return PlayButtonDetector.hasPlayButton(img)
     }
 
@@ -356,10 +387,10 @@ enum MediaLauncher {
                 remote.press(.center)
                 presses += 1
                 lastPress = Date()
-                await pause(2.5)
+                await pause(0.6)
                 continue
             }
-            await pause(0.8)
+            await pause(0.2)
         }
         if presses == 0 { remote.press(.center) }   // last resort
     }

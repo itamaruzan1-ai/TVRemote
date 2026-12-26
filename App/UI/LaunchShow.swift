@@ -94,7 +94,7 @@ private struct PlayFlowPresenter: ViewModifier {
     }
 }
 
-/// Popcorn pops out of the bucket around the poster while the TV gets ready.
+/// Popcorn bursts out from behind the poster and piles up below while the TV gets ready.
 private struct LaunchShow: View {
     let match: MediaMatch
     @ObservedObject var flow: PlayFlow
@@ -148,10 +148,6 @@ private struct LaunchShow: View {
                         }
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    Text("🍿")
-                        .font(.system(size: 130))
-                        .offset(y: shown ? 0 : 260)
                 }
             }
             .padding(.horizontal, 28)
@@ -171,6 +167,7 @@ private struct LaunchShow: View {
         }
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(.dark)
+        .onChange(of: flow.phase) { _, p in if p == .working { start = Date() } }     // another try
         .onAppear {
             start = Date()
             withAnimation(.spring(response: 0.6, dampingFraction: 0.68)) { shown = true }
@@ -183,7 +180,8 @@ private struct LaunchShow: View {
     }
 }
 
-/// Every kernel follows a simple throw: up from the bucket, spread sideways, fall back down.
+/// Every kernel is thrown once from behind the poster to its own place in the pile, and stays there.
+/// The pile keeps growing for as long as the TV takes: quickly at first, then a kernel now and then.
 private struct PopcornStorm: View {
     let start: Date
 
@@ -198,24 +196,29 @@ private struct PopcornStorm: View {
                 let t = timeline.date.timeIntervalSince(start) - 0.35
                 let kernels = (0..<3).compactMap { ctx.resolveSymbol(id: $0) }
                 guard kernels.count == 3 else { return }
-                for i in 0..<42 {
-                    let period = 1.9 + 0.9 * random(i, 1)
-                    let local = t - 1.6 * random(i, 2)
-                    guard local > 0 else { continue }
-                    let turn = Int(local / period)
-                    let s = local - Double(turn) * period
-                    let seed = i + turn * 97
-                    let up = size.height * (0.95 + 0.55 * random(seed, 3))
-                    let gravity = size.height * 1.35
-                    let y = size.height - 150 - up * s + 0.5 * gravity * s * s
-                    guard y < size.height + 40 else { continue }
-                    let x = size.width * (0.5 + (random(seed, 4) - 0.5) * 0.75 * s)
+                let from = CGPoint(x: size.width / 2, y: size.height / 2 - 45)
+                let gravity = size.height * 1.6
+                let perRow = max(12, Int(size.width / 23))
+                for i in 0..<120 {
+                    let s = t - (i < 50 ? Double(i) * 0.07 : 3.5 + Double(i - 50) * 0.35)
+                    guard s > 0 else { break }
+                    let across = random(i, 4)
+                    let mound = 0.5 + 0.5 * sin(across * .pi)       // higher in the middle
+                    let to = CGPoint(x: size.width * across,
+                                     y: size.height - 8 - (Double(i / perRow) * 17 + 8 * random(i, 7)) * mound)
+                    let flight = 1.25 + 0.4 * random(i, 1)
+                    let u = min(s, flight)
+                    let up = (from.y - to.y + 0.5 * gravity * flight * flight) / flight
+                    var y = from.y - up * u + 0.5 * gravity * u * u
+                    let landed = s - flight
+                    if landed > 0, landed < 0.24 { y -= 7 * sin(landed / 0.24 * .pi) }      // one small bounce
+                    let x = from.x + (to.x - from.x) * u / flight
                     var c = ctx
                     c.translateBy(x: x, y: y)
-                    c.rotate(by: .degrees(360 * (random(seed, 5) - 0.5) * 3 * s))
-                    let scale = 0.7 + 0.7 * random(seed, 6)
+                    c.rotate(by: .degrees(1080 * (random(i, 5) - 0.5) * u))
+                    let scale = 0.8 + 0.4 * random(i, 6)
                     c.scaleBy(x: scale, y: scale)
-                    c.draw(kernels[seed % 3], at: .zero)
+                    c.draw(kernels[i % 3], at: .zero)
                 }
             } symbols: {
                 ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }

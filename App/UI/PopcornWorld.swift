@@ -2,7 +2,7 @@ import Foundation
 
 /// Small real physics for the popcorn: kernels fall, bump into each other, roll and come to rest.
 /// Most fly in front of nothing and behind the poster, down to the heap. A few are in the poster's own
-/// plane: they may land on its top edge, rest there for a moment, and roll off or get knocked off.
+/// plane: they hit its top edge, bounce, and go on over the side.
 final class PopcornWorld {
     struct Kernel {
         var x, y, px, py, vx, vy: Double
@@ -13,8 +13,6 @@ final class PopcornWorld {
         var solid = false           // came out from behind the poster and now collides with it
         var asleep = false
         var still = 0.0
-        var rested = 0.0            // time spent on the poster's edge
-        let patience = Double.random(in: 0.35...1.1)      // then it rolls off
 
         mutating func wake() { asleep = false; still = 0 }
     }
@@ -86,17 +84,19 @@ final class PopcornWorld {
     private func pop() {
         guard kernels.count < most else { return }
         let g = 1.5 * height, middle = (left + right) / 2, center = (top + bottom) / 2
-        let sitting = kernels.reduce(0) { $0 + ($1.solid && $1.y < top ? 1 : 0) }
-        let front = Double.random(in: 0...1) < (sitting < 3 ? 0.13 : sitting < 6 ? 0.07 : 0.03)
+        // One at a time: two could stop each other up there, and nothing may get stuck on the poster.
+        let front = !kernels.contains { $0.front && $0.y < bottom } && Double.random(in: 0...1) < 0.3
         let scale = Double.random(in: 0.8...1.2)
         let y = center - 60 + Double.random(in: 0...60)
         let rise = front ? y - top + Double.random(in: 50...170) : 60 + Double.random(in: 0...330)
         let up = (2 * g * rise).squareRoot()
         let air = 2 * up / g
-        let spread = front ? Double.random(in: -0.5...0.5) * (sitting < 5 ? 190 : 420)
-                           : (Double.random(in: 0...1) + Double.random(in: 0...1) - 1) * width * 0.62
-        let x = middle + Double.random(in: -45...45)
-        kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: spread / air, vy: -up, radius: 11.5 * scale, scale: scale,
+        // One that is to touch the poster flies outward, so its own momentum carries it over the edge.
+        let side: Double = Bool.random() ? 1 : -1
+        let spread = (Double.random(in: 0...1) + Double.random(in: 0...1) - 1) * width * 0.62
+        let vx = front ? side * Double.random(in: 85...160) : spread / air
+        let x = front ? middle + side * Double.random(in: -45...15) : middle + Double.random(in: -45...45)
+        kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
                               angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 3, front: front))
         popped += 1
     }
@@ -108,9 +108,6 @@ final class PopcornWorld {
                 k[i].px = k[i].x
                 k[i].py = k[i].y
                 if k[i].asleep { continue }
-                if posterThere && k[i].rested > k[i].patience && k[i].y < top {
-                    k[i].vx += (k[i].x < (left + right) / 2 ? -1 : 1) * 420 * h
-                }
                 k[i].vy += g * h
                 k[i].x += k[i].vx * h
                 k[i].y += k[i].vy * h
@@ -130,10 +127,6 @@ final class PopcornWorld {
                     k[i].vy = (my + k[i].vy) / 2
                 }
                 k[i].still = moved < 14 ? k[i].still + h : 0
-                if posterThere && k[i].solid && k[i].y < top {      // nothing settles up there
-                    k[i].still = 0
-                    if moved < 40 { k[i].rested += h / 2 }
-                }
                 if k[i].still > 0.3 {
                     k[i].asleep = true
                     k[i].vx = 0; k[i].vy = 0; k[i].spin = 0
@@ -254,13 +247,11 @@ final class PopcornWorld {
             let into = k[i].vx * ux + k[i].vy * uy
             if into < 0 {
                 if first && into < -200 { landed += 1 }
-                let back = into < -90 ? 1.3 : 1.0
+                let back = into < -60 ? (uy < -0.7 ? 1.42 : 1.3) : 1.0
                 k[i].vx -= back * into * ux
                 k[i].vy -= back * into * uy
             }
             if first && uy < -0.7 {
-                k[i].rested += Self.step
-                if k[i].rested < k[i].patience { k[i].vx *= 0.965 }
                 k[i].spin += (k[i].vx / r - k[i].spin) * 0.3
             }
         }

@@ -1049,10 +1049,7 @@ private struct Showcase: View {
             .id(c.id)
             .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .opacity))
             HStack(spacing: 10) {
-                Button {
-                    Haptics.click()
-                    play(m)
-                } label: {
+                PlayKey(match: m, play: { play(m) }) {
                     Label("הפעלה בטלוויזיה", systemImage: "play.fill")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.black)
@@ -1060,7 +1057,6 @@ private struct Showcase: View {
                         .frame(height: 50)
                         .background(Capsule().fill(.white))
                 }
-                .buttonStyle(TileStyle())
                 Button {
                     Haptics.tick()
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { taste.set(saved ? nil : .want, for: m) }

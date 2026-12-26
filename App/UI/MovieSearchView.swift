@@ -419,10 +419,7 @@ struct TitlePage: View {
             .ignoresSafeArea(edges: .top)
         }
             HStack(spacing: 10) {
-                Button {
-                    Haptics.click()
-                    play(nil)
-                } label: {
+                PlayKey(match: match, play: { play(nil) }) {
                     HStack(spacing: 10) {
                         if busy { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
                         Text(busy ? "מפעיל…" : "הפעלה בטלוויזיה").lineLimit(1).minimumScaleFactor(0.8)
@@ -433,7 +430,6 @@ struct TitlePage: View {
                     .frame(height: 54)
                     .background(Capsule().fill(.white))
                 }
-                .buttonStyle(TileStyle())
                 .disabled(busy)
                 if !seasons.isEmpty && Store.shared.useADB {
                     Button {

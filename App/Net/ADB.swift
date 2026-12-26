@@ -389,7 +389,13 @@ final class ADB: ObservableObject {
 
     /// Title of what's playing, plus season/episode when the app puts them in its metadata.
     func mediaInfo(package pkg: String?, host h: String) async -> MediaInfo? {
-        guard let out = await shell("dumpsys media_session; echo; cat /proc/uptime", host: h, timeout: 6) else { return nil }
+        await mediaReport(package: pkg, host: h).info
+    }
+
+    /// `answered` tells "nothing is playing" apart from "the TV didn't reply".
+    func mediaReport(package pkg: String?, host h: String) async -> (answered: Bool, info: MediaInfo?) {
+        guard let out = await shell("dumpsys media_session; echo; cat /proc/uptime", host: h, timeout: 6),
+              out.contains("Sessions") else { return (false, nil) }
         // Milliseconds since the TV booted – the clock that "updated=" uses.
         let now = (out.split(separator: "\n").last?.split(separator: " ").first).flatMap { Double($0) }.map { $0 * 1000 }
         var currentPkg: String?
@@ -423,11 +429,11 @@ final class ADB: ObservableObject {
                 let ep = parseEpisodeTag(line)
                 let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
                                      package: currentPkg, position: position)
-                if let pkg, currentPkg == pkg { return info }
+                if let pkg, currentPkg == pkg { return (true, info) }
                 if fallback == nil { fallback = info }
             }
         }
-        return pkg == nil ? fallback : nil
+        return (true, pkg == nil ? fallback : nil)
     }
 }
 

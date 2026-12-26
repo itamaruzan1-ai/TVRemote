@@ -273,9 +273,11 @@ final class RemoteSession: ObservableObject {
     }
 
     private(set) var lastKeyAt = Date.distantPast
+    private(set) var lastExitAt = Date.distantPast         // back or home
 
     func press(_ key: Key, _ dir: Direction = .short) {
         lastKeyAt = Date()
+        if key == .back || key == .home { lastExitAt = Date() }
         send { $0.msg(10) { k in
             k.int(1, key.rawValue)
             k.int(2, dir.rawValue)

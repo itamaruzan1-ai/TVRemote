@@ -85,9 +85,11 @@ final class NowPlaying: ObservableObject {
 
     private var stoppedAt: Date?
     private var misses = 0
+    private var quickMisses = 0
 
     private func clear() {
         misses = 0
+        quickMisses = 0
         lastKey = nil
         item = nil
         playback = nil
@@ -112,7 +114,17 @@ final class NowPlaying: ObservableObject {
         guard store.useADB, remote.isConnected, !checking, let host = store.defaultDevice?.host else { return }
         checking = true
         defer { checking = false }
-        guard let info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host) else { return }
+        let report = await ADB.shared.mediaReport(package: remote.currentApp, host: host)
+        guard report.answered else { return }
+        guard let info = report.info else {
+            // Nuvio closed its player. Right after "back" that means you left; otherwise it may be
+            // the moment between two episodes, so look a little longer.
+            quickMisses += 1
+            let left = AppLauncher.isHome(remote.currentApp) || Date().timeIntervalSince(remote.lastExitAt) < 8
+            if quickMisses >= (left ? 2 : 4) { clear() }
+            return
+        }
+        quickMisses = 0
         let playing = settled(info.playing)
         if isPlaying != playing { isPlaying = playing }
         if let at = seekedAt, Date().timeIntervalSince(at) < 2.5 { return }      // the jump is on its way
@@ -222,6 +234,7 @@ final class NowPlaying: ObservableObject {
     func adopt(_ m: MediaMatch, episode: Episode?) {
         launched = (m, Date())
         misses = 0
+        quickMisses = 0
         isPlaying = true
         if let id = item?.tmdbID, id == m.tmdb { return }
         let poster = m.poster?.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w500/", options: .regularExpression)

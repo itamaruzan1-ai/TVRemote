@@ -11,7 +11,7 @@ struct OutlineNumber: View {
     var body: some View {
         let p = path, box = p.boundingRect
         p.fill(.black.opacity(0.35))
-            .overlay(p.stroke(.white.opacity(0.92), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round)))
+            .overlay(p.stroke(.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineJoin: .miter)))
             .frame(width: box.width, height: box.height)
             .accessibilityHidden(true)
     }
@@ -25,13 +25,16 @@ struct OutlineNumber: View {
         var x: CGFloat = 0
         for ch in String(number).utf16 {
             var c = ch, g = CGGlyph()
-            guard CTFontGetGlyphsForCharacters(font, &c, &g, 1), let one = CTFontCreatePathForGlyph(font, g, nil) else { continue }
-            let b = one.boundingBox
+            guard CTFontGetGlyphsForCharacters(font, &c, &g, 1), let drawn = CTFontCreatePathForGlyph(font, g, nil) else { continue }
+            // The font builds a digit from strokes that lie over each other. Joined into one shape,
+            // only the outer line is left and nothing crosses inside.
+            let one = drawn.normalized(using: .winding)
+            let b = one.boundingBoxOfPath
             // Upside down in CoreText; side by side with a small gap, so that the lines never cross.
             whole.addPath(one, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: x - b.minX, ty: 0))
             x += b.width + 10
         }
-        let b = whole.boundingBox
+        let b = whole.boundingBoxOfPath
         guard b.height > 0 else { return Path() }
         let k = height / b.height
         return Path(whole).applying(CGAffineTransform(translationX: -b.minX, y: -b.minY).concatenating(CGAffineTransform(scaleX: k, y: k)))

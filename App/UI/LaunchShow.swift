@@ -378,6 +378,13 @@ private struct LaunchShow: View {
         for wave in 0..<14 {
             let wait = 0.35 + PopcornStorm.time(ofWave: wave) - Date().timeIntervalSince(began)
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if PopcornStorm.glassCount(wave) > 0 {
+                // A firmer touch when one reaches the glass.
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(PopcornStorm.glassFlight * 1_000_000_000))
+                    if flow.phase == .working, flow.showing != nil { Haptics.pop(0.9 * exp(-Double(wave) * 0.1)) }
+                }
+            }
             for _ in 0..<3 {
                 guard !Task.isCancelled, flow.phase == .working, flow.showing != nil else { return }
                 Haptics.pop(0.6 * exp(-Double(wave) * 0.13))
@@ -417,14 +424,50 @@ private struct PopcornStorm: View {
             let t = now.timeIntervalSince(start) - 0.35
             let last = stop.map { $0.timeIntervalSince(start) - 0.35 } ?? .infinity
             let kernels = (0..<3).compactMap { ctx.resolveSymbol(id: $0) }
-            guard kernels.count == 3, t > 0 else { return }
+            let large = (3..<6).compactMap { ctx.resolveSymbol(id: $0) }
+            guard kernels.count == 3, large.count == 3, t > 0 else { return }
             let waves = Self.waves(until: min(t, last))
-            if front { near(ctx, size, t, last, waves, kernels) } else { pile(ctx, size, t, last, waves, kernels) }
+            if front {
+                near(ctx, size, t, last, waves, kernels)
+                atGlass(ctx, size, t, last, waves, large)
+            } else { pile(ctx, size, t, last, waves, kernels) }
         } symbols: {
             ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
+            // The same kernels drawn large, so they stay sharp when they come close.
+            ForEach(0..<3, id: \.self) { Kernel(kind: $0).scaleEffect(4).frame(width: 160, height: 160).tag($0 + 3) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    static let glassFlight = 0.8
+    /// Two in each of the first bursts, later one in every other burst.
+    static func glassCount(_ wave: Int) -> Int { wave < 5 ? 2 : wave % 2 == 0 ? 1 : 0 }
+
+    /// Kernels that fly straight at you: slow and small at first, then suddenly huge, out of focus, and gone.
+    private func atGlass(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
+                         _ large: [GraphicsContext.ResolvedSymbol]) {
+        for wave in max(0, waves - 5)..<max(waves, 0) {
+            for n in 0..<Self.glassCount(wave) {
+                let seed = wave * 7 + n * 3
+                let launch = Self.time(ofWave: wave) + 0.03 + Double(n) * 0.12
+                let p = (t - launch) / Self.glassFlight
+                guard p > 0, p < 1, launch <= last else { continue }
+                let z = 1 - 0.93 * p                                // distance left to the glass
+                let near = 1 / z
+                let angle = 2 * Double.pi * random(seed, 21)
+                let reach = size.width * (0.03 + 0.035 * random(seed, 22))
+                var c = ctx
+                c.translateBy(x: size.width / 2 + cos(angle) * reach * (near - 1),
+                              y: origin + sin(angle) * reach * 1.3 * (near - 1) - 40 * sin(p * .pi))
+                c.rotate(by: .degrees((random(seed, 23) - 0.5) * 500 * p))
+                let scale = 0.62 * near / 4
+                c.scaleBy(x: scale, y: scale)
+                c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
+                if near > 4 { c.addFilter(.blur(radius: min(9, (near - 4) * 1.1))) }
+                c.draw(large[seed % 3], at: .zero)
+            }
+        }
     }
 
     private func pile(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,

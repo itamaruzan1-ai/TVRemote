@@ -17,6 +17,8 @@ struct Hub: Identifiable {
         var series: Source?
         /// Where its logo is, and a word that must be in the name there; otherwise the title is written.
         var logo: (path: String, name: String)?
+        /// In its own colors. The others are painted white, which turns a logo with an inside into a blot.
+        var colored = false
         /// Its own shelves, films and series together as on the service's page for it.
         var shelves: [Shelf] = []
 
@@ -115,7 +117,7 @@ struct Hub: Identifiable {
                 .shows("Marvel באנימציה", .lists("with_companies=420&with_genres=16&vote_count.gte=10")),
                 .shows("גיבורי הרחוב", .titles(["Marvel's Daredevil|2015", "Daredevil: Born Again|2025", "Marvel's Jessica Jones|2015", "Marvel's Luke Cage|2016", "Marvel's Iron Fist|2017", "Marvel's The Punisher|2017", "Marvel's The Defenders|2017"])),
             ]),
-            Brand(id: "starwars", title: "Star Wars", movies: .titles(["Star Wars|1977", "The Empire Strikes Back|1980", "Return of the Jedi|1983", "Star Wars: Episode I - The Phantom Menace|1999", "Star Wars: Episode II - Attack of the Clones|2002", "Star Wars: Episode III - Revenge of the Sith|2005", "Star Wars: The Clone Wars|2008", "Star Wars: The Force Awakens|2015", "Rogue One: A Star Wars Story|2016", "Star Wars: The Last Jedi|2017", "Solo: A Star Wars Story|2018", "Star Wars: The Rise of Skywalker|2019", "The Mandalorian and Grogu|2026"]), series: .lists("with_companies=1&with_genres=10765"), shelves: [
+            Brand(id: "starwars", title: "Star Wars", movies: .titles(["Star Wars|1977", "The Empire Strikes Back|1980", "Return of the Jedi|1983", "Star Wars: Episode I - The Phantom Menace|1999", "Star Wars: Episode II - Attack of the Clones|2002", "Star Wars: Episode III - Revenge of the Sith|2005", "Star Wars: The Clone Wars|2008", "Star Wars: The Force Awakens|2015", "Rogue One: A Star Wars Story|2016", "Star Wars: The Last Jedi|2017", "Solo: A Star Wars Story|2018", "Star Wars: The Rise of Skywalker|2019", "The Mandalorian and Grogu|2026"]), series: .lists("with_companies=1&with_genres=10765"), logo: ("movie/11", "Star Wars"), colored: true, shelves: [
                 .films("כל סרטי מלחמת הכוכבים", .titles(["Star Wars|1977", "The Empire Strikes Back|1980", "Return of the Jedi|1983", "Star Wars: Episode I - The Phantom Menace|1999", "Star Wars: Episode II - Attack of the Clones|2002", "Star Wars: Episode III - Revenge of the Sith|2005", "Star Wars: The Clone Wars|2008", "Star Wars: The Force Awakens|2015", "Rogue One: A Star Wars Story|2016", "Star Wars: The Last Jedi|2017", "Solo: A Star Wars Story|2018", "Star Wars: The Rise of Skywalker|2019", "The Mandalorian and Grogu|2026"])),
                 .films("סאגת סקייווקר לפי סדר הפרקים", .titles(["Star Wars: Episode I - The Phantom Menace|1999", "Star Wars: Episode II - Attack of the Clones|2002", "Star Wars: Episode III - Revenge of the Sith|2005", "Star Wars|1977", "The Empire Strikes Back|1980", "Return of the Jedi|1983", "Star Wars: The Force Awakens|2015", "Star Wars: The Last Jedi|2017", "Star Wars: The Rise of Skywalker|2019"])),
                 .shows("סדרות מלחמת הכוכבים", .titles(["The Mandalorian|2019", "Andor|2022", "Ahsoka|2023", "Obi-Wan Kenobi|2022", "The Book of Boba Fett|2021", "Star Wars: Skeleton Crew|2024", "The Acolyte|2024"])),
@@ -199,7 +201,7 @@ struct Hub: Identifiable {
                 .films("מאחורי הקסם", .titles(["Harry Potter 20th Anniversary: Return to Hogwarts|2022"])),
                 .shows("הסדרה", .titles(["Harry Potter|2026"])),
             ]),
-            Brand(id: "warner", title: "Warner Bros.", movies: .lists("with_companies=174"), shelves: [
+            Brand(id: "warner", title: "Warner Bros.", movies: .lists("with_companies=174"), logo: ("company/174", "Warner"), colored: true, shelves: [
                 .films("שר הטבעות וההוביט", .sagas(["The Lord of the Rings Collection", "The Hobbit Collection"])),
                 .films("מטריקס, מקס הזועם וחולית", .sagas(["The Matrix Collection", "Mad Max Collection", "Dune Collection"])),
                 .films("לזמן את הרוע ו״זה״", .sagas(["The Conjuring Collection", "Annabelle Collection", "It Collection"])),

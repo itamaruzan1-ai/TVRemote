@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// A movie or series from a TMDB list, with what is needed to rank it.
 struct Candidate: Identifiable, Hashable {
@@ -635,10 +636,41 @@ final class Taste: ObservableObject {
         return out
     }
 
+    /// Light enough to be seen on the dark tile, black versions are not.
+    nonisolated private static func shines(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        var px = [UInt8](repeating: 0, count: 64 * 32 * 4)
+        let drawn = px.withUnsafeMutableBytes { b -> Bool in
+            guard let c = CGContext(data: b.baseAddress, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: 64, height: 32))
+            return true
+        }
+        guard drawn else { return false }
+        var light = 0.0, solid = 0.0
+        for i in stride(from: 0, to: px.count, by: 4) {
+            light += (0.3 * Double(px[i]) + 0.59 * Double(px[i + 1]) + 0.11 * Double(px[i + 2])) / 255
+            solid += Double(px[i + 3]) / 255
+        }
+        return solid > 20 && light / solid > 0.4
+    }
+
     /// The brand's logo, only when the number really belongs to that brand.
     func brandLogo(_ b: Hub.Brand) async -> URL? {
         guard let l = b.logo else { return nil }
         if let k = hubLogoKept[l.path] { return k }
+        if l.path.hasPrefix("movie/") {
+            // Star Wars has no studio of that name: its logo is the one of the first film.
+            guard let d = await TMDB.get("/\(l.path)?append_to_response=images&include_image_language=en"),
+                  (d["original_title"] as? String)?.localizedCaseInsensitiveContains(l.name) == true,
+                  let logos = (d["images"] as? [String: Any])?["logos"] as? [[String: Any]] else { return nil }
+            for path in logos.compactMap({ $0["file_path"] as? String }).filter({ $0.hasSuffix(".png") }).prefix(8) {
+                guard let url = URL(string: "https://image.tmdb.org/t/p/w300\(path)"), let i = await Pictures.shared.load(url), Self.shines(i) else { continue }
+                hubLogoKept[l.path] = url
+                return url
+            }
+            return nil
+        }
         guard let d = await TMDB.get("/\(l.path)"), let name = d["name"] as? String, name.localizedCaseInsensitiveContains(l.name),
               let path = d["logo_path"] as? String, let url = URL(string: "https://image.tmdb.org/t/p/w300\(path)") else { return nil }
         hubLogoKept[l.path] = url

@@ -657,7 +657,7 @@ private struct BrandTile: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
             if let image {
-                Image(uiImage: image).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
+                Image(uiImage: image).renderingMode(brand.colored ? .original : .template).resizable().aspectRatio(contentMode: .fit)
                     .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 16)
             } else {
                 Text(brand.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)

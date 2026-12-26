@@ -466,7 +466,7 @@ private struct DiscoverView: View {
             chips.padding(.vertical, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
-                    Showcase(title: home ? "פופולרי היום" : filter == .israeli && kind == .series ? "חמים עכשיו" : "\(filter.emoji) \(filter.title) – המובילים",
+                    Showcase(title: home ? (kind == .movie ? "10 הסרטים המובילים היום" : "10 הסדרות המובילות היום") : filter == .israeli && kind == .series ? "חמים עכשיו" : "\(filter.emoji) \(filter.title) – המובילים",
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
                     if home { shelves }
@@ -627,20 +627,19 @@ private struct DiscoverView: View {
             .padding(.horizontal, 20)
         }
         ForEach(rows(mine)) { r in
-            if r.shelf == "top10" { ranking(r) } else { rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil) }
+            rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil)
         }
     }
 
     private struct Row: Identifiable {
         let id: String, shelf: String, title: String, logo: URL?, items: [MediaMatch]
-        var places: [Int] = []
     }
 
     /// The shelves from the net and the ones of the phone itself, in the chosen order.
     private func rows(_ mine: [MediaMatch]) -> [Row] {
         let order = Shelves.order, off = Shelves.hidden
         var out = taste.rails.map { r in
-            Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match), places: r.items.enumerated().map { $1.place ?? $0 + 1 })
+            Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match))
         }
         if !mine.isEmpty { out.append(Row(id: "mine", shelf: "mine", title: "הרשימה שלי", logo: nil, items: mine)) }
         let again = taste.again(kind)
@@ -648,28 +647,6 @@ private struct DiscoverView: View {
         func place(_ r: Row) -> Int { order.firstIndex(of: r.shelf) ?? 99 }
         return out.filter { !off.contains($0.shelf) }.enumerated()
             .sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
-    }
-
-    /// A published top ten: each poster with its number standing behind it.
-    private func ranking(_ r: Row) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(r.title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 20)
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(zip(r.items, r.places)), id: \.0.id) { m, n in
-                        HStack(alignment: .top, spacing: -18) {      // a little of the digit is behind the poster
-                            tile(m, in: r.id, width: 116).zIndex(1)
-                            OutlineNumber(number: n, height: 112).padding(.top, 58)
-                        }
-                        .accessibilityLabel("מקום \(n), \(m.title)")
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-            .scrollIndicators(.hidden)
-            .frame(height: 206)
-        }
-        .task(id: r.items.map(\.id)) { await Novelty.shared.look(r.items) }
     }
 
     private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil, symbol: String? = nil) -> some View {

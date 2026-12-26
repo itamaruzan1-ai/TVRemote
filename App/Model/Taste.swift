@@ -13,7 +13,6 @@ struct Candidate: Identifiable, Hashable {
     /// Hebrew, or made in Israel: some Israeli shows are listed under another language.
     let isIsraeli: Bool
     var reason: String?
-    var place: Int?             // in a published ranking
 
     static func == (a: Candidate, b: Candidate) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
@@ -92,7 +91,7 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
+        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "נצפים עכשיו בנטפליקס ישראל"),
         ("buzz", "מדוברים בישראל עכשיו"), ("wish", "אקשן, הרפתקה ונוסטלגיה"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
@@ -682,7 +681,7 @@ final class Taste: ObservableObject {
         func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
         let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
         var plans: [Plan?] = [
-            list("top10", kind == .movie ? "10 הסרטים המובילים בנטפליקס ישראל" : "10 הסדרות המובילות בנטפליקס ישראל", ""),
+            list("top10", "נצפים עכשיו בנטפליקס ישראל", ""),
             kind == .movie ? list("buzz", "מדוברים בישראל עכשיו", "") : nil,
             service("netflix"), service("apple"), list("he", "ישראלי", ""),
             service("hbo"), list("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", fresh), service("disney"), service("mgm"),
@@ -877,9 +876,7 @@ final class Taste: ObservableObject {
                     let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
                     // Several titles share a name: the one people look up now is the one on the list.
                     let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
-                    var best = found.prefix(8).max { $0.popularity < $1.popularity }
-                    best?.place = i + 1
-                    return (i, best)
+                    return (i, found.prefix(8).max { $0.popularity < $1.popularity })
                 }
             }
             var got: [Int: Candidate] = [:]

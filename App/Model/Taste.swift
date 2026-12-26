@@ -837,19 +837,81 @@ final class Taste: ObservableObject {
             let first = Set(hot.map(\.id))
             list = Array(hot) + list.filter { !first.contains($0.id) }
             israelRails = channels(all.wide, all.heat, facts)
+            israelPool = (all.wide, all.heat, facts)
         }
         if !list.isEmpty { israeliKept[kind] = (Date(), list) }
         return list
     }
 
     private static var israelRails: [Rail] = []
+    private static var israelPool: (wide: [Candidate], heat: [String: Double], facts: [String: ShowFacts]) = ([], [:], [:])
+    private static var yearsKept: [WatchKind: (date: Date, rails: [Rail])] = [:]
 
     /// The shelves of the Israeli series page. Each is a list of its own, so a title may stand in more than one.
     func israeliShelves() async -> [Rail] {
         _ = await Self.israeli(.series, page: 1)
-        var out = Self.israelRails
+        var out = Self.israelRails + (await Self.years(.series))
         let old = await israeliClassics()
         if old.count >= 4 { out.append(Rail(id: "ilclassic", title: "קלאסיקות שכולם מכירים", items: Array(old.prefix(18)))) }
+        return out
+    }
+
+    /// The shelves of the Israeli films, year after year.
+    func israeliFilmYears() async -> [Rail] { await Self.years(.movie) }
+
+    /// A shelf for each year: series, this one and the two before; films, down to 2020. A new year adds itself once it has enough.
+    private static func years(_ kind: WatchKind) async -> [Rail] {
+        if let k = yearsKept[kind], Date().timeIntervalSince(k.date) < 12 * 3600 { return k.rails }
+        let now = Calendar.current.component(.year, from: Date())
+        let sales = kind == .movie ? await IsraelHeat.sales() : []
+        let pool = israelPool
+        var rails: [Int: Rail] = [:]
+        let first = kind == .movie ? 2020 : now - 2
+        await withTaskGroup(of: (Int, [Candidate]).self) { group in
+            for y in first...now {
+                group.addTask {
+                    let big = await IsraelHeat.yearly(kind, y, sales: sales)
+                    var all: [String: Candidate] = [:]
+                    if kind == .series {
+                        for c in pool.wide where pool.facts[c.id]?.years.contains(y) == true { all[c.id] = c }
+                    } else {
+                        // Those many voted for, beside the ones known by tickets.
+                        for c in await discover("movie", "with_origin_country=IL&with_original_language=he&primary_release_year=\(y)&vote_count.gte=8&sort_by=vote_count.desc") {
+                            all[c.id] = c
+                        }
+                    }
+                    let have = Set(all.values.flatMap(israelNames))
+                    await withTaskGroup(of: Candidate?.self) { inner in
+                        for name in big.keys where !have.contains(name) {
+                            inner.addTask {
+                                if kind == .series, let id = IsraelHeat.known[name], let d = await TMDB.get("/tv/\(id)?language=he-IL") { return Candidate(d, kind: "tv") }
+                                let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+                                return await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb).filter { c in
+                                    guard c.isIsraeli, israelNames(c).contains(name) else { return false }
+                                    let from = c.match.year.flatMap(Int.init) ?? y
+                                    return kind == .movie ? abs(from - y) <= 1 : from <= y
+                                }.max { ($0.match.year ?? "") < ($1.match.year ?? "") }
+                            }
+                        }
+                        for await c in inner { if let c { all[c.id] = c } }
+                    }
+                    func rank(_ c: Candidate) -> Double {
+                        let names = israelNames(c)
+                        var r = names.compactMap { big[$0] }.max() ?? 0
+                        r += 0.5 * (IsraelHeat.familiarity(names, kind) ?? 0) + 0.4 * log(1 + Double(c.votes))
+                        if y == now { r += 0.5 * (pool.heat[c.id] ?? 0) }
+                        return r
+                    }
+                    return (y, Array(all.values.filter { rank($0) >= 2 }.sorted { rank($0) > rank($1) }.prefix(18)))
+                }
+            }
+            for await (y, items) in group where items.count >= 3 {
+                let what = kind == .movie ? "הסרטים הפופולריים" : "הסדרות הפופולריות"
+                rails[y] = Rail(id: "il\(kind.rawValue)\(y)", title: "\(what) של \(y)", items: items)
+            }
+        }
+        let out = rails.sorted { $0.key > $1.key }.map(\.value)
+        if !out.isEmpty { yearsKept[kind] = (Date(), out) }
         return out
     }
 
@@ -870,18 +932,6 @@ final class Taste: ObservableObject {
             guard items.count >= 4 else { continue }
             let logo = items.compactMap { net($0)?.logo }.first.flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") }
             out.append(Rail(id: id, title: title, logo: logo, items: Array(items), badge: number))
-        }
-        let year = Calendar.current.component(.year, from: Date())
-        for y in [year, year - 1] {
-            func rank(_ c: Candidate) -> Double {
-                2 * IsraelHeat.hit(names(c), in: y) + (y == year ? heat[c.id] ?? 0 : 0) + (IsraelHeat.familiarity(names(c), .series) ?? 0) * 0.5
-                    + 0.3 * log(1 + Double(c.votes))
-            }
-            let items = pool.filter { facts[$0.id]?.years.contains(y) == true || IsraelHeat.hit(names($0), in: y) > 0 }
-                .filter { rank($0) >= 2.5 }.sorted { rank($0) > rank($1) }.prefix(15)
-            if items.count >= 4 {
-                out.append(Rail(id: "il\(y)", title: y == year ? "הסדרות הפופולריות של השנה" : "הסדרות הפופולריות של \(y)", items: Array(items)))
-            }
         }
         return out
     }

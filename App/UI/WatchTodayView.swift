@@ -433,7 +433,7 @@ private struct DiscoverView: View {
         let shelf = Set(boxShelf.map(\.id) + israelRails.flatMap { $0.items.map(\.id) })
         return list.dropFirst(10).filter { !shelf.contains($0.id) }
     }
-    private var israelRails: [Taste.Rail] { filter == .israeli && kind == .series && !list.isEmpty ? israel : [] }
+    private var israelRails: [Taste.Rail] { filter == .israeli && !list.isEmpty ? israel : [] }
     /// Without the ones that lead right above it.
     private var boxShelf: [Candidate] {
         guard filter == .israeli, kind == .movie, !list.isEmpty else { return [] }
@@ -489,6 +489,10 @@ private struct DiscoverView: View {
             guard filter == .israeli else { return }
             if kind == .movie {
                 if box.isEmpty { box = await taste.boxOffice() }
+                if israel.isEmpty {
+                    let shelves = await taste.israeliFilmYears()
+                    withAnimation(.easeOut(duration: 0.3)) { israel = shelves }
+                }
             } else if israel.isEmpty {
                 let shelves = await taste.israeliShelves()
                 withAnimation(.easeOut(duration: 0.3)) { israel = shelves }

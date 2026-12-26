@@ -12,15 +12,57 @@ enum IsraelHeat {
         ("הכוכב הבא לאירוויזיון", 3.5), ("תוצרת בית", 4), ("בודקת", 4), ("מטכליסטים", 4), ("מטכ\"ליסטים", 4), ("הבוזגלוס", 3.5),
         ("מזוודות ורודות", 3.5), ("לא קרה כלום", 3.5), ("כשהגלים מתחזקים", 2.5), ("אל עצמי", 3),
     ]
-    /// 2025, by its ratings.
-    private static let press2025: [(String, Double)] = [
-        ("ארץ נהדרת", 7), ("הראש", 7), ("גולסטאר", 6), ("אור ראשון", 6), ("יהיה טוב", 5.5), ("קופה ראשית", 5.5), ("חתונה ממבט ראשון", 5),
-        ("האח הגדול", 5), ("מקום שמח", 4.5), ("משחקי השף", 4), ("הבוזגלוס", 4), ("סברי מרנן", 4), ("אופרוד", 3.5), ("הכוכב הבא לאירוויזיון", 4),
+    // MARK: year by year
+
+    /// What was big in each year: Google's lists, ratings, tickets sold. The years after these come by themselves:
+    /// Google publishes such a page every December, and the ticket list on Wikipedia goes on.
+    private static let seriesOf: [Int: [(String, Double)]] = [
+        2026: press,
+        2025: [("אור ראשון", 7), ("ארץ נהדרת", 7), ("הראש", 6.5), ("טהרן", 6.5), ("גולסטאר", 6), ("קופה ראשית", 5.5), ("יהיה טוב", 5), ("שבאבניקים", 5),
+               ("חוליגנים", 5), ("פטריק", 4.5), ("נוטוק", 4.5), ("מקום שמח", 4.5), ("חתונה ממבט ראשון", 4.5), ("האח הגדול", 4.5), ("המזח", 4),
+               ("הבוזגלוס", 4), ("הישרדות", 4), ("אופרוד", 3.5)],
+        2024: [("ארץ נהדרת", 7), ("בלקספייס", 7), ("מנאייכ", 6.5), ("בקרוב אצלי", 6.5), ("חולי אהבה", 6), ("אינדל", 6), ("שנות ה-90", 5.5), ("גולסטאר", 5.5),
+               ("קופה ראשית", 5.5), ("המירוץ למיליון", 5), ("זגורי אימפריה", 4.5), ("אף אחד לא עוזב את פאלו אלטו", 4.5), ("מקיף מילאנו", 4.5),
+               ("רפאליס", 4), ("האיש שרצה לדעת הכל", 4), ("רוח צפונית", 4), ("משחקי השף", 4), ("מאסטר שף", 4), ("טאבו", 3.5)],
     ]
-    /// How big a title was in a year: known for 2025 and 2026.
-    static func hit(_ names: [String], in year: Int) -> Double {
-        let list = year == 2026 ? press : year == 2025 ? press2025 : []
-        return list.filter { names.contains(key($0.0)) }.map(\.1).max() ?? 0
+    private static let filmsOf: [Int: [(String, Double)]] = [
+        2026: films.filter { $0.0 != "לשחרר את שולי סאן" && !$0.0.hasPrefix("ההילולה 2") },
+        2025: [("לשחרר את שולי סאן", 7), ("ההילולה 2 – החתונה", 6), ("ההילולה 2", 6), ("הבוזגלוס", 4.5), ("באש ובמים", 4), ("פול ספיד 2", 4)],
+        2024: [("בחורים טובים 2", 7), ("הטבעת", 6.5), ("מרוסקים: גולסטאר, הסרט", 6.5), ("גולסטאר הסרט", 6.5), ("קרב אוויר", 5), ("קרוב אלי", 4.5), ("מזל חתולה", 4)],
+        2023: [("ההילולה", 7), ("שבע ברכות", 6.5), ("גן קופים", 5.5), ("לרוץ על החול", 5), ("העיר הזאת", 4.5), ("המזח", 4)],
+        2022: [("בחורים טובים", 7), ("עולה לראש", 5), ("הסיפור שלנו", 4.5), ("חומוס פול טריילר", 4.5), ("אוהב אותך צ'רלי", 4)],
+        2021: [("לשחרר את שולי", 7), ("זרים מושלמים", 6), ("תמונת הניצחון", 5.5), ("תמונת הנצחון", 5.5), ("עוד סיפור אחד", 4.5), ("אחד בלב", 4.5),
+               ("אגדת חורבן", 4.5), ("פול ספיד", 4), ("הרפסודה", 4), ("בגידה", 3.5), ("הברך", 3.5), ("שמלת השבת של חנה'לה", 3), ("נתראה בשמחות", 3)],
+        2020: [("הנה אנחנו", 5), ("אסיה", 4.5), ("מאמי", 4), ("מותו של הקולנוע ושל אבא שלי גם", 4), ("אפריקה", 3)],
+    ]
+
+    /// The names that were big in a year, cleaned, with how big.
+    static func yearly(_ kind: WatchKind, _ year: Int, sales: [Sale] = []) async -> [String: Double] {
+        var out: [String: Double] = [:]
+        func add(_ name: String, _ w: Double) { let k = key(name); if k.count > 1 { out[k] = max(out[k] ?? 0, w) } }
+        for (name, w) in (kind == .series ? seriesOf : filmsOf)[year] ?? [] { add(name, w) }
+        for s in sales where s.year == year { add(s.name, min(7.5, 7 + 1.5 * log10(s.sold / 1_000_000))) }
+        for (i, name) in (await google(year, kind)).enumerated() { add(name, 7 - 0.3 * Double(i)) }
+        return out
+    }
+
+    /// "Year in Search": the ten series (or films) Israel looked up most in a year. Published in December.
+    private static func google(_ year: Int, _ kind: WatchKind) async -> [String] {
+        guard let html = await page("https://trends.withgoogle.com/year-in-search/\(year)/il/") else { return [] }
+        let heads = kind == .series ? [">\\s*סדרות\\s*<", ">\\s*Series\\s*<"] : [">\\s*סרטים\\s*<", ">\\s*קולנוע\\s*<", ">\\s*Movies\\s*<"]
+        for h in heads {
+            guard let at = html.range(of: h, options: .regularExpression) else { continue }
+            let rest = html[at.upperBound...]
+            let end = rest.index(rest.startIndex, offsetBy: 30000, limitedBy: rest.endIndex) ?? rest.endIndex
+            var names: [String] = []
+            for q in matches("google\\.com/search\\?q=([^\"&]+)", in: String(rest[..<end])) {
+                let n = (q.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? "").trimmingCharacters(in: .whitespaces)
+                if !n.isEmpty, !names.contains(n) { names.append(n) }
+                if names.count == 10 { break }
+            }
+            if !names.isEmpty { return names }
+        }
+        return []
     }
 
     /// The cinema of 2025-2026: the box office, the Ophir awards (best film: "עצמאות") and Israeli cinema day.

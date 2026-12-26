@@ -91,10 +91,10 @@ private func clock(_ d: Date) -> String {
     return f.string(from: d)
 }
 
-/// 1:08 (hours and minutes) or 48 דק׳
+/// Always in minutes: "1:30" was read as a minute and a half.
 private func span(_ seconds: Int, short: Bool = false) -> String {
     let m = max(1, Int((Double(seconds) / 60).rounded()))
-    return m >= 60 ? String(format: "%d:%02d", m / 60, m % 60) : short ? "\(m)׳" : "\(m) דק׳"
+    return short ? "\(m)׳" : "\(m) דק׳"
 }
 
 private struct PosterView: View {

@@ -280,7 +280,7 @@ private struct LaunchShow: View {
             if finale != nil { backdrop.opacity(Self.clamp((e - 0.2) / 0.8) * cover) }
 
             if flow.phase != .failed && e < 1.3 {
-                PopcornStorm(start: start, stop: finale, front: false, now: now, origin: h * 0.42)
+                PopcornStorm(start: start, stop: finale, now: now, origin: h * 0.42)
                     .opacity(1 - Self.clamp((e - 0.4) / 0.8))
             }
 
@@ -299,10 +299,6 @@ private struct LaunchShow: View {
                 .position(x: x, y: y)
                 .opacity(spot == nil ? 1 - land : 1)
 
-            if flow.phase != .failed && e < 0.8 {
-                PopcornStorm(start: start, stop: finale, front: true, now: now, origin: h * 0.42)
-                    .opacity(1 - Self.clamp(e / 0.6))
-            }
         }
         .scaleEffect(shown ? 1 : 0.92)
         .opacity(shown ? 1 : 0)
@@ -400,15 +396,14 @@ private struct LaunchShow: View {
 }
 
 /// Kernels fly out in bursts from behind the poster. Each one falls to its own place in the pile and
-/// stays there; `front` draws only a few large ones that pass close to the glass.
+/// stays there. All of it is behind the poster: nothing ever covers the picture.
 private struct PopcornStorm: View {
     let start: Date
     let stop: Date?
-    let front: Bool
     let now: Date
     let origin: Double
 
-    private static let perWave = 15
+    private static let perWave = 10
 
     /// Every 0.3 s for six seconds, then calmer.
     static func time(ofWave w: Int) -> Double { w < 20 ? Double(w) * 0.3 : 6 + Double(w - 20) * 0.7 }
@@ -427,11 +422,8 @@ private struct PopcornStorm: View {
             let large = (3..<6).compactMap { ctx.resolveSymbol(id: $0) }
             guard kernels.count == 3, large.count == 3, t > 0 else { return }
             let waves = Self.waves(until: min(t, last))
-            if front {
-                near(ctx, size, t, last, waves, kernels)
-                atGlass(ctx, size, t, last, waves, large)
-            } else { pile(ctx, size, t, last, waves, kernels) }
-        } symbols: {
+            pile(ctx, size, t, last, waves, kernels)
+            atGlass(ctx, size, t, last, waves, large)        } symbols: {
             ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
             // The same kernels drawn large, so they stay sharp when they come close.
             ForEach(0..<3, id: \.self) { Kernel(kind: $0).scaleEffect(4).frame(width: 160, height: 160).tag($0 + 3) }
@@ -440,11 +432,11 @@ private struct PopcornStorm: View {
         .accessibilityHidden(true)
     }
 
-    static let glassFlight = 0.8
-    /// Two in each of the first bursts, later one in every other burst.
-    static func glassCount(_ wave: Int) -> Int { wave < 5 ? 2 : wave % 2 == 0 ? 1 : 0 }
+    static let glassFlight = 1.0
+    /// Rare, so it stays a surprise: one about every second and a half.
+    static func glassCount(_ wave: Int) -> Int { wave % 5 == 2 ? 1 : 0 }
 
-    /// Kernels that fly straight at you: slow and small at first, then suddenly huge, out of focus, and gone.
+    /// Kernels that fly straight at you: past the side of the poster, larger and softer, and gone.
     private func atGlass(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
                          _ large: [GraphicsContext.ResolvedSymbol]) {
         for wave in max(0, waves - 5)..<max(waves, 0) {
@@ -453,18 +445,19 @@ private struct PopcornStorm: View {
                 let launch = Self.time(ofWave: wave) + 0.03 + Double(n) * 0.12
                 let p = (t - launch) / Self.glassFlight
                 guard p > 0, p < 1, launch <= last else { continue }
-                let z = 1 - 0.93 * p                                // distance left to the glass
+                let z = 1 - 0.8 * p                                // distance left to the glass
                 let near = 1 / z
-                let angle = 2 * Double.pi * random(seed, 21)
-                let reach = size.width * (0.03 + 0.035 * random(seed, 22))
+                let side = (wave / 5) % 2 == 0 ? 1.0 : -1.0         // right, then left
+                let reach = size.width * 0.13
+                let rise = size.height * 0.05 * (random(seed, 21) - 0.5)
                 var c = ctx
-                c.translateBy(x: size.width / 2 + cos(angle) * reach * (near - 1),
-                              y: origin + sin(angle) * reach * 1.3 * (near - 1) - 40 * sin(p * .pi))
+                c.translateBy(x: size.width / 2 + side * reach * (near - 1),
+                              y: origin + rise * (near - 1) - 40 * sin(p * .pi))
                 c.rotate(by: .degrees((random(seed, 23) - 0.5) * 500 * p))
                 let scale = 0.62 * near / 4
                 c.scaleBy(x: scale, y: scale)
                 c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
-                if near > 4 { c.addFilter(.blur(radius: min(9, (near - 4) * 1.1))) }
+                if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
                 c.draw(large[seed % 3], at: .zero)
             }
         }
@@ -500,23 +493,6 @@ private struct PopcornStorm: View {
         }
     }
 
-    private func near(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
-                      _ kernels: [GraphicsContext.ResolvedSymbol]) {
-        for wave in max(0, waves - 8)..<max(waves, 0) {
-            let launch = Self.time(ofWave: wave) + 0.05
-            let s = t - launch
-            guard s > 0, s < 1.9, launch <= last else { continue }
-            let side = wave % 2 == 0 ? 1.0 : -1.0
-            let y = origin - size.height * (0.85 + 0.25 * random(wave, 11)) * s + 0.5 * size.height * 1.5 * s * s
-            var c = ctx
-            c.translateBy(x: size.width / 2 + side * size.width * (0.18 + 0.2 * random(wave, 12)) * s, y: y)
-            c.rotate(by: .degrees(side * 220 * s))
-            let scale = 1.2 + 1.3 * min(1, s / 0.9)                 // comes closer
-            c.scaleBy(x: scale, y: scale)
-            c.opacity = min(1, s / 0.18)
-            c.draw(kernels[wave % 3], at: .zero)
-        }
-    }
 }
 
 /// One small burst from behind the poster on the question card, then it is quiet.

@@ -36,8 +36,10 @@ enum IsraelHeat {
         }
         // On air now, not ranked: less than a place among the most watched.
         for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 2.5), sure: true) }
-        // Mostly news and football, so it only lifts a title that is there anyway; never looked up by itself.
-        for name in await searched { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 1.5, sure: out[name]?.sure ?? false) }
+        // Actors and singers are in it too, so it lifts titles that are there and never looks one up by itself.
+        for (name, volume) in await searched {
+            out[name] = Sign(weight: (out[name]?.weight ?? 0) + min(4, 1 + 0.8 * log10(max(1, Double(volume) / 100))), sure: out[name]?.sure ?? false)
+        }
         for (name, s) in await read {
             out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false))
         }
@@ -144,10 +146,36 @@ enum IsraelHeat {
         return Array(out.prefix(8))
     }
 
-    /// What is being searched on Google in Israel now.
-    private static func trends() async -> [String] {
-        guard let xml = await page("https://trends.google.com/trending/rss?geo=IL") else { return [] }
-        return matches("<item>.*?<title>(.*?)</title>", in: xml).map { key(plain($0)) }.filter { !$0.isEmpty }
+    /// What Israel searched for on Google this week, entertainment only: name → how many searches.
+    /// It is the call behind Google's own "Trending now" page; the addresses with `cat` were closed.
+    private static func trends() async -> [String: Int] {
+        let entertainment = 4
+        guard let url = URL(string: "https://trends.google.com/_/TrendsUi/data/batchexecute?rpcids=i0OFE&source-path=/trending&hl=he&rt=c") else { return [:] }
+        var r = URLRequest(url: url, timeoutInterval: 12)
+        r.httpMethod = "POST"
+        r.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        let ask = "[[[\"i0OFE\",\"[null,null,\\\"IL\\\",0,\\\"he\\\",168,1]\",null,\"generic\"]]]"
+        r.httpBody = Data(("f.req=" + (ask.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")).utf8)
+        guard let (d, _) = try? await URLSession.shared.data(for: r) else { return [:] }
+        for line in String(decoding: d, as: UTF8.self).split(separator: "\n") where line.contains("i0OFE") {
+            guard let outer = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [Any],
+                  let row = outer.compactMap({ $0 as? [Any] }).first(where: { $0.count > 2 && $0[1] as? String == "i0OFE" }),
+                  let text = row[2] as? String,
+                  let inner = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any],
+                  let items = inner.compactMap({ $0 as? [[Any]] }).max(by: { $0.count < $1.count }) else { continue }
+            var out: [String: Int] = [:]
+            for t in items where t.count > 10 {
+                guard (t[10] as? [Int] ?? []).contains(entertainment), let title = t[0] as? String else { continue }
+                let volume = t[6] as? Int ?? 100
+                // The other wordings people used: "הבריחה פרק 8" is about the show too.
+                for name in [title] + (t[9] as? [String] ?? []).prefix(12) {
+                    let k = key(name.replacingOccurrences(of: "\\s*(עונה|פרק|לצפייה|סדרה|סדרת|הסדרה|סרט|הסרט).*$", with: "", options: .regularExpression))
+                    if k.count > 1 { out[k] = max(out[k] ?? 0, volume) }
+                }
+            }
+            return out
+        }
+        return [:]
     }
 
     /// Netflix's own weekly top ten in Israel, in English, first to last. Empty when the page can't be read.

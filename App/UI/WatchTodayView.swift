@@ -416,7 +416,8 @@ private struct DiscoverView: View {
     @State private var hot: [Candidate] = []
     @State private var front: String?
     @State private var list: [Candidate] = []
-    @State private var box: [Candidate] = []            // the shelf inside the Israeli category
+    @State private var box: [Candidate] = []            // the box office, among the Israeli films
+    @State private var israel: [Taste.Rail] = []        // the shelves of the Israeli series
     @State private var page = 0
     @State private var loading = false
     @State private var ended = false
@@ -429,12 +430,13 @@ private struct DiscoverView: View {
     private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
     private var grid: [Candidate] {
         if home { return list }
-        let shelf = Set(boxShelf.map(\.id))
+        let shelf = Set(boxShelf.map(\.id) + israelRails.flatMap { $0.items.map(\.id) })
         return list.dropFirst(10).filter { !shelf.contains($0.id) }
     }
+    private var israelRails: [Taste.Rail] { filter == .israeli && kind == .series && !list.isEmpty ? israel : [] }
     /// Without the ones that lead right above it.
     private var boxShelf: [Candidate] {
-        guard filter == .israeli, !list.isEmpty else { return [] }
+        guard filter == .israeli, kind == .movie, !list.isEmpty else { return [] }
         let led = Set(leaders.map(\.id))
         return Array(box.filter { !led.contains($0.id) }.prefix(18))
     }
@@ -444,11 +446,12 @@ private struct DiscoverView: View {
             chips.padding(.vertical, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
-                    Showcase(title: home ? "פופולרי היום" : "\(filter.emoji) \(filter.title) – המובילים",
+                    Showcase(title: home ? "פופולרי היום" : filter == .israeli && kind == .series ? "חמים עכשיו" : "\(filter.emoji) \(filter.title) – המובילים",
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
                     if home { shelves }
-                    if boxShelf.count >= 3 { rail("box", kind == .movie ? "שוברי הקופות" : "קלאסיקות שכולם מכירים", boxShelf.map(\.match)) }
+                    if boxShelf.count >= 3 { rail("box", "שוברי הקופות", boxShelf.map(\.match)) }
+                    ForEach(israelRails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo, badge: r.badge) }
                     if !grid.isEmpty || !home {
                         Text(home ? "עוד לגלות" : "הכול ב\(filter.title)").font(.title3.bold()).padding(.horizontal, 20)
                     }
@@ -482,7 +485,15 @@ private struct DiscoverView: View {
             }
         }
         .onAppear { if !home && list.isEmpty { loadMore() } }
-        .task(id: filter) { if filter == .israeli && box.isEmpty { box = kind == .movie ? await taste.boxOffice() : await taste.israeliClassics() } }
+        .task(id: filter) {
+            guard filter == .israeli else { return }
+            if kind == .movie {
+                if box.isEmpty { box = await taste.boxOffice() }
+            } else if israel.isEmpty {
+                let shelves = await taste.israeliShelves()
+                withAnimation(.easeOut(duration: 0.3)) { israel = shelves }
+            }
+        }
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }
@@ -598,10 +609,12 @@ private struct DiscoverView: View {
         ForEach(taste.rails[cut...]) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo) }
     }
 
-    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil) -> some View {
+    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                if let logo {
+                if let badge {
+                    ChannelBadge(logo: logo, number: badge)
+                } else if let logo {
                     Poster(url: logo)
                         .frame(width: 30, height: 30)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -631,6 +644,29 @@ private struct DiscoverView: View {
 }
 
 /// Large posters that turn as they pass, the front one with its details and a Play button.
+/// The logo of a channel. Those are drawn for a white page, so it gets one.
+private struct ChannelBadge: View {
+    let logo: URL?
+    let number: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 58, maxHeight: 20)
+            } else {
+                Text(number).font(.system(size: 16, weight: .heavy, design: .rounded)).foregroundStyle(.black)
+            }
+        }
+        .padding(.horizontal, 7)
+        .frame(minWidth: 32)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white))
+        .task(id: logo) { if let logo { image = await Pictures.shared.load(logo) } }
+        .accessibilityHidden(true)
+    }
+}
+
 private struct Showcase: View {
     let title: String
     let items: [Candidate]

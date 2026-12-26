@@ -293,6 +293,7 @@ final class Taste: ObservableObject {
         let title: String
         var logo: URL?
         let items: [Candidate]
+        var badge: String?       // a channel: its number, where the logo doesn't come
         var shelf = ""          // its place in Shelves
     }
 
@@ -812,14 +813,115 @@ final class Taste: ObservableObject {
     private static var israeliKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
     private static func israeli(_ kind: WatchKind, page: Int) async -> [Candidate] {
-        guard page == 1 else { return await israeliPage(kind, page: page, signs: [:]) }
+        guard page == 1 else { return await israeliPage(kind, page: page, signs: [:]).met }
         if let k = israeliKept[kind], Date().timeIntervalSince(k.date) < 6 * 3600 { return k.items }
-        let list = await israeliPage(kind, page: 1, signs: await IsraelHeat.signs(kind))
+        let all = await israeliPage(kind, page: 1, signs: await IsraelHeat.signs(kind))
+        var list = all.met
+        if kind == .series {
+            let facts = await showFacts(Array(all.wide.prefix(150)))
+            // What is on the air these weeks and widely watched leads the page.
+            func warmth(_ c: Candidate) -> Double { (all.heat[c.id] ?? 0) + (IsraelHeat.familiarity(israelNames(c), .series) ?? 0) * 0.4 }
+            let hot = all.wide.filter { (all.heat[$0.id] ?? 0) >= 3 && facts[$0.id]?.onAir == true }.sorted { warmth($0) > warmth($1) }.prefix(10)
+            let first = Set(hot.map(\.id))
+            list = Array(hot) + list.filter { !first.contains($0.id) }
+            israelRails = channels(all.wide, all.heat, facts)
+        }
         if !list.isEmpty { israeliKept[kind] = (Date(), list) }
         return list
     }
 
-    nonisolated private static func israeliPage(_ kind: WatchKind, page: Int, signs: [String: IsraelHeat.Sign]) async -> [Candidate] {
+    private static var israelRails: [Rail] = []
+
+    /// The shelves of the Israeli series page. Each is a list of its own, so a title may stand in more than one.
+    func israeliShelves() async -> [Rail] {
+        _ = await Self.israeli(.series, page: 1)
+        var out = Self.israelRails
+        let old = await israeliClassics()
+        if old.count >= 4 { out.append(Rail(id: "ilclassic", title: "קלאסיקות שכולם מכירים", items: Array(old.prefix(18)))) }
+        return out
+    }
+
+    nonisolated private static func israelNames(_ c: Candidate) -> [String] { [IsraelHeat.key(c.match.title), IsraelHeat.key(c.original)] }
+
+    private static func channels(_ pool: [Candidate], _ heat: [String: Double], _ facts: [String: ShowFacts]) -> [Rail] {
+        func names(_ c: Candidate) -> [String] { israelNames(c) }
+        func score(_ c: Candidate) -> Double {
+            (heat[c.id] ?? 0) + (IsraelHeat.familiarity(names(c), .series) ?? 0) * 0.5 + (facts[c.id]?.onAir == true ? 1.5 : 0) + 0.3 * log(1 + Double(c.votes))
+        }
+        var out: [Rail] = []
+        for (id, title, number, marks) in [("il12", "הכי נצפות בקשת 12", "12", ["keshet", "קשת"]), ("il13", "הכי נצפות ברשת 13", "13", ["reshet", "רשת"]),
+                                           ("il11", "הכי נצפות בכאן 11", "11", ["kan 11", "kan11", "כאן"])] {
+            func net(_ c: Candidate) -> ShowFacts.Net? {
+                facts[c.id]?.networks.first { n in marks.contains { n.name.lowercased().hasPrefix($0) } }
+            }
+            let items = pool.filter { net($0) != nil }.sorted { score($0) > score($1) }.prefix(15)
+            guard items.count >= 4 else { continue }
+            let logo = items.compactMap { net($0)?.logo }.first.flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") }
+            out.append(Rail(id: id, title: title, logo: logo, items: Array(items), badge: number))
+        }
+        let year = Calendar.current.component(.year, from: Date())
+        for y in [year, year - 1] {
+            func rank(_ c: Candidate) -> Double {
+                2 * IsraelHeat.hit(names(c), in: y) + (y == year ? heat[c.id] ?? 0 : 0) + (IsraelHeat.familiarity(names(c), .series) ?? 0) * 0.5
+                    + 0.3 * log(1 + Double(c.votes))
+            }
+            let items = pool.filter { facts[$0.id]?.years.contains(y) == true || IsraelHeat.hit(names($0), in: y) > 0 }
+                .filter { rank($0) >= 2.5 }.sorted { rank($0) > rank($1) }.prefix(15)
+            if items.count >= 4 {
+                out.append(Rail(id: "il\(y)", title: y == year ? "הסדרות הפופולריות של השנה" : "הסדרות הפופולריות של \(y)", items: Array(items)))
+            }
+        }
+        return out
+    }
+
+    /// Channel and dates of a show. They change slowly, so they are kept on the phone for a day.
+    struct ShowFacts: Codable {
+        struct Net: Codable { let name: String; let logo: String? }
+        var networks: [Net]
+        var last: String?
+        var next: Bool
+        var years: [Int]
+        var date: Date
+
+        /// An episode is coming, or one was shown in the past six weeks.
+        var onAir: Bool {
+            if next { return true }
+            guard let last else { return false }
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd"
+            return f.date(from: last).map { Date().timeIntervalSince($0) < 42 * 86400 } ?? false
+        }
+    }
+
+    private static let showsFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("israelShows.json")
+
+    private static func showFacts(_ list: [Candidate]) async -> [String: ShowFacts] {
+        var out = ((try? Data(contentsOf: showsFile)).flatMap { try? JSONDecoder().decode([String: ShowFacts].self, from: $0) } ?? [:])
+            .filter { Date().timeIntervalSince($0.value.date) < 26 * 3600 }
+        let missing = list.filter { out[$0.id] == nil }
+        await withTaskGroup(of: (String, ShowFacts?).self) { group in
+            for c in missing {
+                guard let id = c.match.tmdb else { continue }
+                let key = c.id
+                group.addTask {
+                    guard let d = await TMDB.get("/tv/\(id)?language=he-IL") else { return (key, nil) }
+                    let nets = (d["networks"] as? [[String: Any]] ?? []).compactMap { n in
+                        (n["name"] as? String).map { ShowFacts.Net(name: $0, logo: n["logo_path"] as? String) }
+                    }
+                    let dates = (d["seasons"] as? [[String: Any]] ?? []).compactMap { $0["air_date"] as? String }
+                        + [d["first_air_date"] as? String, d["last_air_date"] as? String].compactMap { $0 }
+                    return (key, ShowFacts(networks: nets, last: d["last_air_date"] as? String, next: d["next_episode_to_air"] is [String: Any],
+                                           years: Array(Set(dates.compactMap { Int($0.prefix(4)) })), date: Date()))
+                }
+            }
+            for await (key, f) in group { if let f { out[key] = f } }
+        }
+        if !missing.isEmpty, let d = try? JSONEncoder().encode(out) { try? d.write(to: showsFile, options: .atomic) }
+        return out
+    }
+
+    nonisolated private static func israeliPage(_ kind: WatchKind, page: Int, signs: [String: IsraelHeat.Sign]) async -> (met: [Candidate], wide: [Candidate], heat: [String: Double]) {
         let pages = page == 1 ? [1, 2] : [page + 1]
         var all: [String: Candidate] = [:]
         await withTaskGroup(of: [Candidate].self) { group in
@@ -870,19 +972,20 @@ final class Taste: ObservableObject {
             var s = (heat[c.id] ?? 0) + (familiar(c) ?? 0)
             s += 0.5 * log(1 + Double(c.votes)) + 0.4 * log(1 + c.popularity)
             s -= (kind == .movie ? 0.12 : 0.08) * min(age, 30)
-            // Reality, documentaries and children's shows are not what one looks for here.
-            if c.genres.contains(where: { $0 == 10764 || $0 == 99 || $0 == 10762 }) { s -= 3 }
+            // Reality, documentaries and children's shows are not what one looks for here, unless the country watches them now.
+            if (heat[c.id] ?? 0) < 3, c.genres.contains(where: { $0 == 10764 || $0 == 99 || $0 == 10762 }) { s -= 3 }
             return s
         }
         let sorted = all.values.sorted { score($0) > score($1) }
-        guard page == 1 else { return sorted.filter { $0.votes >= 10 } }
+        guard page == 1 else { return (sorted.filter { $0.votes >= 10 }, [], heat) }
         // Strangers stay out: well known to all, watched and read about now, or voted for by many.
         let met = sorted.filter { familiar($0) != nil || (heat[$0.id] ?? 0) >= 3.5 || $0.votes >= 40 }
-        guard kind == .movie else { return met }
+        let wide = sorted.filter { familiar($0) != nil || (heat[$0.id] ?? 0) >= 0.8 || $0.votes >= 20 }
+        guard kind == .movie else { return (met, wide, heat) }
         // Of the films, up to six real hits of these two years come first.
         let lead = Array(met.filter { c in (c.match.year.flatMap(Int.init) ?? 0) >= year - 1 && (heat[c.id] ?? 0) >= 4 }.prefix(6))
         let led = Set(lead.map(\.id))
-        return lead + met.filter { !led.contains($0.id) }
+        return (lead + met.filter { !led.contains($0.id) }, wide, heat)
     }
 
     /// Older Israeli series that everyone knows, best known first.

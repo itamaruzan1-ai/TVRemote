@@ -5,12 +5,24 @@ import Foundation
 enum IsraelHeat {
     struct Sign { var weight: Double; var sure: Bool }          // sure: certainly a show, worth searching for
 
-    /// yes' most watched of 2026 and the ratings of late 2026. Fades by itself; it is only a start.
+    /// 2026: Google's most searched series in Israel, the yearly ratings and yes' most watched. Fades by itself; it is only a start.
     private static let press: [(String, Double)] = [
-        ("הבריחה", 6), ("ארץ נהדרת", 6), ("ריסט", 5.5), ("פאודה", 5.5), ("מזוודות ורודות", 4.5), ("תוצרת בית", 4.5),
-        ("בודקת", 4), ("מטכליסטים", 4), ("מטכ\"ליסטים", 4), ("הבוזגלוס", 3.5), ("חיים של קוקו", 3), ("אל עצמי", 3),
-        ("לא קרה כלום", 3), ("הישרדות", 3),
+        ("הבריחה", 7), ("גולסטאר", 6.5), ("ריסט", 6.5), ("פאודה", 6.5), ("קופה ראשית", 6.5), ("ארץ נהדרת", 6), ("הפשוטע", 5.5),
+        ("זגורי אימפריה", 5.5), ("רצח בים המלח", 4.5), ("כל האמהות משקרות", 4.5), ("הבת", 4), ("המירוץ למיליון", 4), ("הישרדות", 4),
+        ("הכוכב הבא לאירוויזיון", 3.5), ("תוצרת בית", 4), ("בודקת", 4), ("מטכליסטים", 4), ("מטכ\"ליסטים", 4), ("הבוזגלוס", 3.5),
+        ("מזוודות ורודות", 3.5), ("לא קרה כלום", 3.5), ("כשהגלים מתחזקים", 2.5), ("אל עצמי", 3),
     ]
+    /// 2025, by its ratings.
+    private static let press2025: [(String, Double)] = [
+        ("ארץ נהדרת", 7), ("הראש", 7), ("גולסטאר", 6), ("אור ראשון", 6), ("יהיה טוב", 5.5), ("קופה ראשית", 5.5), ("חתונה ממבט ראשון", 5),
+        ("האח הגדול", 5), ("מקום שמח", 4.5), ("משחקי השף", 4), ("הבוזגלוס", 4), ("סברי מרנן", 4), ("אופרוד", 3.5), ("הכוכב הבא לאירוויזיון", 4),
+    ]
+    /// How big a title was in a year: known for 2025 and 2026.
+    static func hit(_ names: [String], in year: Int) -> Double {
+        let list = year == 2026 ? press : year == 2025 ? press2025 : []
+        return list.filter { names.contains(key($0.0)) }.map(\.1).max() ?? 0
+    }
+
     /// The cinema of 2025-2026: the box office, the Ophir awards (best film: "עצמאות") and Israeli cinema day.
     private static let films: [(String, Double)] = [
         ("קופה ראשית – הסרט", 5), ("עצמאות", 5), ("האהבות שלנו", 3), ("לשחרר את שולי סאן", 5), ("חינה אמריקאית", 3), ("הבדחן", 2),
@@ -19,7 +31,7 @@ enum IsraelHeat {
     ]
     /// What everyone in Israel knows, best known first. No site says that, and without it the page fills with strangers.
     private static let everyoneSeries = [
-        "פאודה", "קופה ראשית", "ארץ נהדרת", "טהרן", "שטיסל", "מנאייכ", "סברי מרנן", "הפיג'מות", "החיים זה לא הכל", "רמזור",
+        "פאודה", "קופה ראשית", "ארץ נהדרת", "גולסטאר", "טהרן", "שטיסל", "מנאייכ", "סברי מרנן", "הפיג'מות", "החיים זה לא הכל", "רמזור",
         "כפולים", "בשבילה גיבורים עפים", "הבורר", "גוף שלישי", "הבריחה", "ריסט", "הראש", "חטופים", "אור ראשון", "השיר שלנו",
         "צומת מילר", "מסודרים", "שעת נעילה", "זגורי אימפריה", "היהודים באים", "הנערים", "בטיפול", "סרוגים", "עספור", "תאג\"ד",
         "איש חשוב מאוד", "פולישוק", "עבודה ערבית", "המשרד", "הבוזגלוס", "שנות ה-80", "שנות ה-90", "היא איתי", "גאליס", "השמינייה",
@@ -45,7 +57,7 @@ enum IsraelHeat {
     }
 
     /// TMDB numbers of shows that a search by name could miss.
-    static let known: [String: Int] = ["הבריחה": 336913]
+    static let known: [String: Int] = ["הבריחה": 336913, "גולסטאר": 64064]
     private static let pressSince = Date(timeIntervalSince1970: 1_798_243_200)      // 26.12.2026
 
     /// Name → how hot. Names are cleaned with `key`.

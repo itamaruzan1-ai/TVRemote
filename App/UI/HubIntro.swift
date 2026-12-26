@@ -46,26 +46,8 @@ struct HubIntro: View {
         ZStack {
             if presenting {
                 if let player {
-                    IntroMovie(player: player)
-                        .background(Color.black)
+                    IntroPlayback(player: player, done: finish)
                         .ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture { finish() }
-                        .accessibilityLabel("דילוג על הפתיח")
-                        .accessibilityAddTraits(.isButton)
-                        .onReceive(NotificationCenter.default.publisher(
-                            for: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem
-                        )) { _ in finish() }
-                        .onReceive(NotificationCenter.default.publisher(
-                            for: AVPlayerItem.failedToPlayToEndTimeNotification, object: player.currentItem
-                        )) { _ in finish() }
-                        .task {
-                            guard !finished else { return }
-                            player.play()
-                            // A failed local decoder must never block the service page.
-                            do { try await Task.sleep(for: .seconds(7)) } catch { return }
-                            if !Task.isCancelled { finish() }
-                        }
                 } else {
                     DrawnHubIntro(hub: hub, icon: icon, from: from, done: finish)
                 }
@@ -105,6 +87,7 @@ struct HubIntro: View {
 }
 
 import AVFoundation
+import Combine
 
 // Process lifetime, independent of which discovery sheet or tab is showing.
 // Claim on entry so skipping or interrupting a clip also counts as a visit.
@@ -124,6 +107,42 @@ private final class IntroSession {
         case "hulu": return "Hulu-Originals"
         default: return nil
         }
+    }
+}
+
+private struct IntroPlayback: View {
+    let player: AVPlayer
+    let done: () -> Void
+
+    var body: some View {
+        // A plain button also makes skipping available to VoiceOver.
+        Button(action: done) {
+            IntroMovie(player: player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("דילוג על הפתיח")
+        .onReceive(ended) { _ in done() }
+        .task {
+            guard !Task.isCancelled else { return }
+            player.play()
+            // A failed local decoder must never block the service page.
+            do { try await Task.sleep(for: .seconds(7)) } catch { return }
+            if !Task.isCancelled { done() }
+        }
+    }
+
+    // AVFoundation can deliver these off the main thread. Only the current
+    // item should ever dismiss its overlay, and the UI callback runs on main.
+    private var ended: AnyPublisher<Notification, Never> {
+        let center = NotificationCenter.default
+        let item = player.currentItem
+        return center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .merge(with: center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item))
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
     }
 }
 

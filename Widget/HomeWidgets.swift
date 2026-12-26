@@ -64,6 +64,25 @@ private struct Cover: View {
     }
 }
 
+/// The Hebrew logo of a title, or its name.
+private struct Mark: View {
+    let file: String?
+    let title: String
+    var font: Font = .headline
+    var lines = 1
+    var height: CGFloat = 30
+    var body: some View {
+        if let n = file, let u = PlayingAttributes.file(n), let d = try? Data(contentsOf: u), let i = UIImage(data: d, scale: 3) {
+            let k = min(1, height / max(1, i.size.height))
+            Image(uiImage: i).resizable().widgetAccentedRenderingMode(.fullColor).aspectRatio(contentMode: .fit)
+                .frame(maxWidth: i.size.width * k, maxHeight: i.size.height * k)
+                .accessibilityLabel(title)
+        } else {
+            Text(title).font(font).lineLimit(lines).minimumScaleFactor(0.75)
+        }
+    }
+}
+
 /// The poster itself, large and soft, behind everything.
 private struct Backdrop: View {
     let file: String?
@@ -139,7 +158,7 @@ private struct PlayingBoard: View {
         HStack(spacing: 14) {
             Cover(file: n.file, title: n.title).aspectRatio(2 / 3, contentMode: .fit)
             VStack(alignment: .leading, spacing: 0) {
-                Text(n.title).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                Mark(file: n.logo, title: n.title)
                 if let s = n.subtitle { Text(s).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
                 Text(status(n)).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.9)).padding(.top, 3)
                 Spacer(minLength: 4)
@@ -169,7 +188,7 @@ private struct PlayingBoard: View {
                 .accessibilityLabel(n.playing ? "השהיה" : "נגינה")
             }
             Spacer(minLength: 4)
-            Text(n.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+            Mark(file: n.logo, title: n.title, font: .subheadline.bold(), height: 26)
             Text(n.playing ? "מסתיים ב-\(time(n.end))" : "נותרו \(max(1, n.left / 60)) דק׳")
                 .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
             bar(n).padding(.top, 6)
@@ -186,7 +205,7 @@ private struct PlayingBoard: View {
             Link(destination: page(n.title)) { Cover(file: n.title.file, title: n.title.title).aspectRatio(2 / 3, contentMode: .fit) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(n.progress > 0 ? "ממשיכים" : "הפרק הבא").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
-                Text(n.title.title).font(.title3.bold()).lineLimit(2).minimumScaleFactor(0.75)
+                Mark(file: n.title.logo, title: n.title.title, font: .title3.bold(), lines: 2, height: 40)
                 Text(detail(n)).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 Spacer(minLength: 4)
                 Button(intent: PlayNextIntent()) {
@@ -215,7 +234,7 @@ private struct PlayingBoard: View {
                 .accessibilityLabel("הפעלה בטלוויזיה")
             }
             Spacer(minLength: 4)
-            Text(n.title.title).font(.subheadline.bold()).lineLimit(2).minimumScaleFactor(0.75)
+            Mark(file: n.title.logo, title: n.title.title, font: .subheadline.bold(), lines: 2, height: 30)
             Text(entry.starting ? "מפעיל…" : detail(n)).font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
         }
     }

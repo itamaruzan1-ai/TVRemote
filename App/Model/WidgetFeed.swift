@@ -30,13 +30,22 @@ final class WidgetFeed {
         let first = last?.item.key != item.key
         last = (item, progress)
         var now = WidgetBoard.Now(title: item.title, subtitle: item.subtitle, playing: playing, start: end.addingTimeInterval(-p.duration), end: end,
-                                  progress: progress, left: Int(p.duration - p.current), series: item.isTV && item.episode != nil, file: board.now?.file)
-        if first || board.now?.title != item.title { now.file = nil }
+                                  progress: progress, left: Int(p.duration - p.current), series: item.isTV && item.episode != nil, file: board.now?.file,
+                                  logo: board.now?.logo)
+        if first || board.now?.title != item.title { now.file = nil; now.logo = nil }
         if let old = board.now, old.title == now.title, old.subtitle == now.subtitle, old.playing == playing, old.series == now.series,
            playing ? abs(old.end.timeIntervalSince(end)) < 45 : abs(old.left - now.left) < 45 { return }
         board.now = now
         board.starting = nil
         write()
+        if now.logo == nil, let id = item.tmdbID {
+            let t = WidgetBoard.Title(title: item.title, type: item.isTV ? "series" : "movie", tmdb: id)
+            Task {
+                guard await storeLogo(t), board.now?.title == item.title else { return }
+                board.now?.logo = t.logo
+                write()
+            }
+        }
         guard now.file == nil, let url = item.posterURL else { return }
         let name = "w-now-\(item.tmdbID ?? 0).jpg"
         Task {
@@ -65,6 +74,7 @@ final class WidgetFeed {
             return
         }
         if let u = item.posterURL { _ = await store(u, t.file) }
+        _ = await storeLogo(t)
         write()
     }
 
@@ -157,9 +167,22 @@ final class WidgetFeed {
         }.value
     }
 
+    /// Only Hebrew logos; without one the widget writes the name.
+    private func storeLogo(_ t: WidgetBoard.Title) async -> Bool {
+        guard let file = PlayingAttributes.file(t.logo), let i = await TitleLogo.image(for: match(t)), i.size.width > 0, i.size.height > 0 else { return false }
+        let k = min(190 / i.size.width, 42 / i.size.height)
+        let size = CGSize(width: (i.size.width * k).rounded(.up), height: (i.size.height * k).rounded(.up))
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 3
+        f.opaque = false
+        let png = UIGraphicsImageRenderer(size: size, format: f).pngData { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+        return (try? png.write(to: file, options: .atomic)) != nil
+    }
+
     private func clean() {
         guard let dir = PlayingAttributes.file("x")?.deletingLastPathComponent() else { return }
-        let keep = Set(board.picks.map(\.file) + [board.now?.file, board.series?.title.file, board.movie?.title.file].compactMap { $0 })
+        let keep = Set(board.picks.map(\.file) + [board.now?.file, board.now?.logo, board.series?.title.file, board.series?.title.logo,
+                                                  board.movie?.title.file, board.movie?.title.logo].compactMap { $0 })
         for n in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where n.hasPrefix("w-") && !keep.contains(n) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))
         }

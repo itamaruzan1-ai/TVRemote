@@ -12,6 +12,7 @@ struct WidgetBoard: Codable, Equatable {
         var year: String?
         var poster: URL?
         var file: String { "w-\(type)-\(tmdb).jpg" }
+        var logo: String { "w-logo-\(type)-\(tmdb).png" }        // there only when it has one in Hebrew
     }
 
     struct Now: Codable, Equatable {
@@ -24,6 +25,7 @@ struct WidgetBoard: Codable, Equatable {
         var left: Int
         var series: Bool
         var file: String?
+        var logo: String?
         var date = Date()
     }
 

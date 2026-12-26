@@ -657,7 +657,7 @@ private struct DiscoverView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(zip(r.items, r.places)), id: \.0.id) { m, n in
-                        HStack(alignment: .top, spacing: -18) {
+                        HStack(alignment: .top, spacing: 4) {      // beside the poster, so that no digit is cut
                             tile(m, in: r.id, width: 116).zIndex(1)
                             OutlineNumber(number: n, height: 112).padding(.top, 58)
                         }
@@ -760,7 +760,7 @@ private struct Showcase: View {
         GeometryReader { g in
             ScrollView(.horizontal) {
                 // From the left with the order reversed, so the first is on the right (see the search rail).
-                HStack(spacing: 78) {
+                HStack(spacing: 88) {
                     ForEach(Array(items.enumerated()).reversed(), id: \.element.id) { i, c in
                         card(c, place: i + 1)
                             .zIndex(Double(i))      // a number goes behind the next poster too
@@ -796,12 +796,11 @@ private struct Showcase: View {
         }
         .buttonStyle(TileStyle())
         .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
-        // The number stands behind the poster and looks out on its left.
         .background(alignment: .bottomLeading) {
-            // Two digits are drawn smaller, to stay inside the screen.
-            let tall = min(150, 150 * 136 / max(1, OutlineNumber.width(place, height: 150)))
+            // Whole, between its poster and the next one; the last has the free side to itself.
+            let tall = min(130, 130 * (place > 9 ? 112 : 82) / max(1, OutlineNumber.width(place, height: 130)))
             OutlineNumber(number: place, height: tall)
-                .offset(x: 30 - OutlineNumber.width(place, height: tall), y: -8)
+                .offset(x: -5 - OutlineNumber.width(place, height: tall), y: -8)
         }
         .accessibilityLabel("מקום \(place), \(c.match.title)")
     }

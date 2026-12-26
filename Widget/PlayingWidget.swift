@@ -21,29 +21,30 @@ struct PlayingLiveActivity: Widget {
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PosterView(state: s).frame(width: 46, height: 69).padding(.leading, 4)
+                    // The whole display may be 160 points tall, no more: every row here is counted.
+                    PosterView(state: s).frame(width: 36, height: 54).padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(s.playing ? "מסתיים" : "נותרו").font(.caption2).foregroundStyle(.secondary)
                         Text(s.playing ? clock(s.end) : span(s.left)).font(.title3.bold().monospacedDigit())
                     }
-                    .padding(.trailing, 4)
-                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+                    .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
                         Text(s.title).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                         if let sub = s.subtitle { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 5) {
                         Bar(state: s)
                         Keys(state: s)
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 2)
                 }
             } compactLeading: {
                 PosterView(state: s).frame(width: 17, height: 25).padding(.leading, 3)
@@ -118,24 +119,36 @@ private struct Bar: View {
     }
 }
 
+/// Volume on one side, playback on the other, in a single row.
 private struct Keys: View {
     let state: PlayingAttributes.ContentState
     var body: some View {
-        HStack(spacing: 34) {
-            key(.rewind, "gobackward.10", 22)
-            key(.playPause, state.playing ? "pause.fill" : "play.fill", 28)
-            key(.forward, "goforward.10", 22)
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                key(.volDown, "speaker.minus.fill", 16, "הנמכה")
+                key(.mute, "speaker.slash.fill", 16, "השתקה")
+                key(.volUp, "speaker.plus.fill", 16, "הגברה")
+            }
+            .foregroundStyle(.white.opacity(0.8))
+            .background(Capsule().fill(.white.opacity(0.13)).frame(height: 32))
+            Spacer(minLength: 6)
+            key(.rewind, "gobackward.10", 20, "10 שניות אחורה")
+            key(.playPause, state.playing ? "pause.fill" : "play.fill", 25, state.playing ? "השהיה" : "נגינה")
+            key(.forward, "goforward.10", 20, "10 שניות קדימה")
         }
         .environment(\.layoutDirection, .leftToRight)
-        .frame(maxWidth: .infinity)
     }
 
-    private func key(_ action: TVControlAction, _ symbol: String, _ size: CGFloat) -> some View {
+    private func key(_ action: TVControlAction, _ symbol: String, _ size: CGFloat, _ name: String) -> some View {
         Button(intent: TVControlIntent(action)) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 50, height: 38)
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .frame(minWidth: 34, idealWidth: 46, maxWidth: 46)
+                .frame(height: 34)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .accessibilityLabel(name)
     }
 }
 
@@ -143,7 +156,7 @@ private struct LockCard: View {
     let state: PlayingAttributes.ContentState
     var body: some View {
         HStack(spacing: 14) {
-            PosterView(state: state).frame(width: 62, height: 93)
+            PosterView(state: state).frame(width: 58, height: 87)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 1) {

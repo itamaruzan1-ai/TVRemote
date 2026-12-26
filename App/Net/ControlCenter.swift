@@ -37,6 +37,27 @@ final class AudioKeeper {
     static let shared = AudioKeeper()
     private var player: AVAudioPlayer?
 
+    /// iOS draws the moving bars in the Dynamic Island from the sound an app really plays, and here the
+    /// sound is on the TV. So while the movie runs, a hum too low for the phone's speaker is played instead
+    /// of silence. Only on that speaker: headphones or a car could make it heard.
+    private var moving = false
+    private var routeWatch: NSObjectProtocol?
+
+    func setMoving(_ on: Bool) {
+        moving = on
+        if routeWatch == nil {
+            routeWatch = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in self?.applyVolume() }
+        }
+        applyVolume()
+    }
+
+    private func applyVolume() {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        let speaker = !outputs.isEmpty && outputs.allSatisfy { $0.portType == .builtInSpeaker }
+        player?.volume = moving && cardActive && speaker ? 1 : 0
+    }
+
     private var holding = false
     /// The Now Playing card is on screen (something is really being watched).
     private(set) var cardActive = false
@@ -69,7 +90,7 @@ final class AudioKeeper {
         }
         if wantsKeepAlive {
             try? s.setActive(true)
-            if player == nil, let p = try? AVAudioPlayer(data: Self.silentWAV()) {
+            if player == nil, let p = try? AVAudioPlayer(data: Self.humWAV()) {
                 p.numberOfLoops = -1
                 p.volume = 0
                 p.play()
@@ -77,23 +98,39 @@ final class AudioKeeper {
             } else {
                 player?.play()
             }
+            applyVolume()
         } else {
             player?.stop()
             player = nil
         }
     }
 
-    /// 1 second of silence, 8 kHz mono 16-bit WAV.
-    static func silentWAV() -> Data {
-        let samples = 8000
-        var d = Data()
+    /// Eight seconds that loop without a seam: three tones of 21-39 Hz that swell unevenly, over a trace of
+    /// noise about 60 dB down. Heard only as far as `volume` lets it: normally 0.
+    static func humWAV() -> Data {
+        let rate = 16000, seconds = 8
+        let samples = rate * seconds
+        var d = Data(capacity: 44 + samples * 2)
         func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + samples * 2))
         d.append(contentsOf: Array("WAVE".utf8)); d.append(contentsOf: Array("fmt ".utf8))
-        u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
+        u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
         d.append(contentsOf: Array("data".utf8)); u32(UInt32(samples * 2))
-        d.append(Data(count: samples * 2))
+        // Every frequency is a whole number of turns in eight seconds.
+        let tones: [(hz: Double, swell: Double, phase: Double)] = [(21, 0.875, 0), (30, 1.375, 2), (39, 2.125, 4)]
+        var out = [Int16](repeating: 0, count: samples)
+        for i in 0..<samples {
+            let t = Double(i) / Double(rate)
+            var v = 0.0
+            for x in tones {
+                let level = 0.5 + 0.5 * sin(2 * .pi * x.swell * t + x.phase)
+                v += 0.09 * level * level * sin(2 * .pi * x.hz * t)
+            }
+            v += Double.random(in: -0.0012...0.0012)
+            out[i] = Int16(max(-1, min(1, v)) * 32000).littleEndian
+        }
+        out.withUnsafeBytes { d.append(contentsOf: $0) }
         return d
     }
 }
@@ -127,10 +164,12 @@ final class NowPlayingCenter {
                 center.playbackState = .stopped
                 unregister()
             }
+            AudioKeeper.shared.setMoving(false)
             AudioKeeper.shared.setCard(false)
             return
         }
         AudioKeeper.shared.setCard(true)
+        AudioKeeper.shared.setMoving(NowPlaying.shared.playback?.playing ?? NowPlaying.shared.isPlaying)
         register()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.title,

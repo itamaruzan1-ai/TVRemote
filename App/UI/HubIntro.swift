@@ -43,6 +43,128 @@ struct HubIntro: View {
     let done: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
+    @State private var presenting = false
+    @State private var finished = false
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            if presenting {
+                if let player {
+                    IntroMovie(player: player)
+                        .background(Color.black)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { finish() }
+                        .accessibilityLabel("דילוג על הפתיח")
+                        .accessibilityAddTraits(.isButton)
+                        .onReceive(NotificationCenter.default.publisher(
+                            for: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem
+                        )) { _ in finish() }
+                        .onReceive(NotificationCenter.default.publisher(
+                            for: AVPlayerItem.failedToPlayToEndTimeNotification, object: player.currentItem
+                        )) { _ in finish() }
+                        .task {
+                            guard !finished else { return }
+                            player.play()
+                            // A failed local decoder must never block the service page.
+                            do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                            if !Task.isCancelled { finish() }
+                        }
+                } else {
+                    DrawnHubIntro(hub: hub, icon: icon, from: from, done: finish)
+                }
+            }
+        }
+        .allowsHitTesting(presenting && !finished)
+        .onAppear {
+            guard !presenting, !finished else { return }
+            // On return, keep the service row's own transition. No overlay or delay.
+            guard IntroSession.shared.claim(hub.id), phase == .active else {
+                finish()
+                return
+            }
+            if !still, let name = IntroSession.movie(for: hub.id),
+               let url = Bundle.main.url(forResource: name, withExtension: "mp4") {
+                let clip = AVPlayer(url: url)
+                clip.allowsExternalPlayback = false
+                player = clip
+            }
+            presenting = true
+        }
+        .onChange(of: phase) { _, next in
+            if next != .active { finish() }
+        }
+        .onChange(of: still) { _, reduced in
+            if reduced && player != nil { finish() }
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        player?.pause()
+        done()
+    }
+}
+
+import AVFoundation
+
+// Process lifetime, independent of which discovery sheet or tab is showing.
+// Claim on entry so skipping or interrupting a clip also counts as a visit.
+@MainActor
+private final class IntroSession {
+    static let shared = IntroSession()
+    private var seen = Set<String>()
+
+    func claim(_ id: String) -> Bool {
+        seen.insert(id).inserted
+    }
+
+    static func movie(for id: String) -> String? {
+        switch id {
+        case "netflix": return "Netflix-Folds"
+        case "apple": return "Apple-TV-Smooth"
+        case "hulu": return "Hulu-Originals"
+        default: return nil
+        }
+    }
+}
+
+private struct IntroMovie: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.backgroundColor = .black
+        let layer = view.layer as? AVPlayerLayer
+        layer?.videoGravity = .resizeAspect
+        layer?.player = player
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {}
+
+    static func dismantleUIView(_ view: Surface, coordinator: ()) {
+        let layer = view.layer as? AVPlayerLayer
+        layer?.player?.pause()
+        layer?.player = nil
+    }
+}
+
+private struct DrawnHubIntro: View {
+    let hub: Hub
+    let icon: URL?
+    let from: CGRect?
+    let done: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var start: Date?
     @State private var image: UIImage?
     @State private var finished = false

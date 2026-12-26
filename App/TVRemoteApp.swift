@@ -58,6 +58,16 @@ struct DemoRoot: View {
     let screen: String
     @State private var sheet = false
 
+    private static func poster() -> URL {
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 342, height: 513)).image { c in
+            UIColor(red: 0.15, green: 0.13, blue: 0.4, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 342, height: 513))
+            UIColor.orange.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 90, y: 90, width: 160, height: 160))
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("poster.png")
+        try? img.pngData()?.write(to: url)
+        return url
+    }
+
     var body: some View {
         RemoteView()
             .onAppear {
@@ -67,15 +77,19 @@ struct DemoRoot: View {
                 for (t, id) in [("שובר שורות", 1396), ("הנוקמים", 24428), ("אסקימו לימון", 56339)] {
                     RecentTitles.shared.add(MediaMatch(title: t, year: "2012", type: "movie", tmdb: id, imdb: nil, poster: nil, overview: nil))
                 }
+                if screen == "launch" {
+                    RecentTitles.shared.add(MediaMatch(title: "גולסטאר", year: "2008", type: "series", tmdb: 64064, imdb: nil,
+                                                       poster: Self.poster(), overview: nil))
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     if screen == "banner" { NowPlaying.shared.demoBanner() }
                     if screen == "confirm" { AppLauncher.shared.pending = Store.shared.shortcuts.last }
-                    if ["search", "results", "keyboard", "settings"].contains(screen) { sheet = true }
+                    if ["search", "results", "keyboard", "settings", "launch"].contains(screen) { sheet = true }
                 }
             }
             .sheet(isPresented: $sheet) {
                 switch screen {
-                case "search": MovieSearchView()
+                case "search", "launch": MovieSearchView()
                 case "results": MovieSearchView(demoQuery: "הנוקמים")
                 case "keyboard": KeyboardSheet().presentationDetents([.height(170)])
                 default: SettingsView()

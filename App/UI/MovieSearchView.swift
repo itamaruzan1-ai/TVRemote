@@ -28,8 +28,9 @@ struct MovieSearchView: View {
         guard path.isEmpty else { return 660 }
         // With the keyboard up iOS adds about 20 points of its own; without this they show as a gap on top.
         let bar: CGFloat = 76, top: CGFloat = focused ? 6 : 26
-        if showsRecent { return top + (rail.isEmpty ? 80 : 243) + bar }
-        return top + (results.isEmpty ? 110 : min(CGFloat(results.count), 5) * rowHeight) + bar
+        let list = showsRecent ? (rail.isEmpty ? 80 : 243) : results.isEmpty ? 110 : min(CGFloat(results.count), 5) * rowHeight
+        // The question "play this?" is taller than a short list.
+        return max(top + list + bar, flow.asking == nil ? 0 : 350)
     }
 
     var body: some View {
@@ -53,6 +54,9 @@ struct MovieSearchView: View {
             .task(id: trimmed) { await live() }
         }
         .playFlow(flow) { dismiss() }
+        #if DEBUG
+        .task { await demoLaunch() }
+        #endif
         .sheet(isPresented: $arranging) { ArrangeFavorites() }
         .presentationDetents([.height(sheetHeight)])
         .presentationDragIndicator(.visible)
@@ -132,6 +136,7 @@ struct MovieSearchView: View {
                     .padding(.horizontal, 20)
                 }
                 .scrollIndicators(.hidden)
+                .scrollClipDisabled()           // a held poster grows and must not be cut
                 .frame(height: 198)
             }
         }
@@ -178,6 +183,7 @@ struct MovieSearchView: View {
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
         }
         .buttonStyle(TileStyle())
+        .contentShape([.contextMenuPreview, .dragPreview], RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contextMenu {
             Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { favorites.toggle(m) } } label: {
                 Label(i.favorite ? "הסרה מהמועדפים" : "הוספה למועדפים", systemImage: i.favorite ? "star.slash" : "star")
@@ -607,5 +613,15 @@ struct SiriSettings: View {
 #if DEBUG
 extension MovieSearchView {
     init(demoQuery: String) { self.init(); _query = State(initialValue: demoQuery) }
+
+    /// Asks about the latest title and says yes, like a person would.
+    func demoLaunch() async {
+        guard UserDefaults.standard.string(forKey: "demo") == "launch", let m = recent.items.first else { return }
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        flow.ask(m, always: true)
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        flow.asking = nil
+        flow.start(m)
+    }
 }
 #endif

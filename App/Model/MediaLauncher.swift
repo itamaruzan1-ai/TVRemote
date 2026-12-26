@@ -180,6 +180,12 @@ enum MediaLauncher {
 
     @discardableResult
     static func play(link: String, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "demo") == "launch" {
+            await pause(8)
+            return .playing
+        }
+        #endif
         let remote = RemoteSession.shared
         guard await ensureConnected() else { return .failed }
         if !remote.isOn {

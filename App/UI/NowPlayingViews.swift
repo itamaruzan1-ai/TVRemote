@@ -72,7 +72,8 @@ struct NowPlayingBar: View {
 private struct PlaybackStrip: View {
     let playback: PlaybackPosition
     @State private var target: Double?          // set while the bar is held
-    @State private var from: Double = 0
+    @State private var last: (x: CGFloat, time: Date)?
+    @State private var speed: Double = 0        // of the finger, points per second, smoothed
     @State private var moved = false
     @GestureState private var touching = false
 
@@ -128,16 +129,23 @@ private struct PlaybackStrip: View {
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
                 if target == nil {
-                    from = playback.current
-                    target = from
+                    target = playback.current
                     moved = false
+                    last = nil
+                    speed = 0
                     Haptics.strong()
                 }
                 guard let drag else { return }
                 if abs(drag.translation.width) > 4 { moved = true }
-                // Moves with the finger from where the movie is, never jumps to the finger. Left is forward.
-                let to = min(playback.duration, max(0, from - drag.translation.width / max(1, width) * playback.duration))
-                if Int(to / 60) != Int((target ?? to) / 60) { Haptics.tick() }
+                defer { last = (drag.location.x, drag.time) }
+                guard let last, let now = target else { return }
+                let dx = Double(drag.location.x - last.x)
+                let dt = max(0.004, drag.time.timeIntervalSince(last.time))
+                speed += (abs(dx) / dt - speed) * min(1, dt / 0.06)
+                // Relative to where the movie is, never a jump to the finger. Left is forward.
+                let perPoint = playback.duration / Double(max(1, width))
+                let to = min(playback.duration, max(0, now - dx * perPoint * gain(perPoint, below: Double(drag.translation.height))))
+                if Int(to / 60) != Int(now / 60) { Haptics.tick() }
                 target = to
             }
             .onEnded { _ in
@@ -146,6 +154,16 @@ private struct PlaybackStrip: View {
                 Haptics.tap()
                 target = nil
             }
+    }
+
+    /// A quick drag runs through the whole movie; a slow one moves about a second per point, whatever its length.
+    /// Sliding the finger away from the bar slows it further, as in Apple's players.
+    private func gain(_ perPoint: Double, below: Double) -> Double {
+        let slow = min(1, 0.9 / max(0.1, perPoint))
+        let p = min(1, max(0, (speed - 45) / 400))
+        let bySpeed = slow * pow(1 / slow, p * p * (3 - 2 * p))
+        let away = abs(below)
+        return bySpeed * (away > 200 ? 0.25 : away > 100 ? 0.5 : 1)
     }
 
     private func remaining(_ seconds: Double) -> String {

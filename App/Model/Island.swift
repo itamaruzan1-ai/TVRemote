@@ -81,7 +81,7 @@ final class Island {
         let key = posterKey
         Task {
             guard let i = await Pictures.shared.load(url), key == posterKey else { return }
-            poster = await Task.detached { Self.packed(i, limit: 2500) }.value
+            poster = await Task.detached { Self.packed(i, limit: 2300) }.value
             guard key == posterKey else { return }
             let name = "island-\(abs(url.absoluteString.hashValue)).jpg"
             if let file = PlayingAttributes.file(name), let d = Self.sized(i, 200).jpegData(compressionQuality: 0.8),

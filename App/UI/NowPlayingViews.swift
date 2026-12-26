@@ -74,6 +74,7 @@ private struct PlaybackStrip: View {
     @State private var target: Double?          // set while the bar is held
     @State private var from: Double = 0
     @State private var moved = false
+    @GestureState private var touching = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -114,6 +115,8 @@ private struct PlaybackStrip: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: held)
             .contentShape(Rectangle())
             .gesture(hold(width: g.size.width))
+            // A call or a notification can cut the touch off; then nothing moves.
+            .onChange(of: touching) { _, on in if !on { DispatchQueue.main.async { target = nil } } }
         }
         .frame(height: 26)
     }
@@ -121,6 +124,7 @@ private struct PlaybackStrip: View {
     private func hold(width: CGFloat) -> some Gesture {
         LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
             .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($touching) { _, on, _ in on = true }
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
                 if target == nil {

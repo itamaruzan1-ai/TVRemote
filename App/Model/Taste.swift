@@ -589,13 +589,20 @@ final class Taste: ObservableObject {
     /// What the page already shows, so that "more to discover" really is more.
     private var shown: [WatchKind: Set<String>] = [:]
 
+    private static func arranged(_ list: [Rail]) -> [Rail] {
+        let order = Shelves.order, off = Shelves.hidden
+        return list.filter { !off.contains($0.shelf) }.enumerated().sorted {
+            (order.firstIndex(of: $0.element.shelf) ?? 99, $0.offset) < (order.firstIndex(of: $1.element.shelf) ?? 99, $1.offset)
+        }.map(\.element)
+    }
+
     /// The shelves. Every title appears once on the whole page: whoever comes first keeps it.
     func loadRails(_ kind: WatchKind) async {
         railsRun += 1
         let run = railsRun
         loadingPersonal = false
         if let k = railsKept[kind] {
-            rails = k.rails
+            rails = Self.arranged(k.rails)          // a new order shows at once; the lists catch up
             if k.stamp == stampNow, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
         } else {
             rails = []
@@ -685,8 +692,7 @@ final class Taste: ObservableObject {
                 if let r = rail("like" + m.id, title, nil, await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k)) { own.append(r) }
             }
         }
-        let out = (own + common).enumerated()
-            .sorted { (order.firstIndex(of: $0.element.shelf) ?? 99, $0.offset) < (order.firstIndex(of: $1.element.shelf) ?? 99, $1.offset) }.map(\.element)
+        let out = Self.arranged(own + common)
         railsKept[kind] = (Date(), now, out)
         guard run == railsRun else { return }
         shown[kind] = used

@@ -72,8 +72,10 @@ struct NowPlayingBar: View {
 private struct PlaybackStrip: View {
     let playback: PlaybackPosition
     @State private var target: Double?          // set while the bar is held
-    @State private var last: (x: CGFloat, time: Date)?
-    @State private var speed: Double = 0        // of the finger, points per second, smoothed
+    @State private var last: CGFloat?
+    @State private var steps: [(time: Date, length: Double)] = []       // of the finger, the last tenth of a second
+    @State private var fine = true              // slow finger: seconds; quick finger: the whole movie
+    @State private var gain: Double = 0
     @State private var moved = false
     @GestureState private var touching = false
 
@@ -85,7 +87,7 @@ private struct PlaybackStrip: View {
                 bar(at / max(1, playback.duration))
                 HStack {
                     if target != nil {
-                        Text(clock(at)).foregroundStyle(.white).fontWeight(.bold)
+                        Text(clock(at, seconds: fine)).font(.system(size: fine ? 17 : 15, weight: .bold)).foregroundStyle(.white)
                     } else {
                         Text(remaining(left))
                     }
@@ -95,6 +97,7 @@ private struct PlaybackStrip: View {
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.65))
+                .frame(height: 20)
             }
         }
         .padding(.horizontal, 12)
@@ -111,7 +114,7 @@ private struct PlaybackStrip: View {
                 Capsule().fill(.white.opacity(0.18))
                 Capsule().fill(.white).frame(width: max(4, g.size.width * min(1, max(0, part))))
             }
-            .frame(height: held ? 12 : 4)
+            .frame(height: held ? (fine ? 14 : 8) : 4)
             .frame(maxHeight: .infinity)
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: held)
             .contentShape(Rectangle())
@@ -132,20 +135,39 @@ private struct PlaybackStrip: View {
                     target = playback.current
                     moved = false
                     last = nil
-                    speed = 0
+                    steps = []
+                    fine = true
+                    gain = 0
                     Haptics.strong()
                 }
                 guard let drag else { return }
                 if abs(drag.translation.width) > 4 { moved = true }
-                defer { last = (drag.location.x, drag.time) }
+                let x = drag.location.x
+                defer { last = x }
                 guard let before = last, let now = target else { return }
-                let dx = Double(drag.location.x - before.x)
-                let dt = max(0.004, drag.time.timeIntervalSince(before.time))
-                speed += (abs(dx) / dt - speed) * min(1, dt / 0.06)
-                // Relative to where the movie is, never a jump to the finger. Left is forward.
+                let dx = Double(x - before)
+                var recent = steps.filter { drag.time.timeIntervalSince($0.time) < 0.1 }
+                recent.append((drag.time, abs(dx)))
+                steps = recent
+                let speed = recent.reduce(0) { $0 + $1.length } / 0.1       // points per second
+                // Two clear gears, with room between them so it doesn't flicker.
+                if fine && speed > 170 {
+                    withAnimation(.easeOut(duration: 0.15)) { fine = false }
+                    Haptics.tick()
+                } else if !fine && speed < 75 {
+                    withAnimation(.easeOut(duration: 0.15)) { fine = true }
+                    Haptics.tap()
+                }
                 let perPoint = playback.duration / Double(max(1, width))
-                let to = min(playback.duration, max(0, now - dx * perPoint * gain(perPoint, below: Double(drag.translation.height))))
-                if Int(to / 60) != Int(now / 60) { Haptics.tick() }
+                let slow = min(1, 0.8 / max(0.1, perPoint))                 // about a second per point, in any length
+                var wanted = fine ? min(1, slow * (1 + 3 * min(1, speed / 170))) : 1
+                let away = abs(drag.translation.height)                     // further from the bar is slower, like Apple's
+                if away > 200 { wanted *= 0.25 } else if away > 100 { wanted *= 0.5 }
+                gain = gain == 0 ? wanted : gain + (wanted - gain) * 0.45
+                // Relative to where the movie is, never a jump to the finger. Left is forward.
+                let to = min(playback.duration, max(0, now - dx * perPoint * gain))
+                let notch: Double = fine ? 10 : 300                         // a tick every 10 seconds, or every 5 minutes
+                if Int(to / notch) != Int(now / notch) { Haptics.tick() }
                 target = to
             }
             .onEnded { _ in
@@ -154,16 +176,6 @@ private struct PlaybackStrip: View {
                 Haptics.tap()
                 target = nil
             }
-    }
-
-    /// A quick drag runs through the whole movie; a slow one moves about a second per point, whatever its length.
-    /// Sliding the finger away from the bar slows it further, as in Apple's players.
-    private func gain(_ perPoint: Double, below: Double) -> Double {
-        let slow = min(1, 0.9 / max(0.1, perPoint))
-        let p = min(1, max(0, (speed - 45) / 400))
-        let bySpeed = slow * pow(1 / slow, p * p * (3 - 2 * p))
-        let away = abs(below)
-        return bySpeed * (away > 200 ? 0.25 : away > 100 ? 0.5 : 1)
     }
 
     private func remaining(_ seconds: Double) -> String {
@@ -175,9 +187,11 @@ private struct PlaybackStrip: View {
         return (h == 1 ? "נותרה " : "נותרו ") + hours + (rest == 0 ? "" : " ו־\(rest) דק׳")
     }
 
-    private func clock(_ t: Double) -> String {
+    /// Seconds appear only when they can really be chosen.
+    private func clock(_ t: Double, seconds: Bool) -> String {
         let s = Int(t)
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+        if playback.duration < 3600 { return String(format: "%d:%02d", s / 60, s % 60) }
+        return seconds ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 3600, s / 60 % 60)
     }
 }
 

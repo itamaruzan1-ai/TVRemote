@@ -437,16 +437,11 @@ private struct PopcornStorm: View {
         Canvas { ctx, size in
             let t = now.timeIntervalSince(start) - 0.35
             let last = stop.map { $0.timeIntervalSince(start) - 0.35 } ?? .infinity
-            let kernels = (0..<3).compactMap { ctx.resolveSymbol(id: $0) }
-            let large = (3..<6).compactMap { ctx.resolveSymbol(id: $0) }
-            guard kernels.count == 3, large.count == 3, t > 0 else { return }
+            guard t > 0 else { return }
+            let kernels = KernelArt.images.map { ctx.resolve(Image(uiImage: $0)) }
             let waves = Self.waves(until: min(t, last))
             pile(ctx, size, t, last, waves, kernels)
-            atGlass(ctx, size, t, last, large)
-        } symbols: {
-            ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
-            // The same kernels drawn large, so they stay sharp when they come close.
-            ForEach(0..<3, id: \.self) { Kernel(kind: $0, size: 160).tag($0 + 3) }
+            atGlass(ctx, size, t, last, kernels)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -454,7 +449,7 @@ private struct PopcornStorm: View {
 
     /// Now and then one flies toward you: out from behind any side of the poster, larger and softer, and gone.
     private func atGlass(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double,
-                         _ large: [GraphicsContext.ResolvedSymbol]) {
+                         _ kernels: [GraphicsContext.ResolvedImage]) {
         let seed = Self.seed(start)
         let newest = max(0, Int(t / 1.35))
         for k in max(0, newest - 2)...newest {
@@ -473,12 +468,12 @@ private struct PopcornStorm: View {
             c.scaleBy(x: scale, y: scale)
             c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
             if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
-            c.draw(large[k % 3], at: .zero)
+            c.draw(kernels[k % 3], in: KernelArt.large)
         }
     }
 
     private func pile(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ last: Double, _ waves: Int,
-                      _ kernels: [GraphicsContext.ResolvedSymbol]) {
+                      _ kernels: [GraphicsContext.ResolvedImage]) {
         let gravity = size.height * 1.6
         let perRow = max(12, Int(size.width / 23))
         let count = waves * Self.perWave
@@ -505,7 +500,7 @@ private struct PopcornStorm: View {
             let scale = far ? 0.5 + 0.15 * random(i, 6) : 0.8 + 0.45 * random(i, 6)
             c.scaleBy(x: scale, y: scale)
             if far { c.opacity = 0.8 }
-            c.draw(kernels[i % 3], at: .zero)
+            c.draw(kernels[i % 3], in: KernelArt.small)
         }
     }
 
@@ -520,8 +515,8 @@ private struct PopcornPop: View {
         TimelineView(.animation(minimumInterval: nil, paused: done)) { timeline in
             Canvas { ctx, size in
                 let t = timeline.date.timeIntervalSince(start) - 0.22
-                let kernels = (0..<3).compactMap { ctx.resolveSymbol(id: $0) }
-                guard kernels.count == 3, t < 1.5 else { return }
+                guard t > 0, t < 1.5 else { return }
+                let kernels = KernelArt.images.map { ctx.resolve(Image(uiImage: $0)) }
                 for i in 0..<16 {
                     let s = t - Double(i % 5) * 0.04
                     guard s > 0 else { continue }
@@ -533,10 +528,8 @@ private struct PopcornPop: View {
                     let scale = 0.55 + Double((i * 53) % 40) / 100
                     c.scaleBy(x: scale, y: scale)
                     c.opacity = min(1, max(0, (1.25 - s) / 0.35))
-                    c.draw(kernels[i % 3], at: .zero)
+                    c.draw(kernels[i % 3], in: KernelArt.small)
                 }
-            } symbols: {
-                ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
             }
         }
         .allowsHitTesting(false)
@@ -549,17 +542,12 @@ private struct PopcornPop: View {
     }
 }
 
-private struct Kernel: View {
-    let kind: Int
-    var size: CGFloat = 40
-
-    var body: some View {
-        Image(uiImage: KernelArt.images[kind]).resizable().interpolation(.medium).frame(width: size, height: size)
-    }
-}
-
 /// Three popped kernels, shaded like the real thing. Drawn once and reused, so hundreds of them stay cheap.
 private enum KernelArt {
+    /// The usual size, and the one for kernels that come close; both around the point they are drawn at.
+    static let small = CGRect(x: -20, y: -20, width: 40, height: 40)
+    static let large = CGRect(x: -80, y: -80, width: 160, height: 160)
+
     private struct Blob {
         let x, y, rx, ry, turn: CGFloat
         init(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ turn: CGFloat) {

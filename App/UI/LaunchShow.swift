@@ -13,8 +13,9 @@ final class PlayFlow: ObservableObject {
     private(set) var lastStarted: MediaMatch?
     private var run = 0
 
-    func ask(_ m: MediaMatch) {
-        if NowPlaying.shared.item == nil { start(m) } else { asking = m }
+    /// `always`: also when nothing would be interrupted (a poster tap is easy to make by mistake).
+    func ask(_ m: MediaMatch, always: Bool = false) {
+        if NowPlaying.shared.item == nil && !always { start(m) } else { asking = m }
     }
 
     func start(_ m: MediaMatch) {
@@ -84,6 +85,7 @@ private struct PlayFlowPresenter: ViewModifier {
                             .frame(width: 84, height: 126)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
+                            .background { PopcornPop().frame(width: 330, height: 250) }
                     }
                 }
             }
@@ -226,6 +228,44 @@ private struct PopcornStorm: View {
         }
         .allowsHitTesting(false)
         .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// One small burst from behind the poster on the question card, then it is quiet.
+private struct PopcornPop: View {
+    @State private var start = Date()
+    @State private var done = false
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: done)) { timeline in
+            Canvas { ctx, size in
+                let t = timeline.date.timeIntervalSince(start) - 0.22
+                let kernels = (0..<3).compactMap { ctx.resolveSymbol(id: $0) }
+                guard kernels.count == 3, t < 1.5 else { return }
+                for i in 0..<16 {
+                    let s = t - Double(i % 5) * 0.04
+                    guard s > 0 else { continue }
+                    let side = (Double(i) + 0.5) / 16 * 2 - 1           // fans out evenly, left to right
+                    let up = 250 + Double((i * 37) % 90)
+                    var c = ctx
+                    c.translateBy(x: size.width / 2 + side * 190 * s, y: size.height / 2 - up * s + 330 * s * s)
+                    c.rotate(by: .degrees(side * 260 * s))
+                    let scale = 0.55 + Double((i * 53) % 40) / 100
+                    c.scaleBy(x: scale, y: scale)
+                    c.opacity = min(1, max(0, (1.25 - s) / 0.35))
+                    c.draw(kernels[i % 3], at: .zero)
+                }
+            } symbols: {
+                ForEach(0..<3, id: \.self) { Kernel(kind: $0).tag($0) }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            start = Date()
+            try? await Task.sleep(nanoseconds: 1_900_000_000)
+            done = true
+        }
     }
 }
 

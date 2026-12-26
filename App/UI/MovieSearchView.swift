@@ -91,8 +91,12 @@ struct MovieSearchView: View {
         .padding(.bottom, 8)
     }
 
+    /// The poster itself is the button: it asks, then plays.
     private func recentTile(_ m: MediaMatch) -> some View {
-        Button { open(m) } label: {
+        Button {
+            focused = false
+            flow.ask(m, always: true)
+        } label: {
             Color(white: 0.16)
                 .frame(width: 132, height: 198)
                 .overlay { Poster(url: m.poster) }
@@ -100,16 +104,15 @@ struct MovieSearchView: View {
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
         }
         .buttonStyle(TileStyle())
-        .overlay(alignment: .bottomLeading) { playButton(m, size: 42).padding(8) }
         .contextMenu {
-            Button { flow.ask(m) } label: { Label("הפעלה", systemImage: "play.fill") }
+            Button { open(m) } label: { Label("תקציר וטריילר", systemImage: "info.circle") }
             Button(role: .destructive) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                     if let i = recent.items.firstIndex(where: { $0.id == m.id }) { recent.remove(at: IndexSet(integer: i)) }
                 }
             } label: { Label("מחיקה", systemImage: "trash") }
         }
-        .accessibilityLabel(m.title)
+        .accessibilityLabel("הפעלת \(m.title)")
     }
 
     private func playButton(_ m: MediaMatch, size: CGFloat) -> some View {
@@ -119,10 +122,9 @@ struct MovieSearchView: View {
         } label: {
             Image(systemName: "play.fill")
                 .font(.system(size: size * 0.4, weight: .bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Circle().fill(.white))
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                .background(Circle().fill(.white.opacity(0.12)))
         }
         .buttonStyle(TileStyle())
         .accessibilityLabel("הפעלת \(m.title)")

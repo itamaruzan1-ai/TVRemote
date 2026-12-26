@@ -570,6 +570,7 @@ struct TitlePage: View {
         }
         let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
         logo = TitleLogo.pick(details?["images"])
+        TitleLogo.remember(logo, for: match)
         detailsIn = true
         guard let d = details else { return }
         withAnimation(.easeOut(duration: 0.3)) {

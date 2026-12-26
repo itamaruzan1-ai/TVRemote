@@ -76,10 +76,28 @@ struct TitleLogo: View {
         return (first("en") ?? logos.first?["file_path"] as? String).map { Art(path: $0, hebrew: false) }
     }
 
+    private static let drawn = NSCache<NSString, UIImage>()
+    private static var known: [String: Art] = [:]
+
+    static func remember(_ art: Art?, for m: MediaMatch) { if let art { known[m.id] = art } }
+
+    /// The logo of a title, ready to draw. nil: it has none.
+    static func image(for m: MediaMatch) async -> UIImage? {
+        if known[m.id] == nil, let id = m.tmdb {
+            let j = await TMDB.get("/\(m.type == "series" ? "tv" : "movie")/\(id)/images?include_image_language=he,en,null")
+            remember(pick(j), for: m)
+        }
+        guard let art = known[m.id] else { return nil }
+        return await load(art.path)
+    }
+
     private static func load(_ path: String) async -> UIImage? {
+        if let i = drawn.object(forKey: path as NSString) { return i }
         guard let url = URL(string: "https://image.tmdb.org/t/p/w500\(path)"),
-              let (d, _) = try? await URLSession.shared.data(from: url), let i = UIImage(data: d) else { return nil }
-        return isDark(i) ? whitened(i) : i
+              let (d, _) = try? await URLSession.shared.data(from: url), let raw = UIImage(data: d) else { return nil }
+        let i = isDark(raw) ? whitened(raw) : raw
+        drawn.setObject(i, forKey: path as NSString)
+        return i
     }
 
     /// Many logos are black, made for a white page; here they would disappear.

@@ -195,6 +195,8 @@ private struct LaunchShow: View {
     @State private var finale: Date?
     @State private var landing: Landing?
     @State private var world = PopcornWorld()
+    @State private var logo: UIImage?
+    @State private var titleShown = false
 
     private struct Landing { let date: Date; let spot: CGRect? }
 
@@ -236,6 +238,17 @@ private struct LaunchShow: View {
         .opacity(shown || flow.phase == .working ? 1 : 0)
         .preferredColorScheme(.dark)
         .task { await art.load(match.poster) }
+        .task {
+            let i = await TitleLogo.image(for: match)
+            withAnimation(.easeOut(duration: 0.3)) {
+                logo = i
+                titleShown = true
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if logo == nil { withAnimation(.easeOut(duration: 0.3)) { titleShown = true } }
+        }
         .onChange(of: flow.phase) { _, p in
             if p == .working {                          // another try
                 world.reset()
@@ -312,7 +325,17 @@ private struct LaunchShow: View {
             }
 
             VStack(spacing: 8) {
-                Text(match.title).font(.title2.bold())
+                if let logo {
+                    Image(uiImage: logo)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 230, maxHeight: 68)
+                        .accessibilityLabel(match.title)
+                        .transition(.opacity)
+                } else {
+                    // Held back for a moment, so that text doesn't flash before the logo.
+                    Text(match.title).font(.title2.bold()).opacity(titleShown ? 1 : 0)
+                }
                 Text(line).font(.headline).foregroundStyle(.white.opacity(0.7))
             }
             .multilineTextAlignment(.center)

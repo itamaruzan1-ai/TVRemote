@@ -125,7 +125,7 @@ final class WidgetFeed {
 
     /// Twelve of today's leaders, a few times a day at most, and only for someone who has the widget.
     func refreshPicks() async {
-        let stale = board.picksFrom != "hot" || board.picks.count < 3
+        let stale = board.picksFrom != "hot+il" || board.picks.count < 3
         guard !picking, stale || Date().timeIntervalSince(board.picksDate ?? .distantPast) > 6 * 3600 else { return }
         picking = true
         defer { picking = false }
@@ -143,7 +143,7 @@ final class WidgetFeed {
         guard picks.count >= 3 else { return }
         board.picks = picks
         board.picksDate = Date()
-        board.picksFrom = "hot"
+        board.picksFrom = "hot+il"
         WidgetBoard.page = 0
         write()
         clean()

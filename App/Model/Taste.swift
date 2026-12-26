@@ -711,7 +711,7 @@ final class Taste: ObservableObject {
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
-    /// For the widget: today's leading movies and series in turn, without what was already seen.
+    /// For the widget: a leading movie, a leading series and a leading Israeli series in each three, without what was already seen.
     func tonight() async -> [Candidate] {
         var lists: [[Candidate]] = []
         for kind in [WatchKind.movie, .series] {
@@ -725,6 +725,8 @@ final class Taste: ObservableObject {
             }
             lists.append(list)
         }
+        let no = hidden.union(lists.joined().map(\.id))
+        lists.append(await Self.israeli(.series, page: 1).filter { !no.contains($0.id) })
         return (0..<10).flatMap { i in lists.compactMap { i < $0.count ? $0[i] : nil } }
     }
 

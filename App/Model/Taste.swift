@@ -116,6 +116,29 @@ enum Shelves {
     static func title(_ id: String) -> String { all.first { $0.id == id }?.title ?? id }
 }
 
+/// What may stand in each of the three places of the widget "מה רואים הערב".
+enum TonightSource: String, CaseIterable, Identifiable {
+    case movie, series, israeliSeries, israeliMovie, you, mine
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .movie: return "סרט מוביל"
+        case .series: return "סדרה מובילה"
+        case .israeliSeries: return "סדרה ישראלית"
+        case .israeliMovie: return "סרט ישראלי"
+        case .you: return "מומלץ בשבילך"
+        case .mine: return "מהרשימה שלי"
+        }
+    }
+
+    static let key = "tonightPlaces"
+    static let usual = "movie,series,israeliSeries"
+    static func places(_ s: String) -> [TonightSource] {
+        let p = s.split(separator: ",").compactMap { TonightSource(rawValue: String($0)) }
+        return p.count == 3 ? p : [.movie, .series, .israeliSeries]
+    }
+}
+
 enum WatchFilter: String, CaseIterable, Identifiable {
     case all, israeli, comedy, horror, action, thriller, crime, romance, scifi, animation, anime
     case family, drama, adventure, war, documentary, fresh, classic, short
@@ -722,23 +745,32 @@ final class Taste: ObservableObject {
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
-    /// For the widget: a leading movie, a leading series and a leading Israeli series in each three, without what was already seen.
-    func tonight() async -> [Candidate] {
-        var lists: [[Candidate]] = []
-        for kind in [WatchKind.movie, .series] {
-            let no = hidden
-            var once = Set<String>()
-            var list = (await hot(kind)).filter { !no.contains($0.id) && once.insert($0.id).inserted }
-            if list.count < 6 {             // most of them were seen: the next popular ones
-                let k = kind.tmdb
-                let floor = kind == .movie ? "vote_count.gte=300" : "vote_count.gte=100&without_genres=10763,10767"
-                list += (await Self.discover(k, "sort_by=popularity.desc&" + floor)).filter { !no.contains($0.id) && once.insert($0.id).inserted }
-            }
-            lists.append(list)
+    /// Titles for one place of the widget, best first. Only the user's own list may hold what was already seen.
+    func tonight(_ source: TonightSource) async -> [MediaMatch] {
+        let no = hidden
+        func clean(_ list: [Candidate]) -> [MediaMatch] {
+            var once = no
+            return list.filter { once.insert($0.id).inserted }.map(\.match)
         }
-        let no = hidden.union(lists.joined().map(\.id))
-        lists.append(await Self.israeli(.series, page: 1).filter { !no.contains($0.id) })
-        return (0..<10).flatMap { i in lists.compactMap { i < $0.count ? $0[i] : nil } }
+        func leading(_ kind: WatchKind) async -> [MediaMatch] {
+            var list = await hot(kind)
+            if clean(list).count < 6 {              // most of them were seen: the next popular ones
+                let floor = kind == .movie ? "vote_count.gte=300" : "vote_count.gte=100&without_genres=10763,10767"
+                list += await Self.discover(kind.tmdb, "sort_by=popularity.desc&" + floor)
+            }
+            return clean(list)
+        }
+        switch source {
+        case .movie: return await leading(.movie)
+        case .series: return await leading(.series)
+        case .israeliSeries: return clean(await Self.israeli(.series, page: 1))
+        case .israeliMovie: return clean(await Self.israeli(.movie, page: 1))
+        case .mine: return wantList
+        case .you:
+            guard lessons.contains(where: { $0.0.tmdb != nil && $0.1 > 0.2 }) else { return [] }
+            let a = clean(await rank(.all, .movie)), b = clean(await rank(.all, .series))
+            return (0..<max(a.count, b.count)).flatMap { i in [a, b].compactMap { i < $0.count ? $0[i] : nil } }
+        }
     }
 
     /// What the world watches today, in order.

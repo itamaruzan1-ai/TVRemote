@@ -123,9 +123,18 @@ final class WidgetFeed {
 
     // MARK: tonight
 
+    /// The places were changed in the settings. Returns the first three as they will stand on the widget.
+    func placesChanged() async -> [WidgetBoard.Title] {
+        while picking { try? await Task.sleep(nanoseconds: 300_000_000) }
+        // On its own, so that another change meanwhile doesn't cut the requests off.
+        await Task { await refreshPicks() }.value
+        return Array(board.picks.prefix(3))
+    }
+
     /// Twelve of today's leaders, a few times a day at most, and only for someone who has the widget.
     func refreshPicks() async {
-        let stale = board.picksFrom != "hot+il" || board.picks.count < 3
+        let places = UserDefaults.standard.string(forKey: TonightSource.key) ?? TonightSource.usual
+        let stale = board.picksFrom != places || board.picks.count < 3
         guard !picking, stale || Date().timeIntervalSince(board.picksDate ?? .distantPast) > 6 * 3600 else { return }
         picking = true
         defer { picking = false }
@@ -135,15 +144,29 @@ final class WidgetFeed {
         // The first time they are made anyway, so that a new widget isn't empty.
         guard used || stale else { return }
         var picks: [WidgetBoard.Title] = []
-        for c in await Taste.shared.tonight() where picks.count < 12 {
-            guard let id = c.match.tmdb, let u = c.match.poster else { continue }
-            let t = WidgetBoard.Title(title: c.match.title, type: c.match.type, tmdb: id, year: c.match.year, poster: u)
-            if await store(u, t.file) { picks.append(t) }
+        let sources = TonightSource.places(places)
+        var lists: [TonightSource: [MediaMatch]] = [:]
+        for s in Set(sources).union([.movie, .series]) { lists[s] = await Taste.shared.tonight(s) }
+        // Four rounds of three, each place from its own list. One that ran out borrows from the leaders.
+        rounds: for _ in 0..<4 {
+            for place in sources {
+                var added = false
+                for s in [place, .movie, .series] {
+                    while !added, let m = lists[s]?.first {
+                        lists[s]?.removeFirst()
+                        guard let id = m.tmdb, let u = m.poster, !picks.contains(where: { $0.type == m.type && $0.tmdb == id }) else { continue }
+                        let t = WidgetBoard.Title(title: m.title, type: m.type, tmdb: id, year: m.year, poster: u)
+                        if await store(u, t.file) { picks.append(t); added = true }
+                    }
+                    if added { break }
+                }
+                if !added { break rounds }
+            }
         }
         guard picks.count >= 3 else { return }
         board.picks = picks
         board.picksDate = Date()
-        board.picksFrom = "hot+il"
+        board.picksFrom = places
         WidgetBoard.page = 0
         write()
         clean()

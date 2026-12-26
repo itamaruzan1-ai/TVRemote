@@ -9,6 +9,9 @@ struct Candidate: Identifiable, Hashable {
     let rating: Double
     let votes: Int
     let popularity: Double
+    let original: String
+    /// Hebrew, or made in Israel: some Israeli shows are listed under another language.
+    let isIsraeli: Bool
     var reason: String?
 
     static func == (a: Candidate, b: Candidate) -> Bool { a.id == b.id }
@@ -25,11 +28,14 @@ struct Candidate: Identifiable, Hashable {
         match = MediaMatch(title: title, year: year.isEmpty ? nil : year, type: k == "tv" ? "series" : "movie",
                            tmdb: tmdb, imdb: nil, poster: URL(string: "https://image.tmdb.org/t/p/w342\(poster)"),
                            overview: d["overview"] as? String)
-        genres = d["genre_ids"] as? [Int] ?? []
+        genres = d["genre_ids"] as? [Int] ?? (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
         language = d["original_language"] as? String ?? ""
         rating = d["vote_average"] as? Double ?? 0
         votes = d["vote_count"] as? Int ?? 0
         popularity = d["popularity"] as? Double ?? 0
+        original = (d["original_title"] as? String) ?? (d["original_name"] as? String) ?? ""
+        isIsraeli = language == "he" || (d["origin_country"] as? [String] ?? []).contains("IL")
+            || original.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
     }
 
     /// Rating pulled toward the average when only a few people voted.
@@ -211,7 +217,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
     func allows(_ c: Candidate) -> Bool {
         switch self {
         case .all: return true
-        case .israeli: return c.language == "he"
+        case .israeli: return c.isIsraeli
         case .classic: return (c.match.year.flatMap(Int.init) ?? 9999) < 2000
         case .fresh, .short, .anime: return false       // only their own lists
         default: return !genres.isDisjoint(with: c.genres)
@@ -730,26 +736,32 @@ final class Taste: ObservableObject {
             }
             for await list in group { for c in list { all[c.id] = c } }
         }
-        // Hot in Israel but missing from the lists: look it up by name.
-        let have = Set(all.values.map { IsraelHeat.key($0.match.title) })
+        func names(_ c: Candidate) -> [String] { [IsraelHeat.key(c.match.title), IsraelHeat.key(c.original)] }
+        var heat: [String: Double] = [:]            // by title id
+        for c in all.values { heat[c.id] = names(c).compactMap { signs[$0]?.weight }.max() }
+        // Hot in Israel but missing from the lists: look it up, by its number when known, else by name.
+        let have = Set(all.values.flatMap(names))
         let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(24)
-        await withTaskGroup(of: Candidate?.self) { group in
-            for (name, _) in missing {
+        await withTaskGroup(of: (Candidate, Double)?.self) { group in
+            for (name, sign) in missing {
                 group.addTask {
+                    if kind == .series, let id = IsraelHeat.known[name],
+                       let d = await TMDB.get("/tv/\(id)?language=he-IL"), let c = Candidate(d, kind: "tv") { return (c, sign.weight) }
                     let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
-                    return await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
-                        .filter { $0.language == "he" && IsraelHeat.key($0.match.title) == name }
+                    let found = await list("/search/\(kind.tmdb)?query=\(q)", kind: kind.tmdb)
+                        .filter { $0.isIsraeli && (IsraelHeat.key($0.match.title) == name || IsraelHeat.key($0.original) == name) }
                         .max { ($0.match.year ?? "") < ($1.match.year ?? "") }          // of two with one name, the newer
+                    return found.map { ($0, sign.weight) }
                 }
             }
-            for await c in group { if let c { all[c.id] = c } }
+            for await r in group { if let (c, w) = r { all[c.id] = c; heat[c.id] = max(heat[c.id] ?? 0, w) } }
         }
         let year = Calendar.current.component(.year, from: Date())
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))
             let told = c.match.overview?.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
             return 1.2 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
-                - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (signs[IsraelHeat.key(c.match.title)]?.weight ?? 0)
+                - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (heat[c.id] ?? 0)
         }
         return all.values.sorted { score($0) > score($1) }
     }

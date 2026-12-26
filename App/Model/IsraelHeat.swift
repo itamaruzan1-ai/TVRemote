@@ -11,6 +11,8 @@ enum IsraelHeat {
         ("בודקת", 4), ("מטכליסטים", 4), ("מטכ\"ליסטים", 4), ("הבוזגלוס", 3.5), ("חיים של קוקו", 3), ("אל עצמי", 3),
         ("לא קרה כלום", 3), ("הישרדות", 3),
     ]
+    /// TMDB numbers of shows that a search by name could miss.
+    static let known: [String: Int] = ["הבריחה": 336913]
     private static let pressSince = Date(timeIntervalSince1970: 1_798_243_200)      // 26.12.2026
 
     /// Name → how hot. Names are cleaned with `key`.

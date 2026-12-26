@@ -42,7 +42,7 @@ struct PlayingLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        Text(s.title).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                        TitleMark(state: s)
                         if let sub = s.subtitle { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     .padding(.top, 4)
@@ -129,6 +129,26 @@ private struct PosterView: View {
             }
             .frame(width: g.size.width, height: g.size.height)
             .clipShape(RoundedRectangle(cornerRadius: g.size.width * 0.2, style: .continuous))
+        }
+    }
+}
+
+/// The logo of the title, or its name when there is none.
+private struct TitleMark: View {
+    let state: PlayingAttributes.ContentState
+
+    private var logo: UIImage? {
+        guard let n = state.logoFile, let u = PlayingAttributes.file(n), let d = try? Data(contentsOf: u) else { return nil }
+        return UIImage(data: d, scale: 3)
+    }
+
+    var body: some View {
+        if let logo {
+            Image(uiImage: logo).resizable().aspectRatio(contentMode: .fit)
+                .frame(maxWidth: logo.size.width, maxHeight: logo.size.height)
+                .accessibilityLabel(state.title)
+        } else {
+            Text(state.title).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
         }
     }
 }

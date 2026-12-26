@@ -15,6 +15,8 @@ final class Island {
     private var posterKey: String?
     private var poster: Data?
     private var posterFile: String?
+    private var logoKey: String?
+    private var logoFile: String?
     private var nudged: String?         // the episode whose end was already announced
 
     /// Should the island be used instead of the player card?
@@ -23,17 +25,18 @@ final class Island {
     func show(_ item: NowPlayingItem, _ playback: PlaybackPosition?, playing: Bool) {
         if activity == nil { activity = Activity<PlayingAttributes>.activities.first { $0.activityState == .active } }
         loadPoster(item)
+        loadLogo(item)
         guard let playback, playback.duration > 0 else { return }       // the length comes a moment later
         let left = max(0, playback.duration - playback.current)
         let end = Date().addingTimeInterval(left)
         var s = State(title: String(item.title.prefix(80)), subtitle: item.subtitle.map { String($0.prefix(80)) }, playing: playing,
                       start: end.addingTimeInterval(-playback.duration), end: end, left: Int(left),
-                      progress: playback.current / playback.duration, poster: poster, posterFile: posterFile,
+                      progress: playback.current / playback.duration, poster: poster, posterFile: posterFile, logoFile: logoFile,
                       series: item.isTV && item.episode != nil, showLeft: Store.shared.islandShowsLeft)
         // Two minutes before an episode ends the island opens by itself, once, with "next episode" at hand.
         let nudge = Store.shared.islandNudge && activity != nil && playing && s.series && nudged != item.key && left > 20 && left <= 125
         if let l = last, activity != nil, l.title == s.title, l.subtitle == s.subtitle, l.playing == s.playing,
-           l.poster == s.poster, l.posterFile == s.posterFile, l.series == s.series, l.showLeft == s.showLeft, !nudge {
+           l.poster == s.poster, l.posterFile == s.posterFile, l.logoFile == s.logoFile, l.series == s.series, l.showLeft == s.showLeft, !nudge {
             // The island runs on its own. Only a jump, or a drift that can be noticed, is worth an update.
             let same = playing ? abs(l.end.timeIntervalSince(s.end)) < 12 : abs(l.left - s.left) < 12
             if same { return }
@@ -92,6 +95,34 @@ final class Island {
                 }
                 posterFile = name
             }
+            NowPlayingCenter.shared.update(NowPlaying.shared.item)
+        }
+    }
+
+    /// The logo in place of the written title. Until it comes, or when there is none, the text stays.
+    private func loadLogo(_ item: NowPlayingItem) {
+        let key = item.tmdbID.map { "\(item.isTV ? "tv" : "movie")-\($0)" }
+        guard key != logoKey else { return }
+        logoKey = key
+        logoFile = nil
+        guard let key, let id = item.tmdbID else { return }
+        let m = MediaMatch(title: item.title, year: nil, type: item.isTV ? "series" : "movie", tmdb: id, imdb: nil, poster: nil, overview: nil)
+        Task {
+            guard let i = await TitleLogo.image(for: m), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
+            // At most 150 by 32 points, in the island's three pixels per point.
+            let k = min(150 / i.size.width, 32 / i.size.height)
+            let size = CGSize(width: (i.size.width * k).rounded(.up), height: (i.size.height * k).rounded(.up))
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 3
+            f.opaque = false
+            let name = "logo-\(key).png"
+            let png = UIGraphicsImageRenderer(size: size, format: f).pngData { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let file = PlayingAttributes.file(name), (try? png.write(to: file, options: .atomic)) != nil else { return }
+            let dir = file.deletingLastPathComponent()
+            for old in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where old.hasPrefix("logo-") && old != name {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(old))
+            }
+            logoFile = name
             NowPlayingCenter.shared.update(NowPlaying.shared.item)
         }
     }

@@ -25,7 +25,9 @@ final class Maintenance: ObservableObject {
     @Published private(set) var busy = false
     @Published var lastResult: String?
     @Published private(set) var recording = false
-    @Published private(set) var recordStart: Date?
+    @Published private(set) var recordStart: Date?      // nil while the TV gets ready
+    private var stopWanted = false
+    private var lastRecording: Date?
     @Published private(set) var fetchingVideo = false
     @Published var recordedVideo: URL?
 
@@ -114,13 +116,22 @@ final class Maintenance: ObservableObject {
     func startRecording() {
         guard let host, !recording else { return }
         recording = true
-        recordStart = Date()
+        stopWanted = false
         lastResult = nil
         Task {
+            // The first recording after a while comes out black on this streamer and the next one is
+            // fine, so a one-second throwaway goes first.
+            if lastRecording.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
+                let warm = "/sdcard/tvremote_warm.mp4"
+                _ = await ADB.shared.shell("screenrecord --bit-rate 8000000 --time-limit 1 \(warm); rm -f \(warm)", host: host, timeout: 8)
+            }
+            guard !stopWanted else { recording = false; return }
+            recordStart = Date()
             _ = await ADB.shared.service("shell:screenrecord --bit-rate 8000000 --time-limit 180 \(recPath)",
                                          host: host, timeout: 200)
             recording = false
             recordStart = nil
+            lastRecording = Date()
             fetchingVideo = true
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             let data = await ADB.shared.service("exec:cat \(recPath)", host: host, timeout: 180)
@@ -139,6 +150,8 @@ final class Maintenance: ObservableObject {
 
     func stopRecording() {
         guard let host, recording else { return }
+        stopWanted = true
+        guard recordStart != nil else { return }
         Task { _ = await ADB.shared.shell("pkill -2 screenrecord || kill -2 $(pidof screenrecord)", host: host) }
     }
 

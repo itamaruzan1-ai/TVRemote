@@ -4,11 +4,12 @@ import SwiftUI
 /// until it really plays.
 @MainActor
 final class PlayFlow: ObservableObject {
-    enum Phase { case working, playing, opened, failed }
+    enum Phase { case working, playing, opened, noSource, failed }
 
     @Published var asking: MediaMatch?
     @Published var showing: MediaMatch?
     @Published private(set) var phase: Phase = .working
+    @Published private(set) var note: String?
     @Published private(set) var finished = 0        // grows when a title was started and the show is over
     private(set) var lastStarted: MediaMatch?
     private var run = 0
@@ -22,27 +23,36 @@ final class PlayFlow: ObservableObject {
         run += 1
         let mine = run
         phase = .working
+        note = nil
         setShowing(m)
         Haptics.strong()
         Task {
             let began = Date()
-            let ok = await MediaLauncher.play(m)
+            let result = await MediaLauncher.play(m) { [weak self] text in
+                guard let self, mine == self.run else { return }
+                withAnimation(.easeOut(duration: 0.25)) { self.note = text }
+            }
+            let ok = result != .failed
             if ok {
                 MovieLibrary.shared.addFavorite(m)      // next time Siri knows it by name
                 RecentTitles.shared.add(m)
                 lastStarted = m
             }
-            var plays = false
-            if ok, Store.shared.useADB, let host = Store.shared.defaultDevice?.host {
-                plays = await ADB.shared.nuvioIsPlaying(host: host)
-            }
             let rest = 2.4 - Date().timeIntervalSince(began)      // never just a flash
             if rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000)) }
             guard mine == run else { return }
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { phase = ok ? (plays ? .playing : .opened) : .failed }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { 
+                switch result {
+                case .playing: phase = .playing
+                case .opened: phase = .opened
+                case .noSource: phase = .noSource
+                case .failed: phase = .failed
+                }
+            }
             guard ok else { return }
             Haptics.strong()
-            try? await Task.sleep(nanoseconds: 1_700_000_000)
+            // The movie is on: get out of the way.
+            try? await Task.sleep(nanoseconds: result == .noSource ? 3_500_000_000 : 1_000_000_000)
             guard mine == run else { return }
             hide()
             finished += 1
@@ -105,9 +115,10 @@ private struct LaunchShow: View {
 
     private var line: String {
         switch flow.phase {
-        case .working: return "מפעיל בטלוויזיה…"
+        case .working: return flow.note ?? "מפעיל בטלוויזיה…"
         case .playing: return "מתחיל! צפייה נעימה"
         case .opened: return "נפתח ב-Nuvio"
+        case .noSource: return "לא מצאתי מקור שעובד. אפשר לבחור מקור ידנית בטלוויזיה."
         case .failed: return "הסטרימר לא עונה"
         }
     }
@@ -133,7 +144,7 @@ private struct LaunchShow: View {
                     .rotation3DEffect(.degrees(shown ? 0 : 70), axis: (x: 0, y: 1, z: 0))
                 VStack(spacing: 8) {
                     Text(match.title).font(.title2.bold()).multilineTextAlignment(.center)
-                    Text(line).font(.headline).foregroundStyle(.white.opacity(0.7)).contentTransition(.opacity)
+                    Text(line).font(.headline).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.7)).contentTransition(.opacity)
                 }
                 .foregroundStyle(.white)
                 .opacity(shown ? 1 : 0)
@@ -201,13 +212,13 @@ private struct PopcornStorm: View {
                 let from = CGPoint(x: size.width / 2, y: size.height / 2 - 45)
                 let gravity = size.height * 1.6
                 let perRow = max(12, Int(size.width / 23))
-                for i in 0..<120 {
+                for i in 0..<320 {
                     let s = t - (i < 50 ? Double(i) * 0.07 : 3.5 + Double(i - 50) * 0.35)
                     guard s > 0 else { break }
                     let across = random(i, 4)
                     let mound = 0.5 + 0.5 * sin(across * .pi)       // higher in the middle
                     let to = CGPoint(x: size.width * across,
-                                     y: size.height - 8 - (Double(i / perRow) * 17 + 8 * random(i, 7)) * mound)
+                                     y: size.height - 8 - (Double(min(i / perRow, 9)) * 17 + 8 * random(i, 7)) * mound)
                     let flight = 1.25 + 0.4 * random(i, 1)
                     let u = min(s, flight)
                     let up = (from.y - to.y + 0.5 * gravity * flight * flight) / flight

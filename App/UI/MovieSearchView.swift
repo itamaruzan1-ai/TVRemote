@@ -1,5 +1,4 @@
 import SwiftUI
-import AVKit
 
 /// Search a movie/series. Everything sits next to the thumb: the search box at the bottom,
 /// above it the latest titles, or the results – best match closest. Pull down to close.
@@ -371,31 +370,6 @@ struct TitlePage: View {
         }
         if overview == nil, let en = await TMDB.get(path + "?language=en-US"),
            let o = en["overview"] as? String, !o.isEmpty { overview = o }
-    }
-}
-
-struct VideoResultView: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-    @State private var saved = false
-
-    var body: some View {
-        NavigationStack {
-            VideoPlayer(player: AVPlayer(url: url))
-                .background(Color.black)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("סגירה") { dismiss() } }
-                    ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(saved ? "נשמר בתמונות ✓" : "שמירה בתמונות") {
-                            UISaveVideoAtPathToSavedPhotosAlbum(url.path, nil, nil, nil)
-                            saved = true
-                        }
-                        .disabled(saved)
-                    }
-                }
-        }
-        .preferredColorScheme(.dark)
     }
 }
 

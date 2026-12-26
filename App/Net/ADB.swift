@@ -262,19 +262,40 @@ final class ADB: ObservableObject {
         return out.contains("com.nuvio")
     }
 
-    /// Is Nuvio currently playing a video?
-    func nuvioIsPlaying(host h: String) async -> Bool {
-        guard let out = await shell("dumpsys media_session", host: h, timeout: 5) else { return false }
-        var inNuvio = false
+    enum NuvioState { case idle, loading, playing, paused }
+
+    /// What Nuvio's player is doing, and its package name.
+    func nuvioStatus(host h: String) async -> (state: NuvioState, package: String?) {
+        guard let out = await shell("dumpsys media_session", host: h, timeout: 5) else { return (.idle, nil) }
+        var pkg: String?
+        var best: (state: NuvioState, package: String?) = (.idle, nil)
         for raw in out.split(separator: "\n") {
             let l = raw.trimmingCharacters(in: .whitespaces)
-            if l.hasPrefix("package=") { inNuvio = l.contains("com.nuvio") }
-            if inNuvio, l.contains("state=PlaybackState {state=") {
-                for st in ["state=3", "state=6", "state=8", "PLAYING", "BUFFERING", "CONNECTING"]
-                    where l.contains("{" + st) || l.contains("{state=" + st) { return true }
-            }
+            if l.hasPrefix("package=") { pkg = String(l.dropFirst(8)) }
+            guard let owner = pkg, owner.contains("com.nuvio"),
+                  let r = l.range(of: "state=PlaybackState {state=") else { continue }
+            let v = l[r.upperBound...]
+            func isState(_ number: String, _ name: String) -> Bool { v.hasPrefix(number + ",") || v.hasPrefix(name) }
+            if isState("3", "PLAYING") { return (.playing, owner) }
+            if isState("6", "BUFFERING") || isState("8", "CONNECTING") { best = (.loading, owner) }
+            else if isState("2", "PAUSED"), best.state == .idle { best = (.paused, owner) }
         }
-        return false
+        return best
+    }
+
+    /// Is Nuvio currently playing (or loading) a video?
+    func nuvioIsPlaying(host h: String) async -> Bool {
+        let st = await nuvioStatus(host: h).state
+        return st == .playing || st == .loading
+    }
+
+    /// Opens a link in a fresh screen. Nuvio ignores a new title while another title page is on top,
+    /// even when it waits in the background, so its old screens are closed first. The app itself stays loaded.
+    func openFresh(link: String, host h: String) async -> Bool {
+        let safe = link.filter { $0.isASCII && ($0.isLetter || $0.isNumber || ":/._-".contains($0)) }
+        guard let out = await shell("am start --activity-clear-task -a android.intent.action.VIEW -d '\(safe)' 2>&1",
+                                    host: h, timeout: 12) else { return false }
+        return out.contains("Starting") && !out.contains("Error")
     }
 
     func installedPackages(host h: String) async -> [String] {

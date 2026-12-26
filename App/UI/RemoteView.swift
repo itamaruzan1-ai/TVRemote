@@ -17,6 +17,11 @@ struct RemoteView: View {
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
     @ObservedObject private var launcher = AppLauncher.shared
+    @ObservedObject private var maintenance = Maintenance.shared
+    @State private var askStopRecording = false
+
+    private var recordingBusy: Bool { maintenance.recording || maintenance.fetchingVideo }
+    private var covered: Bool { showSettings || showKeyboard || showShortcuts || showGallery || showMovieSearch || showWatchToday }
 
     private var pollNowPlaying: Bool {
         store.nowPlaying && remote.isConnected && (phase == .active || store.nowPlayingCenter) &&
@@ -96,6 +101,7 @@ struct RemoteView: View {
                       reboot: { showPower = false; Task { await Maintenance.shared.reboot() } },
                       cancel: { showPower = false })
         }
+        .modifier(RecordingResult(asking: $askStopRecording, covered: covered))
         .actionCard(isPresented: $wakeFailed) {
             VStack(spacing: 18) {
                 Image(systemName: "powersleep").font(.system(size: 36, weight: .semibold)).foregroundStyle(.white).riseIn(0)
@@ -200,7 +206,7 @@ struct RemoteView: View {
         HStack {
             circleButton("gearshape.fill") { showSettings = true }
             Spacer()
-            deviceMenu
+            if recordingBusy { RecordingPill(height: 42) { askStopRecording = true } } else { deviceMenu }
             Spacer()
             CircleKey(symbol: "power", size: 42, glyphSize: 17,
                       tint: remote.isConnected ? Color(red: 1, green: 0.33, blue: 0.33) : .white.opacity(0.4)) {
@@ -237,6 +243,10 @@ struct RemoteView: View {
         HStack(spacing: 12) {
             CircleKey(symbol: "speaker.slash.fill", size: 52, glyphSize: 18) { remote.press(.mute) }
             Spacer(minLength: 0)
+            if recordingBusy {
+                RecordingPill(height: 52) { askStopRecording = true }
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+            } else {
             Menu { menuItems } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.down")
@@ -256,9 +266,12 @@ struct RemoteView: View {
                 .frame(height: 52)
                 .glassKey(Capsule())
             }
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
             Spacer(minLength: 0)
             CircleKey(symbol: "power", size: 52, glyphSize: 19) { powerTapped() }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: recordingBusy)
         .environment(\.layoutDirection, .leftToRight)
     }
 

@@ -169,64 +169,69 @@ enum MediaLauncher {
 
     // MARK: play
 
+    enum Outcome { case failed, opened, playing, noSource }
+
     /// Connects (if needed), wakes the TV, opens the title in Nuvio and presses Play.
+    /// Returns when it really plays; `note` tells what is happening on the way.
     @discardableResult
-    static func play(_ m: MediaMatch) async -> Bool {
-        await play(link: m.nuvioLink)
+    static func play(_ m: MediaMatch, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
+        await play(link: m.nuvioLink, note: note)
     }
 
     @discardableResult
-    static func play(link: String) async -> Bool {
+    static func play(link: String, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
         let remote = RemoteSession.shared
-        guard await ensureConnected() else { return false }
+        guard await ensureConnected() else { return .failed }
         if !remote.isOn {
             remote.press(.power)
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            await pause(3)
         }
-        let host = store.useADB ? store.defaultDevice?.host : nil
-        var nuvioOnScreen = remote.currentApp?.contains("nuvio") ?? false
-        var playing = false
-        if let host {
-            nuvioOnScreen = await ADB.shared.nuvioInForeground(host: host)
-            if nuvioOnScreen { playing = await ADB.shared.nuvioIsPlaying(host: host) }
-        }
+        guard store.useADB, let host = store.defaultDevice?.host else { return await playWithoutADB(link) }
 
-        // Nuvio ignores a new title while a title page is on top, so step back
-        // (player → title page → home) without closing the app.
-        if nuvioOnScreen {
-            // A title page left idle switches to a logo/trailer view, and the first
-            // Back only brings the details back. Wake it with a harmless key first.
-            if !playing {
-                remote.press(.up)
-                try? await Task.sleep(nanoseconds: 600_000_000)
-            }
-            for _ in 0..<(playing ? 2 : 1) {
-                remote.press(.back)
-                try? await Task.sleep(nanoseconds: 900_000_000)
-            }
-            try? await Task.sleep(nanoseconds: 400_000_000)
+        if await ADB.shared.nuvioIsPlaying(host: host) {
+            remote.press(.back)             // lets Nuvio save where the current movie stopped
+            await pause(1)
+        }
+        if !(await ADB.shared.openFresh(link: link, host: host)) { remote.launch(link) }
+        guard store.siriAutoPlay else { return .opened }
+        await waitForNuvio(host)
+        guard store.playRescue else {
+            await pause(store.siriDelayWarm + 2)
+            remote.press(.center)
+            return .opened
+        }
+        return await watchAndPlay(host: host, link: link, note: note)
+    }
+
+    /// Only the remote connection: step back to Nuvio's home (it ignores a new title while
+    /// a title page is on top), open the title and press Play after a fixed wait.
+    private static func playWithoutADB(_ link: String) async -> Outcome {
+        let remote = RemoteSession.shared
+        let warm = remote.currentApp?.contains("nuvio") ?? false
+        if warm {
+            remote.press(.up)
+            await pause(0.6)
+            remote.press(.back)
+            await pause(1.3)
         }
         remote.launch(link)
-
         if store.siriAutoPlay {
-            if !nuvioOnScreen, let host {
-                // Wait until Nuvio is actually on screen.
-                for _ in 0..<30 {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    if await ADB.shared.nuvioInForeground(host: host) { break }
-                }
-            }
-            if let host, store.playRescue {
-                // Watch the screen and press Play the moment the button shows up,
-                // however long the title page takes to load.
-                await watchAndPlay(host: host, timeout: 45)
-            } else {
-                let wait = nuvioOnScreen ? store.siriDelayWarm : (host != nil ? store.siriDelayWarm + 2 : store.siriDelayCold)
-                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-                remote.press(.center)
-            }
+            await pause(warm ? store.siriDelayWarm : store.siriDelayCold)
+            remote.press(.center)
         }
-        return true
+        return .opened
+    }
+
+    private static func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+
+    private static func waitForNuvio(_ host: String) async {
+        await pause(1.5)                    // the old screens are going away
+        for _ in 0..<30 {
+            if await ADB.shared.nuvioInForeground(host: host) { return }
+            await pause(0.5)
+        }
     }
 
     /// Starts playing and keeps the app alive in the background until done,
@@ -253,31 +258,95 @@ enum MediaLauncher {
         return "מפעיל את \(first.title) ב-Nuvio"
     }
 
-    /// Looks at the TV every second. When Nuvio's white Play button is on screen,
-    /// press OK; stop once something is playing. Slow pages just mean a longer wait.
-    private static func watchAndPlay(host: String, timeout: Double) async {
+    /// Presses Play and stays until the movie runs. A source that turns out to be only a notice
+    /// ("Torrent is being downloaded…") is replaced with the next one in the list.
+    private static func watchAndPlay(host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
+        await pressPlay(host: host, timeout: 45)
+        for source in 2...6 {
+            switch await settle(host: host) {
+            case .playing: return .playing
+            case .unknown: return .opened
+            case .notice:
+                guard source <= 5 else { return .noSource }
+                note("המקור לא מוכן, מנסה מקור \(source)…")
+                guard await openSource(source, link: link, host: host) else { return .noSource }
+            }
+        }
+        return .noSource
+    }
+
+    private static func playButtonVisible(_ host: String) async -> Bool {
+        guard let data = await ADB.shared.screenshot(host: host), let img = UIImage(data: data) else { return false }
+        return PlayButtonDetector.hasPlayButton(img)
+    }
+
+    /// Looks at the TV every second. When Nuvio's white Play button is on screen, press OK;
+    /// stop once the player opened. Slow pages just mean a longer wait.
+    private static func pressPlay(host: String, timeout: Double) async {
         let remote = RemoteSession.shared
         let start = Date()
         var presses = 0
         var lastPress: Date?
-        var sawButton = false
         while Date().timeIntervalSince(start) < timeout {
             if await ADB.shared.nuvioIsPlaying(host: host) { return }
-            if let data = await ADB.shared.screenshot(host: host), let img = UIImage(data: data),
-               PlayButtonDetector.hasPlayButton(img) {
-                sawButton = true
-                if lastPress.map({ Date().timeIntervalSince($0) > 5 }) ?? true {
-                    if presses >= 4 { return }
-                    remote.press(.center)
-                    presses += 1
-                    lastPress = Date()
-                    try? await Task.sleep(nanoseconds: 2_500_000_000)
-                    continue
-                }
+            if lastPress.map({ Date().timeIntervalSince($0) > 5 }) ?? true, await playButtonVisible(host) {
+                if presses >= 4 { return }
+                remote.press(.center)
+                presses += 1
+                lastPress = Date()
+                await pause(2.5)
+                continue
             }
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            await pause(0.8)
         }
-        if !sawButton { remote.press(.center) }   // last resort
+        if presses == 0 { remote.press(.center) }   // last resort
+    }
+
+    private enum Settled { case playing, notice, unknown }
+
+    /// Waits for the picture itself: loading does not count as playing.
+    /// Nuvio treats anything of up to two minutes as a notice clip, and so do we.
+    private static func settle(host: String) async -> Settled {
+        let start = Date()
+        var unread = 0
+        while Date().timeIntervalSince(start) < 60 {
+            let now = await ADB.shared.nuvioStatus(host: host)
+            if now.state == .playing, let pkg = now.package {
+                if let length = await ADB.shared.mediaDuration(package: pkg, host: host) {
+                    return length < 121 ? .notice : .playing
+                }
+                unread += 1
+                if unread >= 4 { return .playing }          // a stream that doesn't tell its length
+            }
+            await pause(0.8)
+        }
+        return .unknown
+    }
+
+    /// Opens the title again, asks Nuvio for its list of sources (the menu key on Play →
+    /// "play manually") and takes number `n` from the top.
+    private static func openSource(_ n: Int, link: String, host: String) async -> Bool {
+        let remote = RemoteSession.shared
+        remote.press(.back)
+        await pause(1)
+        guard await ADB.shared.openFresh(link: link, host: host) else { return false }
+        await waitForNuvio(host)
+        let start = Date()
+        while !(await playButtonVisible(host)) {
+            if Date().timeIntervalSince(start) > 30 { return false }
+            await pause(0.6)
+        }
+        remote.press(.menu)
+        await pause(1)
+        remote.press(.center)
+        await pause(6)                      // the sources arrive one by one
+        for _ in 1..<n {
+            remote.press(.down)
+            await pause(0.3)
+        }
+        remote.press(.center)
+        await pause(2)
+        return true
     }
 
     static func ensureConnected() async -> Bool {

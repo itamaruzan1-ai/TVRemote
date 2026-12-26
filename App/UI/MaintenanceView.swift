@@ -60,6 +60,8 @@ struct MaintenanceView: View {
                                 TimelineView(.periodic(from: .now, by: 1)) { tl in
                                     Text(elapsed(start, tl.date)).monospacedDigit().foregroundStyle(.red)
                                 }
+                            } else if m.recording {
+                                ProgressView()
                             } else if m.fetchingVideo {
                                 ProgressView()
                                 Text("מעביר לטלפון…").font(.caption).foregroundStyle(.secondary)

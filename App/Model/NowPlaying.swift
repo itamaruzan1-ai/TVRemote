@@ -190,6 +190,7 @@ final class NowPlaying: ObservableObject {
 
     func refresh(remote: RemoteSession) async {
         guard store.nowPlaying, remote.isConnected else { return }
+        defer { Watched.shared.tick(item, playing: isPlaying) }
 
         var info: MediaInfo?
         if store.useADB, let host = store.defaultDevice?.host {

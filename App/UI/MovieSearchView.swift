@@ -49,7 +49,7 @@ struct MovieSearchView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: flow.showing != nil) { flow.ask(m, episode: $0, always: $0 != nil) }
+                TitlePage(match: m, busy: flow.showing != nil, pulledDown: { if !path.isEmpty { path.removeLast() } }) { flow.ask(m, episode: $0, always: $0 != nil) }
             }
             .task(id: trimmed) { await live() }
         }
@@ -59,6 +59,7 @@ struct MovieSearchView: View {
         #endif
         .sheet(isPresented: $arranging) { ArrangeFavorites() }
         .presentationDetents([.height(sheetHeight)])
+        .interactiveDismissDisabled(!path.isEmpty)      // from a title, a pull goes back to the search
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
         .animation(.spring(response: 0.38, dampingFraction: 0.85), value: sheetHeight)
@@ -336,9 +337,12 @@ struct TitlePage: View {
     let busy: Bool
     var posterSpot: String? = nil           // where a flying poster lands
     var posterVisible = true
+    var pulling: (CGFloat) -> Void = { _ in }
+    var pulledDown: () -> Void = {}          // back to where it was opened from
     let play: (Episode?) -> Void
 
     @State private var seasons: [Int] = []
+    @State private var atTop = true
     @State private var choosing = false         // the list of episodes is open
     @State private var overview: String?
     @State private var backdrop: URL?
@@ -404,6 +408,7 @@ struct TitlePage: View {
             }
         }
         .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 2 } action: { _, top in atTop = top }
         }
         .sharpScrollEdges()
         .mask {         // the text ends softly above the buttons, never behind them
@@ -453,6 +458,11 @@ struct TitlePage: View {
             .padding(.top, 4)
             .padding(.bottom, 10)
         }
+        .contentShape(Rectangle())
+        .gesture(PullDown(atTop: atTop, changed: pulling, ended: { go in
+            pulling(0)
+            if go { pulledDown() }
+        }))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -463,10 +473,10 @@ struct TitlePage: View {
 
     /// The picture runs to the edges, under the back button, and melts into the page.
     private var hero: some View {
-        ZStack {
-            Poster(url: match.poster, points: 80).blur(radius: 26, opaque: true).overlay(Color.black.opacity(0.35))       // its colors until the picture is here
-            if let backdrop { Poster(url: backdrop).transition(.opacity) }
-        }
+        // One picture all along: the poster's colors, blurred, until the wide picture takes its place.
+        Poster(url: backdrop ?? match.poster)
+            .blur(radius: backdrop == nil ? 26 : 0, opaque: true)
+            .overlay(Color.black.opacity(backdrop == nil ? 0.35 : 0))
             .frame(maxWidth: .infinity)
             .frame(height: 235)
             .clipped()
@@ -551,16 +561,17 @@ struct TitlePage: View {
             let t = await Trailer.find(kind: kind, id: id)
             withAnimation { trailer = t }
         }
+        Task {
+            // Asked on its own, so that nothing else can hold the picture back.
+            guard let b = (await TMDB.get(path + "?language=he-IL"))?["backdrop_path"] as? String,
+                  let u = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") else { return }
+            await Pictures.shared.load(u)
+            withAnimation(.easeOut(duration: 0.45)) { backdrop = u }
+        }
         let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
         logo = TitleLogo.pick(details?["images"])
         detailsIn = true
         guard let d = details else { return }
-        if let b = d["backdrop_path"] as? String, let u = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") {
-            Task {
-                await Pictures.shared.load(u)
-                withAnimation(.easeOut(duration: 0.45)) { backdrop = u }
-            }
-        }
         withAnimation(.easeOut(duration: 0.3)) {
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }
             rating = d["vote_average"] as? Double ?? 0

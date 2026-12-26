@@ -223,11 +223,8 @@ final class Taste: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
-    @Published private(set) var deck: [Candidate] = []
     @Published private(set) var rails: [Rail] = []
-    @Published private(set) var loadingDeck = false
     private var facts: [String: TitleFacts] = [:]
-    private var deckRun = 0
     private var stamp = 0                 // grows with every like/dislike
 
     private let key = "tasteEntries"
@@ -253,30 +250,25 @@ final class Taste: ObservableObject {
         if let d = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(d, forKey: key) }
     }
 
-    /// Swiped on the deck: remember it and move on.
-    func swipe(_ c: Candidate, _ vote: Vote) {
-        set(vote, for: c.match)
-        deck.removeAll { $0.id == c.id }
-    }
-
-    func undo(_ c: Candidate) {
-        set(nil, for: c.match)
-        deck.insert(c, at: 0)
-    }
-
     /// Titles that must not be offered again. A left swipe expires after two months.
     private var hidden: Set<String> {
         let old = Date().addingTimeInterval(-60 * 86400)
-        return Set(entries.filter { $0.vote != .skip || $0.date > old }.map(\.id) + RecentTitles.shared.items.map(\.id))
+        return Set(entries.filter { $0.vote != .skip || $0.date > old }.map(\.id) + RecentTitles.shared.items.map(\.id)
+                   + Watched.shared.entries.filter { $0.value.minutes >= 8 }.map(\.key))
     }
 
-    /// Everything that teaches something, strongest and newest first. Titles played from the remote count too.
+    /// Everything that teaches something, strongest and newest first. What was watched on the TV counts by how long.
     private var lessons: [(MediaMatch, Double)] {
         var out = entries.map { e -> (MediaMatch, Double) in
             let age = Date().timeIntervalSince(e.date) / 86400
             return (e.match, e.vote.weight * (0.6 + 0.4 * exp(-age / 180)))
         }
-        let known = Set(entries.map(\.id))
+        var known = Set(entries.map(\.id))
+        for (id, e) in Watched.shared.entries where !known.contains(id) && e.weight > 0 {
+            let age = Date().timeIntervalSince(e.last) / 86400
+            out.append((e.match, e.weight * (0.6 + 0.4 * exp(-age / 180))))
+            known.insert(id)
+        }
         out += RecentTitles.shared.items.filter { !known.contains($0.id) }.map { ($0, 0.35) }
         return out.sorted { abs($0.1) > abs($1.1) }
     }
@@ -415,8 +407,7 @@ final class Taste: ObservableObject {
     /// 1. "People who liked X also liked" for your titles, plus lists by your genres and themes.
     /// 2. A quick score picks the best 70, 3. their themes and people are compared to your profile,
     /// 4. the order is mixed so that similar titles don't come one after the other.
-    /// `early` gets a first version after the quick score, so there is something to see right away.
-    private func rank(_ filter: WatchFilter, _ kind: WatchKind, early: (([Candidate]) -> Void)? = nil) async -> [Candidate] {
+    private func rank(_ filter: WatchFilter, _ kind: WatchKind) async -> [Candidate] {
         let learned = lessons
         await learnFacts(learned.prefix(60).map(\.0))
         let p = profile()
@@ -488,7 +479,6 @@ final class Taste: ObservableObject {
             item.reason = pool.why[c.id].map { "כי אהבת את \($0.0)" }
             return item
         }
-        early?(first.prefix(12).map { withReason($0.0) })
         await learnFacts(first.map(\.0.match))
 
         var scored: [(Candidate, Double)] = []
@@ -523,36 +513,6 @@ final class Taste: ObservableObject {
         return out
     }
 
-    private var deckKey: String?
-    private var kept: [String: [Candidate]] = [:]
-
-    func loadDeck(_ filter: WatchFilter, _ kind: WatchKind) async {
-        let key = kind.rawValue + filter.rawValue
-        deckRun += 1
-        let run = deckRun
-        if key != deckKey {
-            // Another category: its cards replace the old ones at once.
-            if let old = deckKey { kept[old] = deck }
-            deckKey = key
-            let skip = hidden
-            deck = (kept[key] ?? []).filter { !skip.contains($0.id) }
-            if deck.count >= 6 { loadingDeck = false; return }
-        }
-        loadingDeck = true
-        let full = await rank(filter, kind) { early in
-            if run == self.deckRun && self.deck.isEmpty { self.deck = early }
-        }
-        guard run == deckRun else { return }
-        // Keep the cards already in sight; the better order comes after them.
-        let front = Array(deck.prefix(3))
-        let used = Set(front.map(\.id))
-        let skip = hidden
-        deck = front + full.filter { !used.contains($0.id) && !skip.contains($0.id) }
-        loadingDeck = false
-    }
-
-    func removeFromDeck(_ id: String) { deck.removeAll { $0.id == id } }
-
     // MARK: discovery
 
     private var railsKept: [WatchKind: (date: Date, stamp: Int, rails: [Rail])] = [:]
@@ -563,11 +523,11 @@ final class Taste: ObservableObject {
         let run = railsRun
         if let k = railsKept[kind] {
             rails = k.rails
-            if k.stamp == stamp, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
+            if k.stamp == stamp + Watched.shared.changes, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
         } else {
             rails = []
         }
-        let now = stamp
+        let now = stamp + Watched.shared.changes
         let skip = hidden
         let k = kind.tmdb
         var out: [Rail] = []
@@ -583,9 +543,9 @@ final class Taste: ObservableObject {
         async let gems = Self.discover(k, gemsQuery)
         async let fresh = category(.fresh, kind, page: 1)
         async let best = Self.discover(k, "sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 8000 : 2500)")
-        if likedCount > 0 { add("you", "בשבילך", await rank(.all, kind)) }
+        if lessons.contains(where: { $0.1 > 0.2 && $0.0.type == kind.rawValue }) { add("you", "מומלץ בשבילך", await rank(.all, kind)) }
         for (m, _) in lessons.filter({ $0.1 > 0.6 && $0.0.tmdb != nil && $0.0.type == kind.rawValue }).shuffled().prefix(2) {
-            add("like" + m.id, "כי אהבת את \(m.title)", await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
+            add("like" + m.id, "\(vote(for: m) == .liked ? "כי אהבת" : "כי ראית") את \(m.title)", await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k))
         }
         add("fresh", kind == .movie ? "חדשים" : "סדרות חדשות", await fresh)
         add("trend", "חם השבוע", await trending)

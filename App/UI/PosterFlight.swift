@@ -131,7 +131,9 @@ struct FlightPage: View {
             }
             .ignoresSafeArea()
             .opacity(min(1, p * 1.6))
-            TitlePage(match: trip.match, busy: busy, posterSpot: Self.poster, posterVisible: landed, play: play)
+            TitlePage(match: trip.match, busy: busy, posterSpot: Self.poster, posterVisible: landed,
+                      pulling: { v in withAnimation(v == 0 ? .spring(response: 0.35, dampingFraction: 0.8) : nil) { pull = v } },
+                      pulledDown: close, play: play)
                 .opacity(max(0, (p - 0.25) / 0.75))
                 .offset(y: (1 - p) * 26)
             back.opacity(p)

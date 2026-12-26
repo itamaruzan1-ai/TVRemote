@@ -346,6 +346,7 @@ struct TitlePage: View {
     @State private var choosing = false         // the list of episodes is open
     @State private var overview: String?
     @State private var backdrop: URL?
+    @State private var noBackdrop = false       // nowhere to be found: the poster itself is the picture
     @State private var facts: [String] = []
     @State private var rating: Double = 0
     @State private var genres = ""
@@ -364,7 +365,6 @@ struct TitlePage: View {
             VStack(alignment: .leading, spacing: 14) {
                 hero
                 VStack(alignment: .leading, spacing: 14) {
-                TitleLogo(title: match.title, art: logo, decided: detailsIn || match.tmdb == nil)
                 HStack(spacing: 8) {
                     if rating > 0 {
                         Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow)
@@ -475,8 +475,8 @@ struct TitlePage: View {
     private var hero: some View {
         // One picture all along: the poster's colors, blurred, until the wide picture takes its place.
         Poster(url: backdrop ?? match.poster)
-            .blur(radius: backdrop == nil ? 26 : 0, opaque: true)
-            .overlay(Color.black.opacity(backdrop == nil ? 0.35 : 0))
+            .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
+            .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
             .frame(maxWidth: .infinity)
             .frame(height: 235)
             .clipped()
@@ -485,14 +485,18 @@ struct TitlePage: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .overlay(alignment: .bottomLeading) {
-                Poster(url: match.poster, points: 80)
-                    .frame(width: 80, height: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(radius: 10)
-                    .opacity(posterVisible ? 1 : 0)
-                    .spot(posterSpot ?? "title.other")
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
+                HStack(alignment: .bottom, spacing: 16) {
+                    Poster(url: match.poster, points: 80)
+                        .frame(width: 80, height: 120)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .shadow(radius: 10)
+                        .opacity(posterVisible ? 1 : 0)
+                        .spot(posterSpot ?? "title.other")
+                    TitleLogo(title: match.title, art: logo, decided: detailsIn || match.tmdb == nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 6)
             }
     }
 
@@ -551,6 +555,31 @@ struct TitlePage: View {
         .accessibilityLabel(name)
     }
 
+    /// A wide picture: the title's own, any other of it, one from its last episodes, or the trailer's.
+    private func wide(_ path: String, kind: String, id: Int) async -> URL? {
+        func ready(_ address: String) async -> URL? {
+            guard let u = URL(string: address), let i = await Pictures.shared.load(u), i.size.width * i.scale > 400 else { return nil }
+            return u
+        }
+        func tmdb(_ file: Any?) async -> URL? {
+            guard let f = file as? String else { return nil }
+            return await ready("https://image.tmdb.org/t/p/w1280\(f)")
+        }
+        var d = await TMDB.get(path + "?language=he-IL")
+        if d == nil { d = await TMDB.get(path + "?language=he-IL") }        // the network hiccuped
+        if let u = await tmdb(d?["backdrop_path"]) { return u }
+        let more = (await TMDB.get(path + "/images"))?["backdrops"] as? [[String: Any]] ?? []
+        for b in more.prefix(2) { if let u = await tmdb(b["file_path"]) { return u } }
+        if kind == "tv", let d {
+            for s in Episodes.seasons(in: d).suffix(2).reversed() {
+                let list = (await TMDB.get("/tv/\(id)/season/\(s)"))?["episodes"] as? [[String: Any]] ?? []
+                if let still = list.compactMap({ $0["still_path"] as? String }).first, let u = await tmdb(still) { return u }
+            }
+        }
+        if let t = await Trailer.find(kind: kind, id: id) { return await ready("https://i.ytimg.com/vi/\(t.id)/maxresdefault.jpg") }
+        return nil
+    }
+
     private func load() async {
         overview = match.overview.flatMap { $0.isEmpty ? nil : $0 }
         defer { loaded = true }
@@ -563,10 +592,11 @@ struct TitlePage: View {
         }
         Task {
             // Asked on its own, so that nothing else can hold the picture back.
-            guard let b = (await TMDB.get(path + "?language=he-IL"))?["backdrop_path"] as? String,
-                  let u = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") else { return }
-            await Pictures.shared.load(u)
-            withAnimation(.easeOut(duration: 0.45)) { backdrop = u }
+            let u = await wide(path, kind: kind, id: id)
+            withAnimation(.easeOut(duration: 0.45)) {
+                backdrop = u
+                noBackdrop = u == nil
+            }
         }
         let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
         logo = TitleLogo.pick(details?["images"])

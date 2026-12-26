@@ -13,10 +13,37 @@ enum IsraelHeat {
     ]
     /// The cinema of 2025-2026: the box office, the Ophir awards (best film: "עצמאות") and Israeli cinema day.
     private static let films: [(String, Double)] = [
-        ("קופה ראשית – הסרט", 5), ("עצמאות", 5), ("האהבות שלנו", 4), ("לשחרר את שולי סאן", 4), ("חינה אמריקאית", 3.5), ("הבדחן", 3.5),
-        ("ההילולה 2", 3.5), ("ההילולה 2: החתונה", 3.5), ("גבעה 338", 3), ("שמים וארץ", 2.5), ("תמונות יפואיות 2", 2.5), ("מאמא", 2.5),
-        ("הביתה!", 2.5), ("ואהבת", 2.5), ("בחורים טובים 3", 2.5), ("פינק ליידי", 2.5), ("לקרוא את לוליטה בטהרן", 2), ("ליגה של גדולים", 2),
+        ("קופה ראשית – הסרט", 5), ("עצמאות", 5), ("האהבות שלנו", 3), ("לשחרר את שולי סאן", 5), ("חינה אמריקאית", 3), ("הבדחן", 2),
+        ("ההילולה 2", 3.5), ("ההילולה 2: החתונה", 3.5), ("גבעה 338", 3), ("שמים וארץ", 1.5), ("תמונות יפואיות 2", 1.5), ("מאמא", 1),
+        ("הביתה!", 1), ("ואהבת", 1.5), ("בחורים טובים 3", 2), ("פינק ליידי", 1.5), ("לקרוא את לוליטה בטהרן", 1.5), ("ליגה של גדולים", 1),
     ]
+    /// What everyone in Israel knows, best known first. No site says that, and without it the page fills with strangers.
+    private static let everyoneSeries = [
+        "פאודה", "קופה ראשית", "ארץ נהדרת", "טהרן", "שטיסל", "מנאייכ", "סברי מרנן", "הפיג'מות", "החיים זה לא הכל", "רמזור",
+        "כפולים", "בשבילה גיבורים עפים", "הבורר", "גוף שלישי", "הבריחה", "ריסט", "הראש", "חטופים", "אור ראשון", "השיר שלנו",
+        "צומת מילר", "מסודרים", "שעת נעילה", "זגורי אימפריה", "היהודים באים", "הנערים", "בטיפול", "סרוגים", "עספור", "תאג\"ד",
+        "איש חשוב מאוד", "פולישוק", "עבודה ערבית", "המשרד", "הבוזגלוס", "שנות ה-80", "שנות ה-90", "היא איתי", "גאליס", "השמינייה",
+        "החממה", "שכונת חיים", "האחיות המוצלחות שלי", "תיק נעדר", "בלקספייס", "עיר מקלט", "המפקדת", "אלף", "בני אור", "להב 433",
+        "נשואים פלוס", "מתי כבר 2.0", "הפרלמנט", "זהו זה!", "קרובים קרובים", "החמישייה הקאמרית", "בודקת", "מטכליסטים",
+    ]
+    private static let everyoneFilms = [
+        "קופה ראשית – הסרט", "לשחרר את שולי סאן", "לשחרר את שולי", "גבעת חלפון אינה עונה", "ואלס עם באשיר", "בופור", "מבצע סבתא",
+        "אסקימו לימון", "מציצים", "אפס ביחסי אנוש", "סוף העולם שמאלה", "האושפיזין", "ביקור התזמורת", "ההילולה", "הערת שוליים",
+        "לבנון", "עג'מי", "סיפור גדול", "זוהר", "מבצע יונתן", "צ'רלי וחצי", "חגיגה בסנוקר", "אלכס חולה אהבה", "הלהקה",
+        "פעם הייתי", "איים אבודים", "תמונת הנצחון", "פוקסטרוט", "בחורים טובים", "כלבת", "מי מפחד מהזאב הרע", "כנפיים שבורות",
+        "זוג יונים", "קזבלן", "סאלח שבתי", "השוטר אזולאי", "קריוקי", "הבודדים", "אבא גנוב", "ההילולה 2",
+    ]
+
+    /// 6 for the best known, 4 for the last of the list. nil: not on it.
+    static func familiarity(_ names: [String], _ kind: WatchKind) -> Double? {
+        let list = kind == .series ? seriesKeys : filmKeys
+        return names.compactMap { list[$0] }.min().map { 6 - 2 * Double($0) / Double(max(1, list.count)) }
+    }
+    private static let seriesKeys = places(everyoneSeries), filmKeys = places(everyoneFilms)
+    private static func places(_ l: [String]) -> [String: Int] {
+        Dictionary(l.enumerated().map { (key($0.element), $0.offset) }, uniquingKeysWith: min)
+    }
+
     /// TMDB numbers of shows that a search by name could miss.
     static let known: [String: Int] = ["הבריחה": 336913]
     private static let pressSince = Date(timeIntervalSince1970: 1_798_243_200)      // 26.12.2026
@@ -39,13 +66,14 @@ enum IsraelHeat {
         async let latest = kind == .series ? newSeries() : []
         async let searched = trends()
         for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
-        for list in await [keshet, public11] {
-            for (i, name) in list.enumerated() where !name.isEmpty {          // first place 5.5, tenth 3
-                out[name] = Sign(weight: max(out[name]?.weight ?? 0, 5.5 - 0.28 * Double(min(i, 9))), sure: true)
+        // First place 5.5, tenth 3. Kan's list is of a small site, with children's shows: it counts for half.
+        for (list, share) in await [(keshet, 1.0), (public11, 0.5)] {
+            for (i, name) in list.enumerated() where !name.isEmpty {
+                out[name] = Sign(weight: max(out[name]?.weight ?? 0, share * (5.5 - 0.28 * Double(min(i, 9)))), sure: true)
             }
         }
         // On air now, not ranked: less than a place among the most watched.
-        for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 2.5), sure: true) }
+        for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 0.8), sure: true) }
         for (name, s) in await sold { out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false)) }
         for (i, t) in (await wanted).enumerated() {
             let k = key(t.hebrew)
@@ -53,7 +81,7 @@ enum IsraelHeat {
         }
         for t in (await latest).prefix(15) {
             let k = key(t.hebrew)
-            out[k] = Sign(weight: max(out[k]?.weight ?? 0, 1.5), sure: true)
+            out[k] = Sign(weight: max(out[k]?.weight ?? 0, 0.8), sure: true)
         }
         // Every film on show in the country, so only names that are known to be Israeli gain from it.
         for name in await showing { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 2, sure: out[name]?.sure ?? false) }
@@ -63,6 +91,9 @@ enum IsraelHeat {
         }
         for (name, s) in await read {
             out[name] = Sign(weight: (out[name]?.weight ?? 0) + s.weight, sure: s.sure || (out[name]?.sure ?? false))
+        }
+        for name in (kind == .series ? seriesKeys : filmKeys).keys where out[name]?.sure != true {
+            out[name] = Sign(weight: out[name]?.weight ?? 0, sure: true)            // looked up even when nothing is said of it today
         }
         return out
     }
@@ -155,7 +186,7 @@ enum IsraelHeat {
         guard let html = await page("https://www.ice.co.il/tv-rating") else { return [:] }
         var count: [String: Int] = [:]
         for name in matches("\"(\\p{Hebrew}[^\"\\n]{1,28})\"(?!\\p{Hebrew})", in: plain(html)) { count[key(name), default: 0] += 1 }
-        return count.filter { !$0.key.isEmpty }.mapValues { min(4.5, 2 + 0.5 * Double($0)) }
+        return count.filter { !$0.key.isEmpty }.mapValues { min(2, 0.8 + 0.3 * Double($0)) }
     }
 
     /// "עונה 3", "לצפייה ישירה" and the site's name are not part of a show's name.

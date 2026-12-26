@@ -56,6 +56,7 @@ struct WatchTodayView: View {
         }
         .environment(\.flyingSpot, trip?.source)
         .accessibilityHidden(trip != nil)
+        .allowsHitTesting(trip == nil)
         if let t = trip {
             FlightPage(trip: t, busy: flow.showing != nil,
                        play: { flow.ask(t.match, episode: $0, always: $0 != nil) }, closed: { trip = nil })
@@ -447,7 +448,7 @@ private struct DiscoverView: View {
                              items: leaders, front: $front, open: open, play: play)
                         .id("show" + filter.rawValue)
                     if home { shelves }
-                    if boxShelf.count >= 3 { rail("box", kind == .movie ? "שוברי הקופות בכל הזמנים" : "סדרות ישראליות חדשות", boxShelf.map(\.match)) }
+                    if boxShelf.count >= 3 { rail("box", kind == .movie ? "שוברי הקופות" : "קלאסיקות שכולם מכירים", boxShelf.map(\.match)) }
                     if !grid.isEmpty || !home {
                         Text(home ? "עוד לגלות" : "הכול ב\(filter.title)").font(.title3.bold()).padding(.horizontal, 20)
                     }
@@ -481,7 +482,7 @@ private struct DiscoverView: View {
             }
         }
         .onAppear { if !home && list.isEmpty { loadMore() } }
-        .task(id: filter) { if filter == .israeli && box.isEmpty { box = kind == .movie ? await taste.boxOffice() : await taste.newIsraeli() } }
+        .task(id: filter) { if filter == .israeli && box.isEmpty { box = kind == .movie ? await taste.boxOffice() : await taste.israeliClassics() } }
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }

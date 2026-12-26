@@ -41,12 +41,14 @@ struct TitleLogo: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 250, maxHeight: 84, alignment: .leading)
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                    .frame(maxWidth: 290, maxHeight: 112, alignment: .bottomLeading)
+                    .shadow(color: .black.opacity(0.55), radius: 8, y: 2)
                     .accessibilityLabel(title)
                     .transition(.opacity)
             } else if failed || (decided && art == nil) {
-                Text(title).font(.title2.bold()).transition(.opacity)
+                Text(title).font(.title.bold()).lineLimit(3).minimumScaleFactor(0.7)
+                    .shadow(color: .black.opacity(0.6), radius: 6, y: 1)
+                    .transition(.opacity)
             } else {
                 Shimmer(corner: 14).frame(width: 190, height: 56).transition(.opacity)
             }
@@ -90,8 +92,11 @@ struct TitleLogo: View {
 
     private static func load(_ path: String) async -> UIImage? {
         if let i = drawn.object(forKey: path as NSString) { return i }
-        guard let url = URL(string: "https://image.tmdb.org/t/p/w500\(path)"),
-              let (d, _) = try? await URLSession.shared.data(from: url), let raw = UIImage(data: d) else { return nil }
+        guard let url = URL(string: "https://image.tmdb.org/t/p/original\(path)"),
+              let (d, _) = try? await URLSession.shared.data(from: url), let full = UIImage(data: d), full.size.width > 0 else { return nil }
+        // As sharp as the largest place needs, not more.
+        let k = min(1, 900 / max(full.size.width, full.size.height))
+        let raw = k < 1 ? await full.byPreparingThumbnail(ofSize: CGSize(width: full.size.width * k, height: full.size.height * k)) ?? full : full
         let i = isDark(raw) ? whitened(raw) : raw
         drawn.setObject(i, forKey: path as NSString)
         return i

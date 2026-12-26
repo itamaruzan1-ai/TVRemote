@@ -101,6 +101,25 @@ private struct Flyer: View, Animatable {
 }
 
 /// The page of a title, over everything: its poster flies here from where it was tapped, and back.
+private struct TouchKey: UIViewRepresentable {
+    let action: () -> Void
+
+    final class Control: UIControl {
+        var action: () -> Void = {}
+        @objc func tapped() { action() }
+    }
+
+    func makeUIView(context: Context) -> Control {
+        let c = Control()
+        c.backgroundColor = .clear
+        c.action = action
+        c.addTarget(c, action: #selector(Control.tapped), for: .touchUpInside)
+        return c
+    }
+
+    func updateUIView(_ c: Control, context: Context) { c.action = action }
+}
+
 struct FlightPage: View {
     struct Trip: Equatable {
         let match: MediaMatch
@@ -150,15 +169,18 @@ struct FlightPage: View {
     private var back: some View {
         VStack {
             HStack {
-                Button(action: close) {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .glassKey(Circle())
-                }
-                .buttonStyle(TileStyle())
-                .accessibilityLabel("חזרה")
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .glassKey(Circle())
+                    // The bar of the page behind has keys in this very place and took the touches.
+                    // A real UIKit control lies above it.
+                    .overlay { TouchKey(action: close).padding(-8) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("חזרה")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { close() }
                 Spacer()
             }
             Spacer()

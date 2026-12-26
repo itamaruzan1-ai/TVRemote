@@ -842,7 +842,7 @@ final class Taste: ObservableObject {
         for c in all.values { heat[c.id] = names(c).compactMap { signs[$0]?.weight }.max() }
         // Hot in Israel but missing from the lists: look it up, by its number when known, else by name.
         let have = Set(all.values.flatMap(names))
-        let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(40)
+        let missing = signs.filter { $0.value.sure && !have.contains($0.key) }.sorted { $0.value.weight > $1.value.weight }.prefix(120)
         await withTaskGroup(of: (Candidate, Double)?.self) { group in
             for (name, sign) in missing {
                 group.addTask {
@@ -864,29 +864,36 @@ final class Taste: ObservableObject {
             for c in all.values { heat[c.id] = (heat[c.id] ?? 0) + (names(c).compactMap { read[$0] }.max() ?? 0) }
         }
         let year = Calendar.current.component(.year, from: Date())
+        func familiar(_ c: Candidate) -> Double? { IsraelHeat.familiarity(names(c), kind) }
         func score(_ c: Candidate) -> Double {
             let age = Double(max(0, year - (c.match.year.flatMap(Int.init) ?? 1990)))
-            let told = c.match.overview?.range(of: "\\p{Hebrew}", options: .regularExpression) != nil
-            if kind == .movie {
-                // What was in the cinemas lately leads. A new film nobody heard of gets nothing for being new.
-                let warm = heat[c.id] ?? 0
-                let fresh = warm > 0.8 || c.votes >= 8 ? max(0, 3 - age) : -1.5
-                return 0.6 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
-                    - 0.12 * min(age, 30) + (told ? 0.5 : 0) + warm + (age < 3 ? fresh : 0)
-            }
-            return 1.2 * log(1 + Double(c.votes)) + 0.6 * log(1 + c.popularity) + 0.15 * (c.quality - 6.4)
-                - 0.05 * min(age, 30) + (told ? 0.5 : 0) + (heat[c.id] ?? 0)
+            var s = (heat[c.id] ?? 0) + (familiar(c) ?? 0)
+            s += 0.5 * log(1 + Double(c.votes)) + 0.4 * log(1 + c.popularity)
+            s -= (kind == .movie ? 0.12 : 0.08) * min(age, 30)
+            // Reality, documentaries and children's shows are not what one looks for here.
+            if c.genres.contains(where: { $0 == 10764 || $0 == 99 || $0 == 10762 }) { s -= 3 }
+            return s
         }
         let sorted = all.values.sorted { score($0) > score($1) }
-        guard kind == .movie && page == 1 else { return sorted }
-        // The leaders are of now: this year's films, then last year's, as far as people know them. The rest follow.
-        func recent(_ c: Candidate) -> Int? {
-            guard let y = c.match.year.flatMap(Int.init), y >= year - 1, (heat[c.id] ?? 0) > 0.8 || c.votes >= 8 else { return nil }
-            return y >= year ? 0 : 1
-        }
-        let lead = sorted.filter { recent($0) == 0 } + sorted.filter { recent($0) == 1 }
+        guard page == 1 else { return sorted.filter { $0.votes >= 10 } }
+        // Strangers stay out: well known to all, watched and read about now, or voted for by many.
+        let met = sorted.filter { familiar($0) != nil || (heat[$0.id] ?? 0) >= 3.5 || $0.votes >= 40 }
+        guard kind == .movie else { return met }
+        // Of the films, up to six real hits of these two years come first.
+        let lead = Array(met.filter { c in (c.match.year.flatMap(Int.init) ?? 0) >= year - 1 && (heat[c.id] ?? 0) >= 4 }.prefix(6))
         let led = Set(lead.map(\.id))
-        return lead + sorted.filter { !led.contains($0.id) }
+        return lead + met.filter { !led.contains($0.id) }
+    }
+
+    /// Older Israeli series that everyone knows, best known first.
+    func israeliClassics() async -> [Candidate] {
+        let year = Calendar.current.component(.year, from: Date())
+        func place(_ c: Candidate) -> Double {
+            IsraelHeat.familiarity([IsraelHeat.key(c.match.title), IsraelHeat.key(c.original)], .series) ?? 0
+        }
+        return await Self.israeli(.series, page: 1)
+            .filter { place($0) > 0 && ($0.match.year.flatMap(Int.init) ?? year) <= year - 6 }
+            .sorted { place($0) > place($1) }
     }
 
     /// The films Israelis look up this week.
@@ -933,22 +940,12 @@ final class Taste: ObservableObject {
         return await Self.discover(kind.tmdb, q)
     }
 
-    private var newKept: (date: Date, items: [Candidate])?
-
-    /// New Israeli series, newest first.
-    func newIsraeli() async -> [Candidate] {
-        if let k = newKept, Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
-        let items = await Self.found(await IsraelHeat.newSeries(), "tv") { $0.isIsraeli }
-        if !items.isEmpty { newKept = (Date(), items) }
-        return items
-    }
-
     private var boxKept: (date: Date, items: [Candidate])?
 
-    /// The Israeli films that sold the most tickets ever, most first.
+    /// The Israeli films of this century that sold the most tickets, most first.
     func boxOffice() async -> [Candidate] {
         if let k = boxKept, Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
-        let sales = Array(await IsraelHeat.sales().prefix(36))
+        let sales = Array(await IsraelHeat.sales().filter { $0.year >= 2000 }.prefix(36))
         var got: [Int: Candidate] = [:]
         await withTaskGroup(of: (Int, Candidate?).self) { group in
             for (i, s) in sales.enumerated() {

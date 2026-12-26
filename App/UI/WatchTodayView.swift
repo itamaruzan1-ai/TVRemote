@@ -620,14 +620,14 @@ private struct DiscoverView: View {
         }
         if taste.loadingPersonal {
             VStack(alignment: .leading, spacing: 12) {
-                Text("מומלץ בשבילך").font(.title3.bold())
+                Label("נראה לנו שאלה יקלעו לטעמך", systemImage: "hand.thumbsup.fill").font(.title3.bold())
                 HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: 116, height: 174) } }
                     .frame(height: 194, alignment: .top)
             }
             .padding(.horizontal, 20)
         }
         ForEach(rows(mine)) { r in
-            if r.shelf == "top10" { ranking(r) } else { rail(r.id, r.title, r.items, logo: r.logo) }
+            if r.shelf == "top10" { ranking(r) } else { rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil) }
         }
     }
 
@@ -672,9 +672,10 @@ private struct DiscoverView: View {
         .task(id: r.items.map(\.id)) { await Novelty.shared.look(r.items) }
     }
 
-    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil) -> some View {
+    private func rail(_ id: String, _ title: String, _ items: [MediaMatch], logo: URL? = nil, badge: String? = nil, symbol: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
+                if let symbol { Image(systemName: symbol).font(.title3) }
                 if let badge {
                     ChannelBadge(logo: logo, number: badge)
                 } else if let logo {
@@ -682,7 +683,7 @@ private struct DiscoverView: View {
                         .frame(width: 30, height: 30)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
-                Text(title).font(.title3.bold()).lineLimit(1)
+                Text(title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 20)
             ScrollView(.horizontal) {

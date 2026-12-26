@@ -193,7 +193,7 @@ final class NowPlaying: ObservableObject {
     func refresh(remote: RemoteSession) async {
         guard store.nowPlaying, remote.isConnected else { return }
         defer {
-            Watched.shared.tick(item, playing: isPlaying)
+            Watched.shared.tick(item, playing: isPlaying, playback: playback)
             SleepTimer.shared.follow()
             NowPlayingCenter.shared.update(item)            // also notices a pause that lasts too long
         }

@@ -92,7 +92,7 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "מומלץ בשבילך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
+        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
         ("buzz", "מדוברים בישראל עכשיו"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
@@ -334,7 +334,7 @@ final class Taste: ObservableObject {
                    + Watched.shared.entries.filter { $0.value.minutes >= 8 }.map(\.key))
     }
 
-    /// Everything that teaches something, strongest and newest first. What was watched on the TV counts by how long.
+    /// Everything that teaches something, strongest and newest first. What was watched on the TV counts from 60% of a movie or an episode.
     private var lessons: [(MediaMatch, Double)] {
         var out = entries.map { e -> (MediaMatch, Double) in
             let age = Date().timeIntervalSince(e.date) / 86400
@@ -346,7 +346,8 @@ final class Taste: ObservableObject {
             out.append((e.match, e.weight * (0.6 + 0.4 * exp(-age / 180))))
             known.insert(id)
         }
-        out += RecentTitles.shared.items.filter { !known.contains($0.id) }.map { ($0, 0.35) }
+        // Only opened: a hint, too weak to bring recommendations of its own. Tried and left: nothing.
+        out += RecentTitles.shared.items.filter { !known.contains($0.id) && Watched.shared.entries[$0.id] == nil }.map { ($0, 0.1) }
         return out.sorted { abs($0.1) > abs($1.1) }
     }
 
@@ -693,10 +694,10 @@ final class Taste: ObservableObject {
             service("hulu"),
         ]
         plans += genres.map { list("g\($0.0)", $0.1, "with_genres=\($0.0)&sort_by=popularity.desc&" + floor) }
-        // Three moods a day, others tomorrow.
+        // Four moods a day, others tomorrow.
         let moods = Self.moods(kind), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
-        plans += (0..<3).map { i in
-            let m = moods[(day * 3 + i) % moods.count]
+        plans += (0..<4).map { i in
+            let m = moods[(day * 4 + i) % moods.count]
             return list("mood\(i)", m.0, m.1)
         }
         func shelf(_ id: String) -> String {
@@ -755,7 +756,7 @@ final class Taste: ObservableObject {
         // What takes thinking comes after, into the place kept for it at the top.
         var own: [Rail] = []
         if personal {
-            if !off.contains("you"), let r = rail("you", "מומלץ בשבילך", nil, await rank(.all, kind)) { own.append(r) }
+            if !off.contains("you"), let r = rail("you", "נראה לנו שאלה יקלעו לטעמך", nil, await rank(.all, kind)) { own.append(r) }
             for (m, _) in learned.filter({ $0.1 > 0.6 }).shuffled().prefix(off.contains("like") ? 0 : 2) {
                 let title = "\(vote(for: m) == .liked ? "כי אהבת" : "כי ראית") את \(m.title)"
                 if let r = rail("like" + m.id, title, nil, await Self.list("/\(k)/\(m.tmdb ?? 0)/recommendations", kind: k)) { own.append(r) }
@@ -825,6 +826,9 @@ final class Taste: ObservableObject {
             ("מי הרוצח?", "with_genres=9648,53" + m),
             ("ערב אימה", "with_genres=27" + m),
             ("אקשן בלי הפסקה", "with_genres=28,53" + m),
+            ("סרט שאפשר לראות עם ההורים", "with_genres=35,18&without_genres=27,53,80&certification_country=US&certification.lte=PG-13" + m),
+            ("יקרה או לא יקרה?", "with_genres=10749,18" + m),
+            ("צחוק מובטח", "with_genres=35&without_genres=16,10749" + m),
         ] : [
             ("מתחילים ומסיימים בסוף שבוע", "with_type=2" + s),
             ("קומדיות קצרות לפני השינה", "with_genres=35&with_runtime.lte=32&without_genres=16" + s),
@@ -835,6 +839,10 @@ final class Taste: ObservableObject {
             ("דרמות שנכנסות ללב", "with_genres=18&without_genres=80,10765,9648,16" + s),
             ("אקשן והרפתקה", "with_genres=10759&without_genres=16" + s),
             ("רוצחים סדרתיים", "with_keywords=10714" + s),
+            ("משפחה לא בוחרים", "with_genres=35,10751&without_genres=16" + s),
+            ("סדרות אמריקאיות", "with_origin_country=US&without_genres=16,10767,10763,10764" + s),
+            ("סדרות בריטיות", "with_origin_country=GB&without_genres=16,10767,10763,10764" + s),
+            ("יקרה או לא יקרה?", "with_keywords=9840&without_genres=16" + s),
         ]
     }
 

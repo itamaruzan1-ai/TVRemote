@@ -815,6 +815,18 @@ final class Taste: ObservableObject {
     private static func israeli(_ kind: WatchKind, page: Int) async -> [Candidate] {
         guard page == 1 else { return await israeliPage(kind, page: page, signs: [:]).met }
         if let k = israeliKept[kind], Date().timeIntervalSince(k.date) < 6 * 3600 { return k.items }
+        // The page and its shelves ask together; the work is done once.
+        if let running = israeliRunning[kind] { return await running.value }
+        let work = Task { await israeliFirst(kind) }
+        israeliRunning[kind] = work
+        let list = await work.value
+        israeliRunning[kind] = nil
+        return list
+    }
+
+    private static var israeliRunning: [WatchKind: Task<[Candidate], Never>] = [:]
+
+    private static func israeliFirst(_ kind: WatchKind) async -> [Candidate] {
         let all = await israeliPage(kind, page: 1, signs: await IsraelHeat.signs(kind))
         var list = all.met
         if kind == .series {

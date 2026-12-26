@@ -26,6 +26,7 @@ enum IsraelHeat {
         async let rated = kind == .series ? ratings() : [:]
         async let keshet = kind == .series ? mako() : []
         async let public11 = kind == .series ? kan() : []
+        async let reshet = kind == .series ? reshet13() : []
         async let searched = trends()
         for (name, w) in await rated { out[name] = Sign(weight: max(out[name]?.weight ?? 0, w), sure: true) }
         for list in await [keshet, public11] {
@@ -33,6 +34,8 @@ enum IsraelHeat {
                 out[name] = Sign(weight: max(out[name]?.weight ?? 0, 5.5 - 0.28 * Double(min(i, 9))), sure: true)
             }
         }
+        // On air now, not ranked: less than a place among the most watched.
+        for name in await reshet { out[name] = Sign(weight: max(out[name]?.weight ?? 0, 2.5), sure: true) }
         // Mostly news and football, so it only lifts a title that is there anyway; never looked up by itself.
         for name in await searched { out[name] = Sign(weight: (out[name]?.weight ?? 0) + 1.5, sure: out[name]?.sure ?? false) }
         for (name, s) in await read {
@@ -128,6 +131,17 @@ enum IsraelHeat {
             if out.count == 12 { break }
         }
         return out
+    }
+
+    /// Reshet 13 has no list of most watched, only what aired lately: "הישרדות, עונה 8, פרק 25: …".
+    private static func reshet13() async -> [String] {
+        guard let html = await page("https://13tv.co.il/allshows/") else { return [] }
+        var out: [String] = []
+        for raw in matches("(\\p{Hebrew}[^<>\"\\n,|:]{1,40}),\\s*עונה\\s*\\d+\\s*,\\s*פרק", in: html) {
+            let name = key(plain(raw))
+            if !out.contains(name) { out.append(name) }
+        }
+        return Array(out.prefix(8))
     }
 
     /// What is being searched on Google in Israel now.

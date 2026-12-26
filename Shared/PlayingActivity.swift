@@ -13,6 +13,8 @@ struct PlayingAttributes: ActivityAttributes {
         var progress: Double        // 0...1, for a paused bar
         var poster: Data?           // a tiny picture: all of this may weigh 4 KB at most
         var posterFile: String?     // a sharper one, in the folder shared with the app
+        var series = false          // there may be a next episode
+        var showLeft = false        // the small island counts down instead of telling the time
     }
 
     static let group = "group.com.gabriel.tvremote"

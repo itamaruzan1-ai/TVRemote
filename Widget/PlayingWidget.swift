@@ -51,9 +51,17 @@ struct PlayingLiveActivity: Widget {
             } compactTrailing: {
                 HStack(spacing: 3) {
                     if !s.playing { Image(systemName: "pause.fill").font(.system(size: 9, weight: .bold)) }
-                    Text(s.playing ? clock(s.end) : span(s.left, short: true))
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
+                    Group {
+                        if s.playing && s.showLeft && s.end > Date() {
+                            Text(timerInterval: Date()...s.end, countsDown: true)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: s.end.timeIntervalSinceNow >= 3600 ? 54 : 42)
+                        } else {
+                            Text(s.playing ? clock(s.end) : span(s.left, short: true))
+                        }
+                    }
+                    .font(.system(size: s.showLeft && s.playing ? 13 : 14, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                 }
                 .foregroundStyle(s.playing ? .white : .white.opacity(0.7))
                 .padding(.trailing, 3)
@@ -135,6 +143,7 @@ private struct Keys: View {
             key(.rewind, "gobackward.10", 20, "10 שניות אחורה")
             key(.playPause, state.playing ? "pause.fill" : "play.fill", 25, state.playing ? "השהיה" : "נגינה")
             key(.forward, "goforward.10", 20, "10 שניות קדימה")
+            if state.series { key(.nextEpisode, "forward.end.fill", 17, "פרק הבא") }
         }
         .environment(\.layoutDirection, .leftToRight)
     }

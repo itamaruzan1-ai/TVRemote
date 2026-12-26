@@ -28,6 +28,8 @@ struct RemoteView: View {
             (!store.traktAccess.isEmpty || store.useADB)
     }
 
+    @ObservedObject private var sleep = SleepTimer.shared
+
     private var catchVolume: Bool {
         store.hardwareVolume && remote.isConnected && phase == .active
     }
@@ -375,6 +377,21 @@ struct RemoteView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
+            if let at = sleep.at {
+                Button { showPower = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "moon.fill")
+                        Text(at.formatted(date: .omitted, time: .shortened)).monospacedDigit()
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.72, green: 0.7, blue: 1))
+                    .padding(.horizontal, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("טיימר שינה")
+                .transition(.opacity)
+            }
         }
     }
 

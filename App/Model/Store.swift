@@ -100,6 +100,10 @@ final class Store: ObservableObject {
     @Published var autoKeyboard: Bool { didSet { d.set(autoKeyboard, forKey: "autoKeyboard") } }
     @Published var playRescue: Bool { didSet { d.set(playRescue, forKey: "playRescue") } }
     @Published var keyboardNotify: Bool { didSet { d.set(keyboardNotify, forKey: "keyboardNotify") } }
+    /// The small island counts down to the end instead of telling when it is.
+    @Published var islandShowsLeft: Bool { didSet { d.set(islandShowsLeft, forKey: "islandShowsLeft") } }
+    /// Opens the island for a moment two minutes before an episode ends.
+    @Published var islandNudge: Bool { didSet { d.set(islandNudge, forKey: "islandNudge") } }
     /// The end time in the Dynamic Island, instead of Apple's player card.
     @Published var islandEndTime: Bool { didSet { d.set(islandEndTime, forKey: "islandEndTime") } }
     @Published var nowPlayingCenter: Bool { didSet { d.set(nowPlayingCenter, forKey: "nowPlayingCenter") } }
@@ -155,6 +159,8 @@ final class Store: ObservableObject {
         playRescue = ud.object(forKey: "playRescue") as? Bool ?? true
         keyboardNotify = ud.bool(forKey: "keyboardNotify")
         nowPlayingCenter = ud.bool(forKey: "nowPlayingCenter")
+        islandShowsLeft = ud.bool(forKey: "islandShowsLeft")
+        islandNudge = ud.object(forKey: "islandNudge") as? Bool ?? true
         islandEndTime = ud.object(forKey: "islandEndTime") as? Bool ?? true
         siriDelayCold = ud.object(forKey: "siriDelayCold") as? Double ?? 11
         siriDelayWarm = ud.object(forKey: "siriDelayWarm") as? Double ?? 4

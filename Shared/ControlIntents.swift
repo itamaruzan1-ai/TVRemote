@@ -4,12 +4,12 @@ import Foundation
 /// Buttons for Control Center / lock screen. As AudioPlaybackIntent they run
 /// inside the app (in the background), where the TV connection lives.
 enum TVControlAction: String, AppEnum {
-    case playPause, rewind, forward, volUp, volDown, mute, power
+    case playPause, rewind, forward, volUp, volDown, mute, power, nextEpisode
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "פעולה"
     static var caseDisplayRepresentations: [TVControlAction: DisplayRepresentation] = [
         .playPause: "נגן/השהה", .rewind: "אחורה 10", .forward: "קדימה 10",
-        .volUp: "הגבר", .volDown: "הנמך", .mute: "השתקה", .power: "הדלקה/כיבוי",
+        .volUp: "הגבר", .volDown: "הנמך", .mute: "השתקה", .power: "הדלקה/כיבוי", .nextEpisode: "פרק הבא",
     ]
 }
 

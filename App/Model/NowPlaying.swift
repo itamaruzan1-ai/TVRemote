@@ -192,6 +192,7 @@ final class NowPlaying: ObservableObject {
         guard store.nowPlaying, remote.isConnected else { return }
         defer {
             Watched.shared.tick(item, playing: isPlaying)
+            SleepTimer.shared.follow()
             NowPlayingCenter.shared.update(item)            // also notices a pause that lasts too long
         }
 

@@ -14,6 +14,7 @@ final class Island {
     private var posterKey: String?
     private var poster: Data?
     private var posterFile: String?
+    private var nudged: String?         // the episode whose end was already announced
 
     /// Should the island be used instead of the player card?
     var wanted: Bool { Store.shared.islandEndTime && !broken && ActivityAuthorizationInfo().areActivitiesEnabled }
@@ -26,9 +27,12 @@ final class Island {
         let end = Date().addingTimeInterval(left)
         var s = State(title: String(item.title.prefix(80)), subtitle: item.subtitle.map { String($0.prefix(80)) }, playing: playing,
                       start: end.addingTimeInterval(-playback.duration), end: end, left: Int(left),
-                      progress: playback.current / playback.duration, poster: posterFile == nil ? poster : nil, posterFile: posterFile)
+                      progress: playback.current / playback.duration, poster: posterFile == nil ? poster : nil, posterFile: posterFile,
+                      series: item.isTV && item.episode != nil, showLeft: Store.shared.islandShowsLeft)
+        // Two minutes before an episode ends the island opens by itself, once, with "next episode" at hand.
+        let nudge = Store.shared.islandNudge && activity != nil && playing && s.series && nudged != item.key && left > 20 && left <= 125
         if let l = last, activity != nil, l.title == s.title, l.subtitle == s.subtitle, l.playing == s.playing,
-           l.poster == s.poster, l.posterFile == s.posterFile {
+           l.poster == s.poster, l.posterFile == s.posterFile, l.series == s.series, l.showLeft == s.showLeft, !nudge {
             // The island runs on its own. Only a jump, or a drift that can be noticed, is worth an update.
             let same = playing ? abs(l.end.timeIntervalSince(s.end)) < 12 : abs(l.left - s.left) < 12
             if same { return }
@@ -38,7 +42,13 @@ final class Island {
         let content = ActivityContent(state: s, staleDate: end.addingTimeInterval(playing ? 300 : 3 * 3600))
         if let activity {
             last = s
-            Task { await activity.update(content) }
+            if nudge {
+                nudged = item.key
+                let alert = AlertConfiguration(title: "הפרק נגמר עוד רגע", body: "אפשר לעבור לפרק הבא", sound: .named("quiet.wav"))
+                Task { await activity.update(content, alertConfiguration: alert) }
+            } else {
+                Task { await activity.update(content) }
+            }
             return
         }
         // iOS lets it start only while the app is on the screen; otherwise it starts when you come back.

@@ -24,6 +24,13 @@ struct NowPlayingSettings: View {
                         Text("שעת סיום").tag(true)
                         Text("כרטיס נגן").tag(false)
                     }
+                    if store.islandEndTime {
+                        Picker("באי הקטן", selection: $store.islandShowsLeft) {
+                            Text("מתי נגמר").tag(false)
+                            Text("כמה נשאר").tag(true)
+                        }
+                        Toggle("האי נפתח שתי דקות לפני סוף פרק", isOn: $store.islandNudge)
+                    }
                 }
             } footer: {
                 Text("שעת סיום: באי הדינמי ובמסך הנעילה, עם כפתורי שליטה. כרטיס נגן: הכרטיס של אפל, גם במרכז הבקרה, אבל עם נקודות במקום שעה, והוא עוצר מוזיקה באייפון. שניהם משאירים את השלט פעיל ברקע.")

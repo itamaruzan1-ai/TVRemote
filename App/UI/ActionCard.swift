@@ -139,16 +139,80 @@ struct PowerCard: View {
     let off: () -> Void
     let reboot: () -> Void
     let cancel: () -> Void
+    @ObservedObject private var sleep = SleepTimer.shared
+    @ObservedObject private var np = NowPlaying.shared
+    @State private var choosing = false
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 16) {
             CardTitle(title: name).riseIn(0)
             HStack(spacing: 12) {
                 tile("כיבוי", "power", Color(red: 1, green: 0.27, blue: 0.23), off).riseIn(1)
                 if canReboot { tile("הפעלה מחדש", "arrow.clockwise", Color(red: 1, green: 0.62, blue: 0.04), reboot).riseIn(2) }
             }
-            CardButton(title: "ביטול", action: cancel).riseIn(3)
+            if canReboot { sleepRow.riseIn(3) }
+            CardButton(title: "ביטול", action: cancel).riseIn(4)
         }
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: choosing)
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: sleep.at)
+    }
+
+    /// Off by itself later: closed until asked for.
+    private var sleepRow: some View {
+        VStack(spacing: 12) {
+            Button {
+                Haptics.tick()
+                choosing.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "moon.fill").foregroundStyle(Color(red: 0.62, green: 0.6, blue: 1))
+                    Text(sleep.at.map { "ייכבה ב-\($0.formatted(date: .omitted, time: .shortened))" } ?? "טיימר שינה")
+                        .contentTransition(.numericText())
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(choosing ? 180 : 0))
+                }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if choosing {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    if np.playback != nil { choice(np.item?.isTV == true ? "סוף הפרק" : "סוף הסרט", .end) }
+                    ForEach([15, 30, 45, 60, 90], id: \.self) { choice("\($0) דק׳", .minutes($0)) }
+                }
+                if sleep.at != nil {
+                    Button("ביטול הטיימר") {
+                        Haptics.tick()
+                        Task { await sleep.cancel() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
+                }
+                if sleep.failed { Text("הסטרימר לא ענה. נסה שוב.").font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.07)))
+    }
+
+    private func choice(_ title: String, _ m: SleepTimer.Mode) -> some View {
+        let on = sleep.mode == m
+        return Button {
+            Haptics.click()
+            Task { await sleep.set(m) }
+        } label: {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(on ? .black : .white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
+        }
+        .buttonStyle(TileStyle())
     }
 
     private func tile(_ title: String, _ symbol: String, _ color: Color, _ action: @escaping () -> Void) -> some View {

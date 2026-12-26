@@ -21,6 +21,7 @@ enum ControlBridge {
         case .volDown: r.press(.volDown)
         case .mute: r.press(.mute)
         case .power: await Maintenance.shared.powerToggle()
+        case .nextEpisode: Task { await NowPlaying.shared.nextEpisode(remote: r) }      // it takes a few seconds
         }
         try? await Task.sleep(nanoseconds: 300_000_000)
     }

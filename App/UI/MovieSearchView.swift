@@ -189,7 +189,7 @@ struct MovieSearchView: View {
         } label: {
             Color(white: 0.16)
                 .frame(width: 132, height: 198)
-                .overlay { Poster(url: m.poster) }
+                .overlay { Poster(url: m.poster, points: 132) }
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
         }
@@ -258,7 +258,7 @@ struct MovieSearchView: View {
 
     private func resultLabel(_ m: MediaMatch) -> some View {
         HStack(spacing: 14) {
-            Poster(url: m.poster)
+            Poster(url: m.poster, points: 60)
                 .frame(width: 60, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
@@ -357,7 +357,7 @@ struct TitlePage: View {
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(alignment: .bottomLeading) {
-                        Poster(url: match.poster)
+                        Poster(url: match.poster, points: 80)
                             .frame(width: 80, height: 120)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .shadow(radius: 10)
@@ -489,7 +489,7 @@ struct TitlePage: View {
         }
         guard let d = await TMDB.get(path + "?language=he-IL") else { return }
         withAnimation(.easeOut(duration: 0.3)) {
-            if let b = d["backdrop_path"] as? String { backdrop = URL(string: "https://image.tmdb.org/t/p/w780\(b)") }
+            if let b = d["backdrop_path"] as? String { backdrop = URL(string: "https://image.tmdb.org/t/p/w1280\(b)") }
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }
             rating = d["vote_average"] as? Double ?? 0
             genres = (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined(separator: " · ")
@@ -533,7 +533,7 @@ private struct ArrangeFavorites: View {
             List {
                 ForEach(favorites.items) { m in
                     HStack(spacing: 14) {
-                        Poster(url: m.poster).frame(width: 40, height: 60).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        Poster(url: m.poster, points: 40).frame(width: 40, height: 60).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         Text(m.title).lineLimit(2)
                     }
                 }

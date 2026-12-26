@@ -154,7 +154,7 @@ private struct PlayFlowPresenter: ViewModifier {
                                 confirm: "הפעלה",
                                 onConfirm: { flow.asking = nil; flow.start(m) },
                                 onCancel: { flow.asking = nil }) {
-                        Poster(url: m.poster)
+                        Poster(url: m.poster, points: 84)
                             .frame(width: 84, height: 126)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: .black.opacity(0.5), radius: 14, y: 6)

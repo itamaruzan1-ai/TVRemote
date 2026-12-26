@@ -246,7 +246,7 @@ struct NowPlayingDetail: View {
                         .clipped()
                         .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom))
                     HStack(alignment: .bottom, spacing: 14) {
-                        Poster(url: item.posterURL)
+                        Poster(url: item.posterURL, points: 92)
                             .frame(width: 92, height: 138)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .shadow(radius: 10)
@@ -307,8 +307,19 @@ struct NowPlayingDetail: View {
 
 struct Poster: View {
     let url: URL?
+    /// How wide it is shown. The picture is fetched sharp enough for that on this screen, whatever size the address names.
+    var points: CGFloat = 0
+
+    private var sharp: URL? {
+        guard points > 0, let url else { return url }
+        let text = url.absoluteString, need = points * UIScreen.main.scale
+        guard text.contains("image.tmdb.org/t/p/w") else { return url }
+        let size = [185, 342, 500, 780].first { CGFloat($0) >= need * 0.95 } ?? 780
+        return URL(string: text.replacingOccurrences(of: "/w\\d+/", with: "/w\(size)/", options: .regularExpression))
+    }
+
     var body: some View {
-        AsyncImage(url: url) { img in
+        AsyncImage(url: sharp) { img in
             img.resizable().aspectRatio(contentMode: .fill)
         } placeholder: {
             ZStack {

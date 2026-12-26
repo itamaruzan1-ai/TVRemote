@@ -104,7 +104,7 @@ private struct MyListView: View {
                     Button { open(m, "list" + m.id) } label: {
                         Color(white: 0.13)
                             .aspectRatio(2 / 3, contentMode: .fit)
-                            .overlay { Poster(url: m.poster) }
+                            .overlay { Poster(url: m.poster, points: 115) }
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .matchedTransitionSource(id: "list" + m.id, in: zoom)
                     }
@@ -588,7 +588,7 @@ private struct DiscoverView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay { Poster(url: m.poster) }
+                    .overlay { Poster(url: m.poster, points: 115) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .matchedTransitionSource(id: rail + m.id, in: zoom)
                 Text(m.title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
@@ -678,7 +678,7 @@ struct TastePicker: View {
             VStack(spacing: 6) {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay { Poster(url: m.poster) }
+                    .overlay { Poster(url: m.poster, points: 115) }
                     .overlay { if v == .liked || v == .disliked { Color.black.opacity(0.5) } }
                     .overlay {
                         if v == .liked { Text("👍").font(.system(size: 44)).transition(.scale) }
@@ -827,7 +827,7 @@ struct TasteView: View {
                     if m.poster == nil {
                         Text(m.title).font(.caption2).foregroundStyle(.white).multilineTextAlignment(.center).padding(6)
                     } else {
-                        Poster(url: m.poster)
+                        Poster(url: m.poster, points: 115)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -96,6 +96,7 @@ final class NowPlaying: ObservableObject {
 
     private var expected: (playing: Bool, date: Date)?
     private var checking = false
+    private var seekedAt: Date?
 
     /// The TV needs a moment to act on play/pause; until then what was pressed counts.
     private func settled(_ playing: Bool) -> Bool {
@@ -114,6 +115,7 @@ final class NowPlaying: ObservableObject {
         guard let info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host) else { return }
         let playing = settled(info.playing)
         if isPlaying != playing { isPlaying = playing }
+        if let at = seekedAt, Date().timeIntervalSince(at) < 2.5 { return }      // the jump is on its way
         guard var p = playback, p.package == info.package, let pos = info.position else { return }
         // Publish only real changes: a pause, or a jump.
         guard p.playing != playing || abs(p.current - pos) > 3 else { return }
@@ -143,6 +145,7 @@ final class NowPlaying: ObservableObject {
     /// Jump to a point in the movie (dragging the bar in Control Center).
     func seek(to seconds: Double, remote: RemoteSession) async {
         guard var p = playback, let host = store.defaultDevice?.host else { return }
+        seekedAt = Date()
         p.position = min(max(0, seconds), p.duration)
         p.date = Date()
         playback = p

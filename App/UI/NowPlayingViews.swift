@@ -7,9 +7,26 @@ enum LandingSpot { static var frame: CGRect? }
 /// "מתנגן עכשיו" strip with poster. The ⓘ (and the tap) exist only when there is a synopsis.
 struct NowPlayingBar: View {
     let item: NowPlayingItem
+    @ObservedObject private var np = NowPlaying.shared
     @State private var showDetail = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            strip
+            if let p = np.playback {
+                PlaybackStrip(playback: p).transition(.opacity)
+            }
+        }
+        .glassKey(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(.easeInOut(duration: 0.3), value: np.playback == nil)
+        .sheet(isPresented: $showDetail) {
+            NowPlayingDetail(item: item)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var strip: some View {
         Button { showDetail = true } label: {
             HStack(spacing: 12) {
                 Poster(url: item.posterURL)
@@ -43,16 +60,102 @@ struct NowPlayingBar: View {
             }
             .padding(8)
             .padding(.trailing, 6)
-            .glassKey(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
             .animation(.easeInOut(duration: 0.3), value: item)
         }
         .buttonStyle(TileStyle())
         .allowsHitTesting(item.hasInfo)
-        .sheet(isPresented: $showDetail) {
-            NowPlayingDetail(item: item)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+    }
+}
+
+/// How far the movie got, how long is left and when it ends. Hold the bar for a moment to drag it.
+private struct PlaybackStrip: View {
+    let playback: PlaybackPosition
+    @State private var target: Double?          // set while the bar is held
+    @State private var from: Double = 0
+    @State private var moved = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
+            let at = target ?? playback.current
+            let left = max(0, playback.duration - at)
+            VStack(spacing: 6) {
+                bar(at / max(1, playback.duration))
+                HStack {
+                    if target != nil {
+                        Text(clock(at)).foregroundStyle(.white).fontWeight(.bold)
+                    } else {
+                        Text(remaining(left))
+                    }
+                    Spacer()
+                    Text("מסתיים ב־\(timeline.date.addingTimeInterval(left).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "he_IL"))))")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.65))
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Fills from right to left, so its end is right above "ends at".
+    private func bar(_ part: Double) -> some View {
+        GeometryReader { g in
+            let held = target != nil
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.18))
+                Capsule().fill(.white).frame(width: max(4, g.size.width * min(1, max(0, part))))
+            }
+            .frame(height: held ? 12 : 4)
+            .frame(maxHeight: .infinity)
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: held)
+            .contentShape(Rectangle())
+            .gesture(hold(width: g.size.width))
+        }
+        .frame(height: 26)
+    }
+
+    private func hold(width: CGFloat) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard case .second(true, let drag) = value else { return }
+                if target == nil {
+                    from = playback.current
+                    target = from
+                    moved = false
+                    Haptics.strong()
+                }
+                guard let drag else { return }
+                if abs(drag.translation.width) > 4 { moved = true }
+                // Moves with the finger from where the movie is, never jumps to the finger. Left is forward.
+                let to = min(playback.duration, max(0, from - drag.translation.width / max(1, width) * playback.duration))
+                if Int(to / 60) != Int((target ?? to) / 60) { Haptics.tick() }
+                target = to
+            }
+            .onEnded { _ in
+                guard let to = target else { return }
+                if moved { Task { await NowPlaying.shared.seek(to: to, remote: RemoteSession.shared) } }
+                Haptics.tap()
+                target = nil
+            }
+    }
+
+    private func remaining(_ seconds: Double) -> String {
+        let m = Int((seconds / 60).rounded(.up))
+        if seconds < 60 { return "נותרה פחות מדקה" }
+        if m < 60 { return "נותרו \(m) דק׳" }
+        let h = m / 60, rest = m % 60
+        let hours = h == 1 ? "שעה" : h == 2 ? "שעתיים" : "\(h) שעות"
+        return (h == 1 ? "נותרה " : "נותרו ") + hours + (rest == 0 ? "" : " ו־\(rest) דק׳")
+    }
+
+    private func clock(_ t: Double) -> String {
+        let s = Int(t)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 

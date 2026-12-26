@@ -171,36 +171,12 @@ struct MovieSearchView: View {
     }
 
     private var searchBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("שם הסרט או הסדרה", text: $query)
-                .focused($focused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit { focused = false; Task { await full() } }
-            if loading { ProgressView() }
-            if !query.isEmpty {
-                Button {
-                    Haptics.click()
-                    query = ""
-                    focused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, height: 40)
-                }
-                .accessibilityLabel("ניקוי הכל")
-            }
+        BottomSearchField(prompt: "שם הסרט או הסדרה", text: $query, focused: $focused, loading: loading) {
+            focused = false
+            Task { await full() }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 10)
-        .frame(height: 54)
-        .glassKey(Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { focused = true }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
     }
 
     /// Runs on every letter; a newer letter cancels it.

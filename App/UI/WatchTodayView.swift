@@ -521,21 +521,9 @@ struct TastePicker: View {
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .sharpScrollEdges()
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("חיפוש סרט או סדרה שראית", text: $query)
-                    .focused($focused)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                }
-            }
-            .padding(.horizontal, 18)
-            .frame(height: 50)
-            .glassKey(Capsule())
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+            BottomSearchField(prompt: "חיפוש סרט או סדרה שראית", text: $query, focused: $focused) { focused = false }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             if first {
                 CardButton(title: taste.likedCount < 3 ? "בחר לפחות 3 שאהבת (\(taste.likedCount))" : "המשך · \(taste.likedCount) אהבתי",
                            primary: taste.likedCount >= 3) { done() }

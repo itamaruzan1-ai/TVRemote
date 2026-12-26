@@ -70,9 +70,9 @@ struct WatchTodayView: View {
                 .id(t.source)
         }
         if let i = intro {
-            HubIntro(hub: i) { withAnimation(.easeOut(duration: 0.2)) { intro = nil } }
+            HubIntro(hub: i, icon: HubMarks.shared.tapped.icon, from: HubMarks.shared.tapped.frame) { withAnimation(.easeOut(duration: 0.2)) { intro = nil } }
                 .id(i.id)
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
         }
         }
         .onChange(of: hub) { _, now in
@@ -511,6 +511,7 @@ private struct ServiceRow: View {
                     ForEach(Hub.all) { h in
                         Button {
                             Haptics.tick()
+                            HubMarks.shared.tapped = (logos[h.id], Spots.frame("hub" + h.id))
                             withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { chosen = chosen == h.id ? nil : h.id }
                         } label: {
                             ZStack {
@@ -523,6 +524,7 @@ private struct ServiceRow: View {
                             }
                             .frame(width: 62, height: 62)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .spot("hub" + h.id)
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(.white.opacity(chosen == h.id ? 0.95 : 0.14), lineWidth: chosen == h.id ? 2.5 : 1))
                             .opacity(chosen == nil || chosen == h.id ? 1 : 0.55)

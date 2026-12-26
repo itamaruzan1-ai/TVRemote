@@ -129,6 +129,12 @@ final class RemoteSession: ObservableObject {
             }
         }
         l.start()
+        // The TV may accept the call and then say nothing (its Wi-Fi just dropped): don't wait forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self, gen == self.generation, self.status == .connecting else { return }
+            self.disconnectLink()
+            self.linkClosed(nil)
+        }
     }
 
     /// Reconnect if we are not connected (e.g. when coming back to the app).

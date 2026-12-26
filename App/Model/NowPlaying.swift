@@ -201,7 +201,7 @@ final class NowPlaying: ObservableObject {
             if key != lastKey {
                 lastKey = key
                 let base = Watching(kind: info.season != nil ? "episode" : "movie", title: Self.clean(info.title),
-                                    year: nil, tmdb: nil, traktID: nil,
+                                    year: nil, tmdb: launchedID(series: info.season != nil), traktID: nil,
                                     season: info.season, episode: info.episode, episodeTitle: nil,
                                     poster: nil, key: key)
                 item = await enrich(base)
@@ -214,6 +214,27 @@ final class NowPlaying: ObservableObject {
         // Nothing is playing. Once may be the gap between episodes; leaving the app is final.
         misses += 1
         if misses >= 2 || AppLauncher.isHome(remote.currentApp) { clear() }
+    }
+
+    private var launched: (match: MediaMatch, date: Date)?
+
+    /// The remote itself just started this title, so what plays is known at once; the details follow.
+    func adopt(_ m: MediaMatch, episode: Episode?) {
+        launched = (m, Date())
+        misses = 0
+        isPlaying = true
+        if let id = item?.tmdbID, id == m.tmdb { return }
+        let poster = m.poster?.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w500/", options: .regularExpression)
+        item = NowPlayingItem(title: m.title, subtitle: episode?.label ?? m.year, posterURL: poster.flatMap { URL(string: $0) },
+                              key: "launched:\(m.id)", tmdbID: m.tmdb, isTV: m.type == "series",
+                              season: episode?.season, episode: episode?.number)
+        lastKey = nil
+    }
+
+    /// The exact title behind what the TV reports, when it was started from here a moment ago.
+    private func launchedID(series: Bool) -> Int? {
+        guard let l = launched, Date().timeIntervalSince(l.date) < 45, (l.match.type == "series") == series else { return nil }
+        return l.match.tmdb
     }
 
     /// So the page of the series knows where you are.

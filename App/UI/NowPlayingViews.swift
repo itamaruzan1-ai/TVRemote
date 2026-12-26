@@ -2,7 +2,14 @@ import SwiftUI
 
 /// Where the small poster sits on the screen: the launch show lands on it.
 @MainActor
-enum LandingSpot { static var frame: CGRect? }
+enum LandingSpot {
+    private(set) static var frame: CGRect?
+    private static var owner: UUID?
+
+    static func set(_ f: CGRect, by id: UUID) { frame = f; owner = id }
+    /// Only the one that reported last may clear it: an old strip can go after the new one came.
+    static func clear(by id: UUID) { if owner == id { frame = nil } }
+}
 
 /// "מתנגן עכשיו" strip with poster. The ⓘ (and the tap) exist only when there is a synopsis.
 struct NowPlayingBar: View {
@@ -10,6 +17,7 @@ struct NowPlayingBar: View {
     @ObservedObject private var np = NowPlaying.shared
     @State private var showDetail = false
     @State private var scrub: Scrub?
+    @State private var spot = UUID()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,8 +46,8 @@ struct NowPlayingBar: View {
                 Poster(url: item.posterURL)
                     .frame(width: 40, height: 60)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LandingSpot.frame = $0 }
-                    .onDisappear { LandingSpot.frame = nil }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LandingSpot.set($0, by: spot) }
+                    .onDisappear { LandingSpot.clear(by: spot) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("מתנגן עכשיו")
                         .font(.system(size: 11, weight: .semibold))

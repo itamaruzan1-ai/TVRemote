@@ -46,6 +46,7 @@ final class PlayFlow: ObservableObject {
             let rest = 2.4 - Date().timeIntervalSince(began)      // never just a flash
             if rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000)) }
             guard mine == run else { return }
+            if result == .playing { NowPlaying.shared.adopt(m, episode: episode) }     // its small poster is ready to be landed on
             withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
                 switch result {
                 case .playing: phase = .playing
@@ -69,7 +70,7 @@ final class PlayFlow: ObservableObject {
                         Episodes.remember(show: id, season: s, number: e)
                     }
                 }
-                try? await Task.sleep(nanoseconds: 700_000_000)
+                try? await Task.sleep(nanoseconds: 100_000_000)
                 guard mine == run else { return }
                 finished += 1
             } else {
@@ -276,12 +277,12 @@ private struct LaunchShow: View {
     private func scene(_ size: CGSize, _ now: Date) -> some View {
         let w = Double(size.width), h = Double(size.height)
         let e = finale.map { now.timeIntervalSince($0) } ?? -1
-        let turn = Self.clamp((e - 0.1) / 1.0)
+        let turn = Self.clamp((e - 0.05) / 0.7)
         let grow = Self.smooth(turn)
-        let land = Self.ease(Self.clamp((landing.map { now.timeIntervalSince($0.date) } ?? 0) / 0.6))
+        let land = Self.ease(Self.clamp((landing.map { now.timeIntervalSince($0.date) } ?? 0) / 0.5))
         let spot = landing?.spot
         // Always the whole poster, always inside the screen.
-        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 1.1) / 0.8))
+        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 0.75) / 0.6))
         let grown = Self.mix(180, big, grow)
         let width = spot.map { Self.mix(grown, Double($0.width), land) } ?? grown
         let x = spot.map { Self.mix(w / 2, Double($0.midX), land) } ?? w / 2
@@ -294,12 +295,12 @@ private struct LaunchShow: View {
             Color.black.opacity(cover)
             RadialGradient(colors: [Color(red: 0.75, green: 0.1, blue: 0.12).opacity(0.5), .clear],
                            center: .init(x: 0.5, y: 0.4), startRadius: 10, endRadius: 380)
-                .opacity((1 - Self.clamp((e - 0.2) / 0.8)) * cover)
-            if finale != nil { backdrop.opacity(Self.clamp((e - 0.2) / 0.8) * cover) }
+                .opacity((1 - Self.clamp((e - 0.1) / 0.5)) * cover)
+            if finale != nil { backdrop.opacity(Self.clamp((e - 0.1) / 0.5) * cover) }
 
             if flow.phase != .failed && e < 1.3 {
                 PopcornLayer(world: world, front: false, start: start, stop: finale, now: now, origin: h * 0.42)
-                    .opacity(1 - Self.clamp((e - 0.4) / 0.8))
+                    .opacity(1 - Self.clamp((e - 0.15) / 0.55))
             }
 
             VStack(spacing: 8) {
@@ -316,14 +317,14 @@ private struct LaunchShow: View {
             .position(x: w / 2, y: h * 0.42 + 135 + 22 + 65)
             .opacity(1 - Self.clamp(e / 0.25))
 
-            poster(width: width, corner: corner, turn: turn, shine: Self.clamp((e - 0.95) / 0.75))
+            poster(width: width, corner: corner, turn: turn, shine: Self.clamp((e - 0.62) / 0.62))
                 .shadow(color: .black.opacity(0.6 * (1 - land)), radius: 30, y: 14)
                 .position(x: x, y: y)
                 .opacity(spot == nil ? 1 - land : 1)
 
             if flow.phase != .failed && e < 1.3 {
                 PopcornLayer(world: world, front: true, start: start, stop: finale, now: now, origin: h * 0.42)
-                    .opacity(1 - Self.clamp((e - 0.4) / 0.8))
+                    .opacity(1 - Self.clamp((e - 0.15) / 0.55))
             }
         }
         .scaleEffect(shown ? 1 : 0.92)
@@ -389,22 +390,20 @@ private struct LaunchShow: View {
 
     // MARK: timing
 
-    /// Turn and grow, the light passes, and down to the small poster in the remote. Under two and a half seconds.
+    /// Turn and grow, the light passes, and down to the small poster in the remote. Under two seconds.
     private func ending() async {
         finale = Date()
-        try? await Task.sleep(nanoseconds: 1_650_000_000)
-        var spot: CGRect?
-        for _ in 0..<8 {                // the remote may still be learning what plays
-            if let item = NowPlaying.shared.item, item.tmdbID == match.tmdb || item.title == match.title, LandingSpot.frame != nil {
-                try? await Task.sleep(nanoseconds: 350_000_000)     // its strip slides in first
-                spot = LandingSpot.frame
-                break
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        var spot = LandingSpot.frame
+        for _ in 0..<10 {               // only until the small poster stands still in its place
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            let next = LandingSpot.frame
+            if next != nil && next == spot { break }
+            spot = next
         }
         guard !flow.leaving else { return }
         landing = Landing(date: Date(), spot: spot)
-        try? await Task.sleep(nanoseconds: 620_000_000)
+        try? await Task.sleep(nanoseconds: 520_000_000)
         guard !flow.leaving else { return }
         Haptics.tap()
         flow.hide()

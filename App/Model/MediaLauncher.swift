@@ -371,16 +371,29 @@ enum MediaLauncher {
     private static func settle(host: String) async -> Settled {
         let start = Date()
         var unread = 0
+        // The length takes a second to read, so it is asked for while the picture is still loading.
+        var early: Double?
+        var earlyReads = 0
+        var lastEarly = Date()
         while Date().timeIntervalSince(start) < 60 {
             let now = await ADB.shared.nuvioStatus(host: host)
+            if now.state == .loading, early == nil, earlyReads < 5, let pkg = now.package,
+               Date().timeIntervalSince(lastEarly) > 1.5 {
+                early = await ADB.shared.mediaDuration(package: pkg, host: host)
+                earlyReads += 1
+                lastEarly = Date()
+                continue
+            }
             if now.state == .playing, let pkg = now.package {
+                if let early, early >= 121 { return .playing }
                 if let length = await ADB.shared.mediaDuration(package: pkg, host: host) {
                     return length < 121 ? .notice : .playing
                 }
                 unread += 1
                 if unread >= 4 { return .playing }          // a stream that doesn't tell its length
+                await pause(0.5)
             }
-            await pause(0.8)
+            await pause(0.3)
         }
         return .unknown
     }

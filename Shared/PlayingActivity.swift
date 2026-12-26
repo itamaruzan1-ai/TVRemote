@@ -17,8 +17,7 @@ struct PlayingAttributes: ActivityAttributes {
         var showLeft = false        // the small island counts down instead of telling the time
     }
 
-    static let group = "group.com.gabriel.tvremote"
     static func file(_ name: String) -> URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent(name)
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedGroup.name)?.appendingPathComponent(name)
     }
 }

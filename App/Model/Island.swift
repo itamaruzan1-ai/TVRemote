@@ -1,4 +1,5 @@
 import ActivityKit
+import ImageIO
 import UIKit
 
 /// The end time in the Dynamic Island. It takes the place of Apple's player card, because the island
@@ -27,7 +28,7 @@ final class Island {
         let end = Date().addingTimeInterval(left)
         var s = State(title: String(item.title.prefix(80)), subtitle: item.subtitle.map { String($0.prefix(80)) }, playing: playing,
                       start: end.addingTimeInterval(-playback.duration), end: end, left: Int(left),
-                      progress: playback.current / playback.duration, poster: posterFile == nil ? poster : nil, posterFile: posterFile,
+                      progress: playback.current / playback.duration, poster: poster, posterFile: posterFile,
                       series: item.isTV && item.episode != nil, showLeft: Store.shared.islandShowsLeft)
         // Two minutes before an episode ends the island opens by itself, once, with "next episode" at hand.
         let nudge = Store.shared.islandNudge && activity != nil && playing && s.series && nudged != item.key && left > 20 && left <= 125
@@ -80,12 +81,8 @@ final class Island {
         let key = posterKey
         Task {
             guard let i = await Pictures.shared.load(url), key == posterKey else { return }
-            var small: Data?
-            for q in stride(from: 0.7, through: 0.1, by: -0.1) {
-                small = Self.sized(i, 60).jpegData(compressionQuality: q)
-                if (small?.count ?? 0) <= 2000 { break }
-            }
-            poster = (small?.count ?? 9999) <= 2300 ? small : nil
+            poster = await Task.detached { Self.packed(i, limit: 2500) }.value
+            guard key == posterKey else { return }
             let name = "island-\(abs(url.absoluteString.hashValue)).jpg"
             if let file = PlayingAttributes.file(name), let d = Self.sized(i, 200).jpegData(compressionQuality: 0.8),
                (try? d.write(to: file, options: .atomic)) != nil {
@@ -99,7 +96,23 @@ final class Island {
         }
     }
 
-    private static func sized(_ i: UIImage, _ width: CGFloat) -> UIImage {
+    /// The largest picture that fits in the few bytes an update may carry. HEIC needs about half of what JPEG does.
+    nonisolated private static func packed(_ i: UIImage, limit: Int) -> Data? {
+        for width in [174, 150, 130, 112, 96, 80, 66, 54] as [CGFloat] {
+            guard let cg = sized(i, width).cgImage else { continue }
+            for q in [0.55, 0.42, 0.3] {
+                for type in ["public.heic", "public.jpeg"] {
+                    let d = NSMutableData()
+                    guard let to = CGImageDestinationCreateWithData(d, type as CFString, 1, nil) else { continue }
+                    CGImageDestinationAddImage(to, cg, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
+                    if CGImageDestinationFinalize(to), d.length <= limit { return d as Data }
+                }
+            }
+        }
+        return nil
+    }
+
+    nonisolated private static func sized(_ i: UIImage, _ width: CGFloat) -> UIImage {
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1
         f.opaque = true

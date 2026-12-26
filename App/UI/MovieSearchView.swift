@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Search a movie/series. Everything sits next to the thumb: the search box at the bottom,
 /// above it the latest titles, or the results – best match closest. Pull down to close.
@@ -15,6 +16,7 @@ struct MovieSearchView: View {
     @ObservedObject private var favorites = Favorites.shared
     @State private var pastFavorites = false
     @State private var arranging = false
+    @State private var dragged: String?
     @FocusState private var focused: Bool
 
     private let rowHeight: CGFloat = 104
@@ -111,7 +113,7 @@ struct MovieSearchView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 12) {
                         ForEach(items) { i in
-                            tile(i)
+                            movable(i)
                                 .padding(.leading, i.id == firstRecent && !favorites.items.isEmpty ? 18 : 0)
                                 .overlay(alignment: .leading) {
                                     if i.id == firstRecent && !favorites.items.isEmpty {
@@ -147,6 +149,21 @@ struct MovieSearchView: View {
         .buttonStyle(.plain)
     }
 
+    /// Hold a favorite and keep dragging: the others make room, like on the Home Screen.
+    @ViewBuilder
+    private func movable(_ i: RailItem) -> some View {
+        if i.favorite {
+            tile(i)
+                .onDrag {
+                    dragged = i.match.id
+                    return NSItemProvider(object: i.match.id as NSString)
+                }
+                .onDrop(of: [.text], delegate: FavoriteDrop(target: i.match.id, dragged: $dragged))
+        } else {
+            tile(i)
+        }
+    }
+
     /// The poster itself is the button: it asks, then plays.
     private func tile(_ i: RailItem) -> some View {
         let m = i.match
@@ -164,6 +181,12 @@ struct MovieSearchView: View {
         .contextMenu {
             Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { favorites.toggle(m) } } label: {
                 Label(i.favorite ? "הסרה מהמועדפים" : "הוספה למועדפים", systemImage: i.favorite ? "star.slash" : "star")
+            }
+            if i.favorite && favorites.items.count > 1 {
+                Button {
+                    focused = false
+                    arranging = true
+                } label: { Label("שינוי הסדר", systemImage: "arrow.left.arrow.right") }
             }
             Button { open(m) } label: { Label("תקציר וטריילר", systemImage: "info.circle") }
             if !i.favorite {
@@ -450,6 +473,24 @@ struct TitlePage: View {
             overview = o
             if let he = await HebrewText.translate(o) { withAnimation(.easeInOut(duration: 0.3)) { overview = he } }
         }
+    }
+}
+
+private struct FavoriteDrop: DropDelegate {
+    let target: String
+    @Binding var dragged: String?
+
+    func dropEntered(info: DropInfo) {
+        guard let id = dragged, id != target else { return }
+        Haptics.tick()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { Favorites.shared.put(id, at: target) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragged = nil
+        return true
     }
 }
 

@@ -30,6 +30,14 @@ final class Favorites: ObservableObject {
         save()
     }
 
+    /// Puts one title where another one is; the rest make room.
+    func put(_ id: String, at target: String) {
+        guard id != target, let from = items.firstIndex(where: { $0.id == id }),
+              let to = items.firstIndex(where: { $0.id == target }) else { return }
+        items.insert(items.remove(at: from), at: to)
+        save()
+    }
+
     func remove(at offsets: IndexSet) {
         for i in offsets.sorted(by: >) { items.remove(at: i) }
         save()

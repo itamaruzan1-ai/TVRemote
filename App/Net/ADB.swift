@@ -395,21 +395,24 @@ final class ADB: ObservableObject {
     /// `answered` tells "nothing is playing" apart from "the TV didn't reply".
     func mediaReport(package pkg: String?, host h: String) async -> (answered: Bool, info: MediaInfo?) {
         guard let out = await shell("dumpsys media_session; echo; cat /proc/uptime", host: h, timeout: 6),
-              out.contains("Sessions") else { return (false, nil) }
+              out.lowercased().contains("session") else { return (false, nil) }
         // Milliseconds since the TV booted – the clock that "updated=" uses.
         let now = (out.split(separator: "\n").last?.split(separator: " ").first).flatMap { Double($0) }.map { $0 * 1000 }
         var currentPkg: String?
         var fallback: MediaInfo?
         var playing = false
+        var ended = false
         var position: Double?
         for raw in out.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("package=") {
                 currentPkg = String(line.dropFirst(8))
                 playing = false
+                ended = false
                 position = nil
             } else if line.contains("state=PlaybackState {state=") {
                 playing = ["{state=3", "{state=6", "{state=PLAYING", "{state=BUFFERING"].contains { line.contains($0) }
+                ended = ["{state=0,", "{state=1,", "{state=NONE", "{state=STOPPED"].contains { line.contains($0) }
                 func number(_ name: String) -> Double? {
                     guard let r = line.range(of: ", \(name)=") else { return nil }
                     return Double(line[r.upperBound...].prefix { $0.isNumber || $0 == "." || $0 == "-" })
@@ -425,7 +428,7 @@ final class ADB: ObservableObject {
                 var t = String(line[r.upperBound...])
                 if let comma = t.range(of: ", ") { t = String(t[..<comma.lowerBound]) }
                 t = t.trimmingCharacters(in: .whitespaces)
-                guard !t.isEmpty, t != "null" else { continue }
+                guard !t.isEmpty, t != "null", !ended else { continue }
                 let ep = parseEpisodeTag(line)
                 let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
                                      package: currentPkg, position: position)

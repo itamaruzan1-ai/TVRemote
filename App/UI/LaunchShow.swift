@@ -273,16 +273,24 @@ private struct LaunchShow: View {
     private static func ease(_ x: Double) -> Double { x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2 }
     private static func mix(_ a: Double, _ b: Double, _ p: Double) -> Double { a + (b - a) * p }
 
+    /// Leans to one side, follows the light to the other, and straightens up. Degrees.
+    private static func tilt(_ e: Double) -> Double {
+        let keys: [(at: Double, angle: Double)] = [(0, 0), (0.5, -20), (1.2, 13), (1.85, 0)]
+        for (a, b) in zip(keys, keys.dropFirst()) where e >= a.at && e < b.at {
+            return mix(a.angle, b.angle, smooth((e - a.at) / (b.at - a.at)))
+        }
+        return 0
+    }
+
     @ViewBuilder
     private func scene(_ size: CGSize, _ now: Date) -> some View {
         let w = Double(size.width), h = Double(size.height)
         let e = finale.map { now.timeIntervalSince($0) } ?? -1
-        let turn = Self.clamp((e - 0.05) / 1.45)
-        let grow = Self.smooth(turn)
+        let grow = e > 0 ? (1 - pow(1 - Self.clamp(e), 3) + Self.smooth(Self.clamp(e / 1.05))) / 2 : 0
         let land = Self.ease(Self.clamp((landing.map { now.timeIntervalSince($0.date) } ?? 0) / 0.65))
         let spot = landing?.spot
         // Always the whole poster, always inside the screen.
-        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 1.4) / 0.8))
+        let big = min(w * 0.82, h * 0.6 / 1.5) * (1 + 0.03 * Self.clamp((e - 0.9) / 0.9))
         let grown = Self.mix(180, big, grow)
         let width = spot.map { Self.mix(grown, Double($0.width), land) } ?? grown
         let x = spot.map { Self.mix(w / 2, Double($0.midX), land) } ?? w / 2
@@ -317,7 +325,7 @@ private struct LaunchShow: View {
             .position(x: w / 2, y: h * 0.42 + 135 + 22 + 65)
             .opacity(1 - Self.clamp(e / 0.25))
 
-            poster(width: width, corner: corner, turn: turn, shine: Self.clamp((e - 1.32) / 0.82))
+            poster(width: width, corner: corner, tilt: Self.tilt(e), shine: Self.clamp((e - 0.5) / 0.85))
                 .shadow(color: .black.opacity(0.6 * (1 - land)), radius: 30, y: 14)
                 .position(x: x, y: y)
                 .opacity(spot == nil ? 1 - land : 1)
@@ -360,11 +368,8 @@ private struct LaunchShow: View {
         }
     }
 
-    private func poster(width: Double, corner: Double, turn: Double, shine: Double) -> some View {
-        let angle = 360 * Self.smooth(turn)        // an even, unhurried turn
-        // The back shows the same picture, never a mirrored one.
-        let seen = angle > 270 ? angle - 360 : angle > 90 ? angle - 180 : angle
-        return ZStack {
+    private func poster(width: Double, corner: Double, tilt: Double, shine: Double) -> some View {
+        ZStack {
             Color(white: 0.15)
             if let i = art.image {
                 Image(uiImage: i).resizable().aspectRatio(contentMode: .fill)
@@ -374,7 +379,7 @@ private struct LaunchShow: View {
         }
         .frame(width: width, height: width * 1.5)
         .overlay {
-            // Once it stands still, a band of light crosses it, like on a glossy card.
+            // A band of light crosses it while it leans, like on a glossy card in the hand.
             if shine > 0 && shine < 1 {
                 LinearGradient(colors: [.clear, .white.opacity(0.18), .white.opacity(0.6), .white.opacity(0.18), .clear],
                                startPoint: .leading, endPoint: .trailing)
@@ -385,15 +390,15 @@ private struct LaunchShow: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
-        .rotation3DEffect(.degrees(seen), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+        .rotation3DEffect(.degrees(tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
     }
 
     // MARK: timing
 
-    /// Turn and grow, the light passes, and down to the small poster in the remote. About three seconds.
+    /// It grows and leans after the light, then down to the small poster in the remote. About two and a half seconds.
     private func ending() async {
         finale = Date()
-        try? await Task.sleep(nanoseconds: 2_150_000_000)
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
         var spot = LandingSpot.frame
         for _ in 0..<10 {               // only until the small poster stands still in its place
             try? await Task.sleep(nanoseconds: 50_000_000)

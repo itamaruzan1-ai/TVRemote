@@ -198,6 +198,10 @@ enum MediaLauncher {
         guard await ADB.shared.openStream(content: ids.content, video: ids.video, name: m.title,
                                           poster: m.poster?.absoluteString, episode: nil, host: host) else { return nil }
         await waitForNuvio(host)
+        if let seen = await ADB.shared.waitForPlayback(idle: 40, max: 90, host: host) {
+            guard let first = settled(seen) else { return nil }
+            return await settleOnSource(first: first, host: host, link: m.nuvioLink, note: note)
+        }
         let start = Date()
         while !(await ADB.shared.nuvioIsPlaying(host: host)) {
             if Date().timeIntervalSince(start) > 40 { return nil }
@@ -350,13 +354,17 @@ enum MediaLauncher {
     /// Presses Play and stays until the movie runs. A source that turns out to be only a notice
     /// ("Torrent is being downloaded…") is replaced with the next one in the list.
     private static func watchAndPlay(host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
-        await pressPlay(host: host, timeout: 45)
-        return await settleOnSource(host: host, link: link, note: note)
+        let first = await pressPlay(host: host, timeout: 45)
+        return await settleOnSource(first: first, host: host, link: link, note: note)
     }
 
-    private static func settleOnSource(host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
+    private static func settleOnSource(first: Settled? = nil, host: String, link: String, note: @escaping (String) -> Void) async -> Outcome {
+        var known = first
         for source in 2...6 {
-            switch await settle(host: host) {
+            let now: Settled
+            if let k = known { now = k } else { now = await settle(host: host) }
+            known = nil
+            switch now {
             case .playing: return .playing
             case .unknown: return .opened
             case .notice:
@@ -375,31 +383,50 @@ enum MediaLauncher {
 
     /// Looks at the TV every second. When Nuvio's white Play button is on screen, press OK;
     /// stop once the player opened. Slow pages just mean a longer wait.
-    private static func pressPlay(host: String, timeout: Double) async {
+    /// Returns what came of it, when that is already known.
+    private static func pressPlay(host: String, timeout: Double) async -> Settled? {
         let remote = RemoteSession.shared
         let start = Date()
         var presses = 0
         var lastPress: Date?
         while Date().timeIntervalSince(start) < timeout {
-            if await ADB.shared.nuvioIsPlaying(host: host) { return }
+            if await ADB.shared.nuvioIsPlaying(host: host) { return nil }
             if lastPress.map({ Date().timeIntervalSince($0) > 5 }) ?? true, await playButtonVisible(host) {
-                if presses >= 4 { return }
+                if presses >= 4 { return nil }
                 remote.press(.center)
                 presses += 1
                 lastPress = Date()
-                await pause(0.6)
+            } else if presses == 0 {
+                await pause(0.2)
                 continue
             }
-            await pause(0.2)
+            // Pressed: Nuvio looks for sources now. The TV itself says when it plays.
+            switch await ADB.shared.waitForPlayback(idle: 7, max: 75, host: host) {
+            case nil: await pause(0.6)
+            case .idle?: break              // still looking, or the press was missed: check the button again
+            case let seen?: return settled(seen)
+            }
         }
         if presses == 0 { remote.press(.center) }   // last resort
+        return nil
     }
 
     private enum Settled { case playing, notice, unknown }
 
+    /// nil: no player opened at all.
+    private static func settled(_ w: ADB.Watched) -> Settled? {
+        switch w {
+        case .playing(let seconds): return seconds.map { $0 < 121 } ?? false ? .notice : .playing
+        case .timeout: return .unknown
+        case .idle: return nil
+        }
+    }
+
     /// Waits for the picture itself: loading does not count as playing.
     /// Nuvio treats anything of up to two minutes as a notice clip, and so do we.
     private static func settle(host: String) async -> Settled {
+        if let seen = await ADB.shared.waitForPlayback(idle: 45, max: 75, host: host) { return settled(seen) ?? .unknown }
+        // The helper didn't run on this TV: ask from here instead.
         let start = Date()
         var unread = 0
         // The length takes a second to read, so it is asked for while the picture is still loading.

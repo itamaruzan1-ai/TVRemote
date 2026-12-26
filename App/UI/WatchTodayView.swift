@@ -23,7 +23,7 @@ struct WatchTodayView: View {
                 } else {
                     VStack(spacing: 0) {
                         if tab == .forYou {
-                            DeckView(kind: kind, zoom: zoom, open: open, play: { flow.ask($0) }, showList: { path.append("list") })
+                            DeckView(kind: kind, zoom: zoom, open: open, play: { flow.ask($0) })
                         } else {
                             DiscoverView(kind: kind, zoom: zoom, open: open).id(kind)
                         }
@@ -128,11 +128,9 @@ private struct DeckView: View {
     let zoom: Namespace.ID
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
-    let showList: () -> Void
 
     @ObservedObject private var taste = Taste.shared
     @AppStorage("deckSwipes") private var swipes = 0
-    @State private var saved: String?
     @AppStorage("filterOrder") private var order = ""
     @AppStorage("filterHidden") private var hiddenFilters = ""
     @State private var arranging = false
@@ -163,27 +161,9 @@ private struct DeckView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.spring(response: 0.5, dampingFraction: 0.82), value: taste.deck.isEmpty)
-            .overlay(alignment: .top) {
-                if let saved {
-                    Button { showList() } label: {
-                        Label("\(saved) נשמר ברשימה שלי", systemImage: "bookmark.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 16)
-                            .frame(height: 40)
-                            .background(Capsule().fill(.white))
-                    }
-                    .padding(.horizontal, 30)
-                    .padding(.top, 10)
-                    .environment(\.layoutDirection, .rightToLeft)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: saved)
             .environment(\.layoutDirection, .leftToRight)
             if swipes < 6 {
-                Text("ימינה לרשימה שלי  ·  שמאלה לא בשבילי  ·  למעלה להפעלה")
+                Text("ימינה 👍  ·  שמאלה 👎  ·  למעלה להפעלה")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -352,11 +332,6 @@ private struct DeckView: View {
         drag = .zero
         leaving = false
         swipes += 1
-        if vote == .want {
-            saved = c.match.title
-            let mine = c.match.title
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if saved == mine { saved = nil } }
-        }
         // Running low: choose again, now with what was just learned.
         if taste.deck.count < 4 && !taste.loadingDeck { reload() }
     }
@@ -408,12 +383,8 @@ private struct SwipeCard: View {
                 .padding(18)
                 .environment(\.layoutDirection, .rightToLeft)
             }
-            .overlay(alignment: .top) {
-                stamp("לרשימה שלי", .green).opacity(sideways ? Double(drag.width / 110) : 0)
-            }
-            .overlay(alignment: .top) {
-                stamp("לא בשבילי", .red).opacity(sideways ? Double(-drag.width / 110) : 0)
-            }
+            .overlay { mark("👍", drag.width) }
+            .overlay { mark("👎", -drag.width) }
             .overlay {
                 VStack(spacing: 8) {
                     Image(systemName: "play.circle.fill").font(.system(size: 78)).foregroundStyle(.white)
@@ -428,14 +399,14 @@ private struct SwipeCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
-    private func stamp(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 20, weight: .heavy))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 9)
-            .background(Capsule().fill(color))
-            .padding(.top, 24)
+    /// Grows with the finger, so it is clear what letting go will do.
+    private func mark(_ emoji: String, _ pull: CGFloat) -> some View {
+        let p = sideways ? min(1, max(0, pull) / 120) : 0
+        return Text(emoji)
+            .font(.system(size: 92))
+            .scaleEffect(0.6 + 0.4 * p)
+            .opacity(Double(p))
+            .shadow(color: .black.opacity(0.5), radius: 14)
     }
 }
 

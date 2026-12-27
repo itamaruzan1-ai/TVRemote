@@ -463,7 +463,7 @@ private struct PopcornLayer: View {
                 c.scaleBy(x: k.scale, y: k.scale)
                 c.draw(pictures[k.kind], in: KernelArt.small)
             }
-            if !front { atGlass(ctx, size, pictures) }
+            if !front { atGlass(ctx, size, KernelArt.largeImages.map { ctx.resolve(Image(uiImage: $0)) }) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -499,7 +499,7 @@ private struct PopcornLayer: View {
             c.scaleBy(x: scale, y: scale)
             c.opacity = min(1, p / 0.12) * min(1, (1 - p) / 0.1)
             if near > 2.5 { c.addFilter(.blur(radius: (near - 2.5) * 1.4)) }
-            c.draw(pictures[k % 3], in: KernelArt.large)
+            c.draw(pictures[k % KernelArt.count], in: KernelArt.large)
         }
     }
 }
@@ -526,7 +526,7 @@ private struct PopcornPop: View {
                     let scale = 0.55 + Double((i * 53) % 40) / 100
                     c.scaleBy(x: scale, y: scale)
                     c.opacity = min(1, max(0, (1.25 - s) / 0.35))
-                    c.draw(kernels[i % 3], in: KernelArt.small)
+                    c.draw(kernels[i % KernelArt.count], in: KernelArt.small)
                 }
             }
         }
@@ -540,88 +540,21 @@ private struct PopcornPop: View {
     }
 }
 
-/// Three popped kernels, shaded like the real thing. Drawn once and reused, so hundreds of them stay cheap.
+/// The four popped kernels of the "פופקורן" app. Kept in two sizes, so that hundreds of them stay cheap and sharp.
 private enum KernelArt {
     /// The usual size, and the one for kernels that come close; both around the point they are drawn at.
     static let small = CGRect(x: -20, y: -20, width: 40, height: 40)
     static let large = CGRect(x: -80, y: -80, width: 160, height: 160)
+    static let count = 4
 
-    private struct Blob {
-        let x, y, rx, ry, turn: CGFloat
-        init(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ turn: CGFloat) {
-            self.x = x; self.y = y; self.rx = rx; self.ry = ry; self.turn = turn * .pi / 180
-        }
-    }
-
-    /// Back to front, on a 40-point field around its center.
-    private static let blobs: [[Blob]] = [
-        [Blob(3, 9, 6, 4.8, 15), Blob(9.5, 3, 5.2, 6.2, -20), Blob(-4, 5, 8.5, 6.4, 28), Blob(6, -5, 8.4, 6.2, 38), Blob(-10, -2, 4.8, 5.6, 10), Blob(-4, -7.5, 6.6, 7.6, -28), Blob(3.5, 2.5, 5.2, 4.4, -30)],
-        [Blob(-6, 8, 5.4, 4.8, -20), Blob(5.5, 6.5, 8.2, 5.6, -22), Blob(-9.5, 0, 5.6, 6.6, 18), Blob(11, -1.5, 4.4, 5.2, 0), Blob(4, -7, 7.2, 7.8, 30), Blob(-4.5, -6, 6.2, 5, -35), Blob(-1.5, 1.5, 6.6, 4.8, 22)],
-        [Blob(7, 7, 5.2, 4.6, 30), Blob(-3, 7.5, 6.6, 5.2, -12), Blob(10, 0, 5.4, 6.8, -12), Blob(-8.5, 1.5, 6.6, 5, 40), Blob(-6, -7, 5.4, 5.8, 12), Blob(2.5, -6, 8.6, 6.6, -24), Blob(1.5, 2.5, 4.6, 5.4, 15)],
-    ]
-    /// The bit of brown shell that shows in the crease.
-    private static let shells: [Blob] = [Blob(-2.5, 0.5, 2.6, 1.5, -35), Blob(4.5, 0.8, 2.4, 1.4, 25), Blob(-3, -1, 2.5, 1.5, 70)]
-
-    static let images: [UIImage] = (0..<3).map(draw)
-
-    private static func gradient(_ stops: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)]) -> CGGradient? {
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                   colors: stops.map { UIColor(red: $0.1, green: $0.2, blue: $0.3, alpha: $0.4).cgColor } as CFArray,
-                   locations: stops.map(\.0))
-    }
-
-    private static func draw(_ kind: Int) -> UIImage {
-        let shade = gradient([(0, 0.48, 0.28, 0.08, 0.42), (1, 0.48, 0.28, 0.08, 0)])
-        let puff = gradient([(0, 1, 1, 0.98, 1), (0.45, 1, 0.975, 0.89, 1), (0.75, 0.985, 0.90, 0.69, 1), (1, 0.86, 0.67, 0.36, 1)])
-        let brown = gradient([(0, 0.80, 0.48, 0.16, 0.85), (0.7, 0.60, 0.32, 0.09, 0.7), (1, 0.60, 0.32, 0.09, 0)])
+    static let largeImages: [UIImage] = (1...count).map { UIImage(named: "kernel\($0).png") ?? UIImage() }
+    static let images: [UIImage] = largeImages.map { big in
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
+        format.scale = 3
         format.opaque = false
-        return UIGraphicsImageRenderer(size: CGSize(width: 160, height: 160), format: format).image { r in
-            let c = r.cgContext
-            c.translateBy(x: 80, y: 80)
-            c.scaleBy(x: 4, y: 4)
-            func within(_ b: Blob, _ scale: CGFloat, _ body: () -> Void) {
-                c.saveGState()
-                c.translateBy(x: b.x, y: b.y)
-                c.rotate(by: b.turn)
-                c.scaleBy(x: b.rx * scale, y: b.ry * scale)
-                body()
-                c.restoreGState()
-            }
-            for (n, b) in blobs[kind].enumerated() {
-                if n == blobs[kind].count - 1, let brown {
-                    within(shells[kind], 1) {
-                        c.drawRadialGradient(brown, startCenter: CGPoint(x: -0.2, y: -0.3), startRadius: 0.1,
-                                             endCenter: .zero, endRadius: 1, options: [.drawsBeforeStartLocation])
-                    }
-                }
-                within(b, 1.1) {            // a soft shadow in the creases
-                    guard let shade else { return }
-                    let at = CGPoint(x: 0.05, y: 0.12)
-                    c.drawRadialGradient(shade, startCenter: at, startRadius: 0.72, endCenter: at, endRadius: 1,
-                                         options: [.drawsBeforeStartLocation])
-                }
-                within(b, 1) {
-                    guard let puff else { return }
-                    let path = CGMutablePath()
-                    for k in 0..<60 {       // not quite round
-                        let a = CGFloat(k) / 60 * 2 * .pi
-                        let radius = 1 + 0.07 * sin(3 * a + b.x) + 0.04 * sin(5 * a + b.y)
-                        let point = CGPoint(x: radius * cos(a), y: radius * sin(a))
-                        if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                    }
-                    path.closeSubpath()
-                    c.addPath(path)
-                    c.clip()
-                    // Light from the upper left, whichever way the puff is turned.
-                    let light = -125 * CGFloat.pi / 180 - b.turn
-                    let spot = CGPoint(x: 0.42 * cos(light), y: 0.42 * sin(light))
-                    c.drawRadialGradient(puff, startCenter: spot, startRadius: 0.05,
-                                         endCenter: CGPoint(x: spot.x * 0.3, y: spot.y * 0.3), endRadius: 1.12,
-                                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-                }
-            }
+        return UIGraphicsImageRenderer(size: CGSize(width: 46, height: 46), format: format).image { r in
+            r.cgContext.interpolationQuality = .high
+            big.draw(in: CGRect(x: 0, y: 0, width: 46, height: 46))
         }
     }
 }

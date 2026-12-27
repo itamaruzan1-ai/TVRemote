@@ -97,7 +97,7 @@ final class PopcornWorld {
         let vx = front ? side * Double.random(in: 85...160) : spread / air
         let x = front ? middle + side * Double.random(in: -45...15) : middle + Double.random(in: -45...45)
         kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
-                              angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 3, front: front))
+                              angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 4, front: front))
         popped += 1
     }
 

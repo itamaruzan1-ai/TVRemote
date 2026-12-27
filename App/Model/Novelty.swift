@@ -8,7 +8,6 @@ final class Novelty: ObservableObject {
     struct News: Sendable {
         var label: String?          // "עונה חדשה"
         var line: String?           // "מקום 1 ב-Apple TV · פרק חדש ביום רביעי"
-        var mark: URL?              // the icon of the service that has it
         var backdrop: URL?
     }
 
@@ -38,7 +37,6 @@ final class Novelty: ObservableObject {
         let work = Task { () -> News? in
             guard let f = await Self.find(id, series: series) else { return nil }
             var n = News(label: f.label, line: f.line, backdrop: f.backdrop)
-            n.mark = await Taste.shared.mark(f.offers, series ? .series : .movie)
             let place = await TopCharts.shared.place(of: id, movies: !series).flatMap { p in
                 Hub.find(p.hub).map { "מקום \(p.place) ב-\(Taste.ltr($0.title))" }
             }
@@ -55,9 +53,7 @@ final class Novelty: ObservableObject {
 
     private struct Found: Sendable {
         var label: String?, line: String?, backdrop: URL?
-        var offers: [Offer] = []
     }
-    struct Offer: Sendable { let id: Int; let name: String }
 
     nonisolated private static func date(_ v: Any?) -> Date? {
         guard let s = v as? String else { return nil }
@@ -76,6 +72,20 @@ final class Novelty: ObservableObject {
         return "\(day) ב\(names[month - 1])" + (year > c.component(.year, from: Date()) + 1 ? " \(year)" : "")
     }
 
+    /// From TMDB's list of releases: whether it can already be bought or streamed, and if not, from what day.
+    /// Here or in America first; other countries only where these say nothing.
+    nonisolated static func atHome(_ v: Any?) -> (out: Bool, next: String?) {
+        let today = String(Hub.since(0, .movie).split(separator: "=").last ?? "")
+        var near: [String] = [], far: [String] = []
+        for c in (v as? [String: Any])?["results"] as? [[String: Any]] ?? [] {
+            let days = (c["release_dates"] as? [[String: Any]] ?? []).filter { $0["type"] as? Int == 4 }.compactMap { ($0["release_date"] as? String).map { String($0.prefix(10)) } }
+            if ["IL", "US", "GB"].contains(c["iso_3166_1"] as? String ?? "") { near += days } else { far += days }
+        }
+        if near.contains(where: { $0 <= today }) { return (true, nil) }
+        if let n = near.min() { return (false, n) }
+        return far.contains { $0 <= today } ? (true, nil) : (false, far.min())
+    }
+
     /// "פרק חדש ביום רביעי"
     nonisolated private static func coming(_ d: [String: Any], series: Bool) -> String? {
         let c = Calendar(identifier: .gregorian)
@@ -83,8 +93,12 @@ final class Novelty: ObservableObject {
             date(v).flatMap { c.dateComponents([.day], from: c.startOfDay(for: Date()), to: $0).day }
         }
         guard series else {
-            guard let n = left(d["release_date"]), n > 0, let text = dateText(d["release_date"] as? String) else { return nil }
-            return "יוצא ב-\(text)"
+            // What matters is when it can be seen at home, not in the cinemas.
+            let home = atHome(d["release_dates"])
+            if home.out { return nil }
+            if let text = dateText(home.next) { return "לצפייה בבית מ-\(text)" }
+            guard let age = left(d["release_date"]), age > -120 else { return nil }
+            return "בקרוב לצפייה בבית"
         }
         guard let next = d["next_episode_to_air"] as? [String: Any], let n = left(next["air_date"]), n >= 0,
               let day = date(next["air_date"]), let text = dateText(next["air_date"] as? String) else { return nil }
@@ -99,14 +113,10 @@ final class Novelty: ObservableObject {
     }
 
     nonisolated private static func find(_ id: Int, series: Bool) async -> Found? {
-        guard let d = await TMDB.get("/\(series ? "tv" : "movie")/\(id)?language=he-IL&append_to_response=watch/providers") else { return nil }
+        guard let d = await TMDB.get("/\(series ? "tv" : "movie")/\(id)?language=he-IL&append_to_response=release_dates") else { return nil }
         var out = Found()
         out.line = coming(d, series: series)
         out.backdrop = (d["backdrop_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w780\($0)") }
-        let here = ((d["watch/providers"] as? [String: Any])?["results"] as? [String: Any])?["US"] as? [String: Any]
-        out.offers = (here?["flatrate"] as? [[String: Any]] ?? []).compactMap { p in
-            (p["provider_id"] as? Int).map { Offer(id: $0, name: (p["provider_name"] as? String ?? "").lowercased()) }
-        }
         func days(_ v: Any?) -> Double? { date(v).map { Date().timeIntervalSince($0) / 86400 } }
         guard series else {
             if let age = days(d["release_date"]) { out.label = age < 0 ? "בקרוב" : age <= 60 ? "חדש" : nil }

@@ -1,32 +1,5 @@
 import SwiftUI
 
-/// The icon of the service that has the title, in the corner of its poster.
-struct ServiceMark: View {
-    let match: MediaMatch
-    var known: URL?             // in a shelf of one service there is nothing to ask
-    @ObservedObject private var novelty = Novelty.shared
-
-    var body: some View {
-        ZStack {
-            if let url = known ?? novelty.news[match.id]?.mark {
-                Poster(url: url)
-                    .frame(width: 22, height: 22)
-                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
-                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-                    .transition(.opacity)
-            }
-        }
-        .padding(6)
-        .accessibilityHidden(true)
-        .task(id: match.id) {
-            guard known == nil else { return }
-            // A quick walk along the shelf asks about nothing on the way.
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            if !Task.isCancelled { await novelty.ask(match) }
-        }
-    }
-}
-
 /// "מקום 1 ב-Apple TV · פרק חדש ביום רביעי", above the name of a title.
 struct NewsLine: View {
     let match: MediaMatch

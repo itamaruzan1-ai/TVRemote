@@ -410,8 +410,6 @@ private struct PosterTile: View {
     let spot: String
     let width: CGFloat?
     var caption: String?
-    var marked = false              // with the icon of its service
-    var mark: URL?
     var label: String?              // "6 בינואר"
     let open: () -> Void
     let play: () -> Void
@@ -430,7 +428,6 @@ private struct PosterTile: View {
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay { Poster(url: match.poster, points: 115) }
                     .overlay(alignment: .bottom) { NewLabel(id: match.id, size: 11, text: label) }
-                    .overlay(alignment: .topLeading) { if marked { ServiceMark(match: match, known: mark) } }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .spot(spot)
                 VStack(alignment: .leading, spacing: 1) {
@@ -462,7 +459,6 @@ private struct RailRow: View {
     var badge: String?
     var symbol: String?
     var places: [String: Int] = [:]
-    var marked = false
     var labels: [String: String] = [:]
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
@@ -510,7 +506,7 @@ private struct RailRow: View {
     }
 
     private func tile(_ m: MediaMatch) -> some View {
-        PosterTile(match: m, spot: id + m.id, width: 116, marked: marked, mark: logo, label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
+        PosterTile(match: m, spot: id + m.id, width: 116, label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
     }
 }
 
@@ -915,7 +911,7 @@ private struct DiscoverView: View {
                 WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "", progress: r.shelf == "continue" ? taste.progress($0) : nil) }, big: r.shelf == "athome", open: open, play: play)
             } else {
                 RailRow(id: r.id, title: r.title, items: r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places,
-                        marked: !["soon", "watched"].contains(r.shelf), labels: r.shelf == "soon" ? r.lines : [:], open: open, play: play)
+                        labels: r.shelf == "soon" ? r.lines : [:], open: open, play: play)
             }
         }
     }
@@ -933,7 +929,7 @@ private struct DiscoverView: View {
             Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match),
                 places: r.ranked ? Dictionary(r.items.compactMap { c in c.place.map { (c.id, $0) } }) { a, _ in a } : [:],
                 lines: r.shelf == "athome" ? Dictionary(r.items.map { ($0.id, Taste.genreLine($0)) }) { a, _ in a }
-                    : r.shelf == "soon" ? Dictionary(r.items.compactMap { c in Novelty.dateText(c.date).map { (c.id, $0) } }) { a, _ in a } : [:])
+                    : r.shelf == "soon" ? Dictionary(r.items.map { ($0.id, Novelty.dateText($0.date) ?? "בקרוב") }) { a, _ in a } : [:])
         }
         let begun = taste.resume(kind)
         if !begun.isEmpty {

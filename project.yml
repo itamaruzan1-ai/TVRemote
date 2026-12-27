@@ -40,7 +40,7 @@ targets:
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: com.gabriel.tvremote
-            CFBundleURLSchemes: [tvremote]
+            CFBundleURLSchemes: [gabrielshalat, tvremote]
         INAlternativeAppNames:
           - INAlternativeAppName: "טלוויזיה"
           - INAlternativeAppName: "הטלוויזיה"

@@ -112,7 +112,7 @@ final class WidgetFeed {
         MediaMatch(title: t.title, year: t.year, type: t.type, tmdb: t.tmdb, imdb: nil, poster: t.poster, overview: nil)
     }
 
-    /// tvremote://title/movie/123 → the title behind it.
+    /// gabrielshalat://title/movie/123 → the title behind it.
     func title(from url: URL) -> MediaMatch? {
         guard url.host() == "title" else { return nil }
         let p = url.pathComponents.filter { $0 != "/" }
@@ -121,9 +121,9 @@ final class WidgetFeed {
         return all.first { $0.type == p[0] && $0.tmdb == id }.map(match)
     }
 
-    /// tvremote://play/series/123?t=שם&y=2012&p=/poster.jpg&s=2&e=5&at=930, from Popcorn on this phone: what to start, which episode, and from which second.
+    /// (Apple's own TV remote took "tvremote", so a name of our own.) gabrielshalat://play/series/123?t=שם&y=2012&p=/poster.jpg&s=2&e=5&at=930, from Popcorn on this phone: what to start, which episode, and from which second.
     static func ordered(from url: URL) -> (match: MediaMatch, episode: Episode?, at: Double?)? {
-        guard url.scheme == "tvremote", url.host() == "play" else { return nil }
+        guard ["gabrielshalat", "tvremote"].contains(url.scheme ?? ""), url.host() == "play" else { return nil }
         let p = url.pathComponents.filter { $0 != "/" }
         guard p.count == 2, ["movie", "series"].contains(p[0]), let id = Int(p[1]), id > 0 else { return nil }
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []

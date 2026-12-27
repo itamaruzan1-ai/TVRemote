@@ -240,7 +240,7 @@ private struct PlayingBoard: View {
     }
 }
 
-private func page(_ t: WidgetBoard.Title) -> URL { URL(string: "tvremote://title/\(t.type)/\(t.tmdb)")! }
+private func page(_ t: WidgetBoard.Title) -> URL { URL(string: "gabrielshalat://title/\(t.type)/\(t.tmdb)")! }
 
 // MARK: - tonight
 
@@ -280,7 +280,7 @@ private struct TonightBoard: View {
                     .accessibilityLabel(t.title)
             }
             VStack(spacing: 10) {
-                Link(destination: URL(string: "tvremote://search")!) { side("magnifyingglass", strong: true) }
+                Link(destination: URL(string: "gabrielshalat://search")!) { side("magnifyingglass", strong: true) }
                     .accessibilityLabel("חיפוש סרט")
                 Button(intent: TurnPicksIntent()) { side("arrow.clockwise", strong: false) }
                     .buttonStyle(.plain)

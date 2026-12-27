@@ -13,6 +13,8 @@ final class PopcornWorld {
         var solid = false           // came out from behind the poster and now collides with it
         var asleep = false
         var still = 0.0
+        var out = false             // left the pot, which is a solid thing for it from now on
+        var eaten = false           // fell back into the pot
         var leap: Double?           // when it is thrown up again
 
         mutating func wake() { asleep = false; still = 0 }
@@ -26,6 +28,8 @@ final class PopcornWorld {
     var posterThere = true
     /// Only getting warm: now and then one jumps out over the edge of the pot and stays on the floor.
     var simmering = false
+    /// The rectangle is a pot, not a poster: they come out of its mouth, and nothing passes behind it.
+    var pot = false
     var zoom = 1.0                  // larger kernels on a larger screen
 
     private var width = 0.0, height = 0.0
@@ -35,6 +39,33 @@ final class PopcornWorld {
     private var side: Double { Self.cell * max(1, zoom) }
     private var surge = 0               // quick bursts at once, when it boils over
     private let most = 470              // enough to reach well behind the poster
+
+    /// The mouth takes what falls into it; the edge, the handles and the sides throw off what comes from outside.
+    private func potWalls(_ k: UnsafeMutableBufferPointer<Kernel>) {
+        let middle = (left + right) / 2, wide = right - left, rim = top + (bottom - top) * 0.085
+        for i in 0..<k.count where !k[i].asleep && !k[i].eaten {
+            let r = k[i].radius, dx = k[i].x - middle
+            if !k[i].out {
+                guard k[i].vy > 0, k[i].y > rim - r * 0.3, k[i].py <= k[i].y else { continue }
+                if abs(dx) < wide * 0.33 { if k[i].y > rim + r { k[i].eaten = true }; continue }
+                k[i].out = true
+            }
+            let half = wide * 0.5 + r * 0.8, up = rim - r * 0.5, down = bottom + r * 0.8
+            guard abs(dx) < half, k[i].y > up, k[i].y < down else { continue }
+            let toSide = half - abs(dx), toTop = k[i].y - up, toFloor = down - k[i].y, way: Double = dx < 0 ? -1 : 1
+            if toTop < toSide && toTop < toFloor {
+                k[i].y = up
+                if k[i].vy > 0 { k[i].vy *= -0.35 }
+                k[i].vx = way * max(130, abs(k[i].vx))          // off the edge, and away
+            } else if toFloor < toSide {
+                k[i].y = down
+                if k[i].vy < 0 { k[i].vy *= -0.2 }
+            } else {
+                k[i].x = middle + way * half
+                if k[i].vx * way < 0 { k[i].vx *= -0.3 }
+            }
+        }
+    }
 
     private static let step = 1.0 / 120
     private static let cell = 28.0, columns = 64, rows = 64, perCell = 10
@@ -73,6 +104,7 @@ final class PopcornWorld {
             clock += Self.step
             burst()
             tick(Self.step)
+            if pot && kernels.contains(where: \.eaten) { kernels.removeAll(where: \.eaten) }
             passed -= Self.step
         }
         if !posterThere {
@@ -121,7 +153,7 @@ final class PopcornWorld {
         guard kernels.count < most else { return }
         let g = 1.5 * height, middle = (left + right) / 2, center = (top + bottom) / 2
         // One at a time: two could stop each other up there, and nothing may get stuck on the poster.
-        let front = !kernels.contains { $0.front && $0.y < bottom } && Double.random(in: 0...1) < 0.3
+        let front = !pot && !kernels.contains { $0.front && $0.y < bottom } && Double.random(in: 0...1) < 0.3
         let scale = Double.random(in: 0.8...1.2) * zoom
         let y = center - 60 + Double.random(in: 0...60)
         let rise = front ? y - top + Double.random(in: 50...170) : 60 + Double.random(in: 0...330)
@@ -130,7 +162,10 @@ final class PopcornWorld {
         // One that is to touch the poster flies outward, so its own momentum carries it over the edge.
         let side: Double = Bool.random() ? 1 : -1
         let spread = (Double.random(in: 0...1) + Double.random(in: 0...1) - 1) * width * 0.62
-        let vx = front ? side * Double.random(in: 85...160) : spread / air
+        let wide = right - left
+        // Most go over the edge; one in seven falls back in.
+        let far = Double.random(in: 0...1) < 0.14 ? Double.random(in: 0...0.2) * wide : wide * 0.58 + Double.random(in: 0...1) * max(20, width * 0.6 - wide * 0.58)
+        let vx = front ? side * Double.random(in: 85...160) : pot ? side * far / air : spread / air
         let x = front ? middle + side * Double.random(in: -45...15) : middle + Double.random(in: -45...45)
         kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
                               angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 4, front: front))
@@ -145,9 +180,13 @@ final class PopcornWorld {
                 k[i].py = k[i].y
                 if let at = k[i].leap, at <= now {
                     k[i].leap = nil
+                    k[i].out = true
                     k[i].wake()
                     k[i].vy = -(2 * g * height * Double.random(in: 0.12...0.42)).squareRoot()
-                    k[i].vx = (width / 2 - k[i].x) * Double.random(in: 0.1...0.7) + Double.random(in: -90...90)
+                    // Under the pot only as high as its bottom, beside it as high as they like.
+                    let room = height - bottom - 24
+                    if pot && abs(k[i].x - (left + right) / 2) < (right - left) * 0.62 && room > 30 { k[i].vy = -(2 * g * room * Double.random(in: 0.4...0.85)).squareRoot() }
+                    k[i].vx = pot ? Double.random(in: -70...70) : (width / 2 - k[i].x) * Double.random(in: 0.1...0.7) + Double.random(in: -90...90)
                     k[i].spin = Double.random(in: -10...10)
                 }
                 if k[i].asleep { continue }
@@ -160,6 +199,7 @@ final class PopcornWorld {
             for pass in 0..<4 {
                 bump(k, first: pass == 0)
                 walls(k, first: pass == 0)
+                if pot { potWalls(k) }
             }
             for i in 0..<k.count where !k[i].asleep {
                 // At rest the speed is what really moved, so a heap doesn't tremble.

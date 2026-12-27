@@ -912,7 +912,7 @@ private struct DiscoverView: View {
         }
         ForEach(rows(mine)) { r in
             if r.shelf == "continue" || r.shelf == "athome" {
-                WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "") }, big: r.shelf == "athome", open: open, play: play)
+                WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "", progress: r.shelf == "continue" ? taste.progress($0) : nil) }, big: r.shelf == "athome", open: open, play: play)
             } else {
                 RailRow(id: r.id, title: r.title, items: r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places,
                         marked: !["soon", "watched"].contains(r.shelf), labels: r.shelf == "soon" ? r.lines : [:], open: open, play: play)

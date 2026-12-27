@@ -49,6 +49,7 @@ struct WideRow: View {
         var id: String { match.id }
         let match: MediaMatch
         let line: String
+        var progress: Double?
     }
 
     let id: String
@@ -105,6 +106,13 @@ private struct WideCard: View {
                         }
                     }
                     .overlay(alignment: .bottomLeading) { if big { words.padding(14) } }
+                    .overlay(alignment: .bottom) {
+                        if let p = item.progress {
+                            Capsule().fill(.white.opacity(0.35)).frame(height: 4)
+                                .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: (size.width - 20) * p) }
+                                .padding(10)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .spot(spot)
                 if !big {

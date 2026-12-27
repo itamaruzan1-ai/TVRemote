@@ -1131,6 +1131,12 @@ final class Taste: ObservableObject {
             }
     }
 
+    /// How much of it was watched: of the film, or of the episode one goes on from.
+    func progress(_ m: MediaMatch) -> Double? {
+        let part = m.type == "series" ? Episodes.last(show: m.tmdb ?? 0)?.id ?? "" : "m"
+        return Watched.shared.entries[m.id]?.seen[part].flatMap { $0 > 0.01 && $0 < 0.97 ? $0 : nil }
+    }
+
     /// Finished on the TV, or marked here as seen, the latest first.
     func watchedLately(_ kind: WatchKind) -> [MediaMatch] {
         let onTV = Watched.shared.entries.values.filter { $0.match.type == kind.rawValue && $0.finished > 0 }.map { ($0.match, $0.last) }

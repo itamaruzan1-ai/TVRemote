@@ -5,14 +5,42 @@ final class Pictures {
     static let shared = Pictures()
     private let cache = NSCache<NSURL, UIImage>()
 
-    init() { cache.totalCostLimit = 140 * 1024 * 1024 }
+    /// They never change, so what was fetched once is taken from the phone. A connection that died while the app was away is given up soon.
+    private let net: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 500 << 20, diskPath: "pictures")
+        c.requestCachePolicy = .returnCacheDataElseLoad
+        c.timeoutIntervalForRequest = 12
+        c.httpMaximumConnectionsPerHost = 8
+        return URLSession(configuration: c)
+    }()
+    /// A few that are always there, from the first moment: the icons of the services.
+    private var kept: [String: UIImage] = [:]
+    private let folder = URL.applicationSupportDirectory.appendingPathComponent("icons", isDirectory: true)
 
-    func ready(_ url: URL?) -> UIImage? { url.flatMap { cache.object(forKey: $0 as NSURL) } }
+    init() {
+        cache.totalCostLimit = 140 * 1024 * 1024
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            if let i = UIImage(contentsOfFile: f.path) { kept[f.lastPathComponent] = i }
+        }
+    }
+    private static func name(_ url: URL) -> String { url.pathComponents.suffix(2).joined(separator: "-") }
+
+    @MainActor func keep(_ urls: [URL]) async {
+        for u in urls where kept[Self.name(u)] == nil {
+            guard let (d, r) = try? await net.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, let i = UIImage(data: d) else { continue }
+            kept[Self.name(u)] = i
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? d.write(to: folder.appendingPathComponent(Self.name(u)))
+        }
+    }
+
+    func ready(_ url: URL?) -> UIImage? { url.flatMap { cache.object(forKey: $0 as NSURL) ?? (kept.isEmpty ? nil : kept[Self.name($0)]) } }
 
     @discardableResult
     func load(_ url: URL) async -> UIImage? {
         if let i = ready(url) { return i }
-        guard let (d, _) = try? await URLSession.shared.data(from: url), let raw = UIImage(data: d) else { return nil }
+        guard let (d, r) = try? await net.data(from: url), (r as? HTTPURLResponse)?.statusCode ?? 200 == 200, let raw = UIImage(data: d) else { return nil }
         let i = await raw.byPreparingForDisplay() ?? raw
         cache.setObject(i, forKey: url as NSURL, cost: Int(i.size.width * i.scale * i.size.height * i.scale * 4))
         return i

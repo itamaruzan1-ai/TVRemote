@@ -315,9 +315,10 @@ struct Poster: View {
     @State private var loaded: (url: URL, image: UIImage)?
 
     private static let sizes = [185, 342, 500, 780]
-    private func sized(_ size: Int) -> URL? {
+    static func sized(_ url: URL?, _ size: Int) -> URL? {
         url.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w\(size)/", options: .regularExpression)) }
     }
+    private func sized(_ size: Int) -> URL? { Self.sized(url, size) }
     private var needed: Int? {
         guard points > 0, let url, url.absoluteString.contains("image.tmdb.org/t/p/w") else { return nil }
         let need = points * UIScreen.main.scale
@@ -345,7 +346,16 @@ struct Poster: View {
             }
         }
         .task(id: sharp) {
-            guard let target = sharp, loaded?.url != target, let i = await Pictures.shared.load(target), !Task.isCancelled else { return }
+            guard let target = sharp, loaded?.url != target else { return }
+            // The net may be gone for a moment. As long as it is on the page, it is asked for again.
+            var found = await Pictures.shared.load(target), wait = 1.0
+            while found == nil, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
+                wait = min(12, wait * 1.8)
+                found = await Pictures.shared.load(target)
+            }
+            guard let i = found, !Task.isCancelled else { return }
             if ready == nil { withAnimation(.easeOut(duration: 0.2)) { loaded = (target, i) } } else { loaded = (target, i) }
         }
     }

@@ -638,7 +638,19 @@ final class Taste: ObservableObject {
         await loadProviders(kind)
         var out: [String: URL] = [:]
         for h in Hub.all { if let s = Self.services[h.id], let l = lookup(s, kind).logo { out[h.id] = l } }
+        guard !out.isEmpty else { return Self.savedLogos(kind) }
+        UserDefaults.standard.set(out.mapValues(\.absoluteString), forKey: "hubLogos." + kind.rawValue)
         return out
+    }
+    /// From the last time, so that the icons are there before anything was asked.
+    static func savedLogos(_ kind: WatchKind) -> [String: URL] {
+        (UserDefaults.standard.dictionary(forKey: "hubLogos." + kind.rawValue) as? [String: String] ?? [:]).compactMapValues(URL.init(string:))
+    }
+
+    /// The owner pulled the page down.
+    func stale(_ kind: WatchKind) {
+        hotKept[kind] = nil
+        railsKept[kind]?.date = .distantPast
     }
 
     /// Light enough to be seen on the dark tile, black versions are not.

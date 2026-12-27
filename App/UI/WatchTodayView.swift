@@ -555,7 +555,9 @@ private struct ServiceRow: View {
             .onAppear { if let chosen { proxy.scrollTo(chosen, anchor: .center) } }
         }
         .task {
+            logos = Taste.savedLogos(kind)
             logos = await Taste.shared.hubLogos(kind)
+            await Pictures.shared.keep(logos.values.flatMap { l in [185, 342].compactMap { Poster.sized(l, $0) } })
             await HubMarks.shared.load()
         }
     }
@@ -778,10 +780,13 @@ private struct DiscoverView: View {
         }
         .background { Ambient(url: (leaders.first { $0.id == front } ?? leaders.first)?.match.poster) }
         .task {
-            let h = await taste.hot(kind)
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.82)) {
-                hot = h
-                if home { front = h.first?.id }
+            await leadersOfToday()
+        }
+        // Back after a few hours, or after the net was gone.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task {
+                await leadersOfToday()
+                await taste.loadRails(kind)
             }
         }
         .onAppear { if !home && list.isEmpty { loadMore() } }
@@ -801,6 +806,25 @@ private struct DiscoverView: View {
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }
+    }
+
+    private func leadersOfToday() async {
+        var h = await taste.hot(kind), wait = 1.0
+        while h.isEmpty, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            wait = min(15, wait * 2)
+            h = await taste.hot(kind)
+        }
+        guard !Task.isCancelled, h.map(\.id) != hot.map(\.id) else { return }
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.82)) {
+            hot = h
+            if home { front = h.first?.id }
+        }
+    }
+    private func refresh() async {
+        taste.stale(kind)
+        await leadersOfToday()
+        await taste.loadRails(kind)
     }
 
     // MARK: categories

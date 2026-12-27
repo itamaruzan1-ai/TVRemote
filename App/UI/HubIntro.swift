@@ -163,7 +163,7 @@ private struct IntroMovie: UIViewRepresentable {
         let view = Surface()
         view.backgroundColor = .black
         let layer = view.layer as? AVPlayerLayer
-        layer?.videoGravity = .resizeAspect
+        layer?.videoGravity = .resizeAspectFill
         layer?.player = player
         return view
     }

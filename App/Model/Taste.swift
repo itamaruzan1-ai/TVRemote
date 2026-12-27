@@ -980,7 +980,13 @@ final class Taste: ObservableObject {
             // Israeli titles have a page of their own; these shelves are of the rest of the world.
             let world = ["wish", "moods"].contains(shelf(id))
             let today = day(0)
-            let left = items.filter { (id != "soon" || $0.date > today) && (id != "athome" || $0.backdrop != nil) && !(world && $0.isIsraeli) && !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
+            // The world's lists of what is coming are full of names in other letters, and old films come out again.
+            func fits(_ c: Candidate) -> Bool {
+                guard id == "soon" || id == "athome" else { return true }
+                guard c.match.title.range(of: "[A-Za-z\\p{Hebrew}]", options: .regularExpression) != nil else { return false }
+                return id == "soon" ? c.date > today : c.backdrop != nil && (kind == .series || c.date > day(-500))
+            }
+            let left = items.filter { fits($0) && !(world && $0.isIsraeli) && !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
             guard left.count >= 4 else { return nil }
             used.formUnion(left.map(\.id))
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))

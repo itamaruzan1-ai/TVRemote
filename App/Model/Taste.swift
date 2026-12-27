@@ -1167,17 +1167,29 @@ final class Taste: ObservableObject {
         return Array(dated.prefix(10)) + found.filter { $0.1.date.isEmpty }.sorted { $0.1.popularity > $1.1.popularity }.map(\.1)
     }
 
-    /// Pictures of what everyone here knows, chosen by eye: one a day.
-    private static let israeliCovers: [WatchKind: [String]] = [
-        // לשחרר את שולי, אסקימו לימון, קופה ראשית, אלכס חולה אהבה, צ'רלי וחצי, גבעת חלפון, השוטר אזולאי, אפס ביחסי אנוש, מבצע סבתא, חגיגה בסנוקר, בלוז לחופש הגדול
-        .movie: ["jgPHXzduoImfEH46FbA8o8eMhgn", "A7lbu014Gfr5dhohXP79fg72VkO", "3mWDbDn7piiznyEDysEHMGeJldI", "q9G07ETgacNNqAxhIZd2mOrSIVY", "mxLZTWgtWUJOOqD5Bl1if0fYzbE",
-                 "uReg8iPOz9vsrrivMyfg4l39XDv", "r8jNJK3Mlynm4ZWTguBV0K4fYbS", "mxoIEbBkgD1Yj8qtrBnz6KFG7pO", "t0vHZGOpw4fBDjEn2XAB5BOmjWd", "62nNCrVjDdfa165d2wsyRtmZSBD",
-                 "yAogylni6i3hyPz9WAoiRsLBX4b"],
-        // קופה ראשית, פאודה, שבאבניקים, הפיג'מות, הבורר, רמזור, עספור, זגורי אימפריה, שטיסל, החיים זה לא הכל, ארץ נהדרת, קרובים קרובים, גאליס, נבסו
-        .series: ["jrUhKORA13PslES38kJRRncqzlH", "d882Gu6n2x4ev8Lol5AxZIAyx5R", "gtsuOJ4I7wTDWRtWREMUsh110Ne", "nym3HFrdw51bK15s9nlok6jcfts", "nM641NJZ7YgkCT6DVKVFtIW7lJS",
-                  "ytMgwa4V1V8ZRiOsFrRkC6JlM5W", "31t4qorqqQpK0UHOzf8U5peKO2", "eM3ZFstMzcPlPB5XmfwA6uiyz3R", "En1zQixogmYMddvVXYOYzK8O2a", "tLJF4f0IMwNg8Sco3R09ZIp4IfD",
-                  "sUNpCHFbaJJMMoN4W2OiPmWU6ND", "bWE79H1GcFDCntBw9kVXZQr7nim", "h2OgqsBiqmt0rBpLghvAqhgvP43", "9amwFSnrjbRL5IOGt2xZG6F5jx0"],
+    /// What everyone grew up on, dubbed; by popularity alone the shows for toddlers win. One a day.
+    private static let dubbedCovers: [WatchKind: [String]] = [
+        // שרק, המסע לכוכב המינימיקים, מלך האריות, עידן הקרח, גנוב על הירח, מדגסקר, קונג פו פנדה, מכוניות, אלאדין, הדרקון הראשון שלי, מפלצות בע"מ, משפחת סופר-על
+        .movie: ["2Biv1mSzaaxWOqvcnDZn4GcYEAb", "oPpSTw2TOU2alLe9QqvKHQpVjgp", "wXsQvli6tWqja51pYxXNG1LFIGV", "tyVAGH1vw9JDgxPyTUQPn91nIYc", "2XSeKDmIa2KxaiJy4J9e8FrIZhk", "tPaurpIUskVji5vwV0dhy9pq4Vs", "qdthf9WrRDSaIkGVQGhhJ9pz1hn", "sd4xN5xi8tKRPrJOWwNiZEile7f", "nenJjvfe2Eq8uBMXFJnWj5mw4bi", "59vDC1BuEQvti24OMr0ZvtAK6R1", "c7VbRPlev1bRfKvTxr98erw5T7B", "lxwzY9vNwjDgxWKt3zZ6zcU6rEJ"],
+        // בובספוג, קיק באטובסקי, פיניאס ופרב, מיקמק, גרוויטי פולס, בן 10, קסם של הורים, אווטאר, טוטאלי ספייס, הרפתקאות פין וג'ייק, צבי הנינג'ה, סקובי-דו, גאמבול
+        .series: ["f3f5OzzYd8m3zN47DAjKs0sbx00", "gzoDeOxJ1mvtoBQdk94l5HzVil2", "5MWFjQ3NuNtNeOE9FdrVLeNMNPs", "1MGc21HqzKlXCoFA1FJv4VL0fJK", "l0XvAI856XdyDYEfr1njztjH7u0", "eIRe2cNOhvwPPtGDjFVEXGaMkVg", "pDT10nmEBz9RYCV0chJLniLfT5D", "kU98MbVVgi72wzceyrEbClZmMFe", "gbmN2y9Dqm6XKEev1kd8GkGLLn", "d8rse1RgMzXwmZvBpDvcG1VUO2Y", "s1Kr1RntP2b8MdUKTYJxNmcVEBP", "tZq2fV8nmbVcjB7jEAh9Trog0P7", "gmO3aezFgDcrhcymhNSJLGZ3CT"],
     ]
+
+    /// Titles the owner asked to meet on the Israeli card, among the ones that lead the Israeli page.
+    private static let israeliAsked: [WatchKind: [(id: Int, picture: String)]] = [
+        .movie: [(847414, "jgPHXzduoImfEH46FbA8o8eMhgn"), (10580, "A7lbu014Gfr5dhohXP79fg72VkO"), (1568027, "3mWDbDn7piiznyEDysEHMGeJldI")],
+        .series: [(97177, "jrUhKORA13PslES38kJRRncqzlH")],
+    ]
+
+    /// From the head of the Israeli page, by its own order of what is watched and known here. Another one every day.
+    func israeliCover(_ kind: WatchKind) async -> URL? {
+        let number = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let asked = Self.israeliAsked[kind] ?? []
+        var paths = await Self.israeli(kind, page: 1).filter { c in c.backdrop != nil && !asked.contains { $0.id == c.match.tmdb } }.prefix(9).compactMap(\.backdrop)
+        for (i, a) in asked.enumerated() { paths.insert("/\(a.picture).jpg", at: min(paths.count, i * 4)) }
+        guard !paths.isEmpty else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w780\(paths[number % paths.count])")
+    }
 
     /// A picture for every category, each from another title, known ones only, and others tomorrow.
     func covers(_ kind: WatchKind) async -> [String: URL] {
@@ -1185,7 +1197,7 @@ final class Taste: ObservableObject {
         if let k = coversKept[kind], k.day == number { return k.urls }
         var found: [WatchFilter: [Candidate]] = [:]
         await withTaskGroup(of: (WatchFilter, [Candidate]).self) { group in
-            for f in WatchFilter.allCases where f != .all && f != .israeli {
+            for f in WatchFilter.allCases where ![.all, .israeli, .dubbed].contains(f) {
                 guard let q = f.queries.first(where: { $0.0 == kind.tmdb })?.1 else { continue }
                 group.addTask { (f, await Self.discover(kind.tmdb, q)) }
             }
@@ -1194,12 +1206,12 @@ final class Taste: ObservableObject {
         var taken = Set<String>(), urls: [String: URL] = [:]
         func picture(_ path: String) -> URL? { URL(string: "https://image.tmdb.org/t/p/w780\(path)") }
         for f in WatchFilter.allCases {
-            if f == .israeli, let mine = Self.israeliCovers[kind], !mine.isEmpty {
+            if f == .dubbed, let mine = Self.dubbedCovers[kind], !mine.isEmpty {
                 urls[f.rawValue] = picture("/\(mine[number % mine.count]).jpg")
                 continue
             }
             guard let list = found[f], !list.isEmpty else { continue }
-            let known = f == .fresh ? list : list.filter { $0.votes >= (kind == .movie ? 1500 : 400) && ($0.language == "en" || [.anime, .dubbed].contains(f)) }
+            let known = f == .fresh ? list : list.filter { $0.votes >= (kind == .movie ? 1500 : 400) && ($0.language == "en" || f == .anime) }
             let from = Array((known.count >= 3 ? known : list).prefix(12)), first = number % from.count
             let turned = from[first...] + from[..<first]
             guard let c = turned.first(where: { !taken.contains($0.id) }) ?? turned.first, let path = c.backdrop else { continue }

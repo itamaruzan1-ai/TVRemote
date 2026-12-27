@@ -161,6 +161,8 @@ struct GenreCards: View {
         .task {
             let c = await Taste.shared.covers(kind)
             withAnimation(.easeOut(duration: 0.3)) { covers = c }
+            // The order of the Israeli page takes a little longer.
+            if let u = await Taste.shared.israeliCover(kind) { withAnimation(.easeOut(duration: 0.3)) { covers[WatchFilter.israeli.rawValue] = u } }
         }
     }
 

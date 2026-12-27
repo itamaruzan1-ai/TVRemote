@@ -7,6 +7,7 @@ struct Episode: Identifiable, Hashable {
     var date: String? = nil         // 2026-12-26
     var minutes: Int? = nil
     var still: URL? = nil
+    var story: String? = nil
 
     var id: String { "\(season):\(number)" }
     var label: String { "עונה \(season) · פרק \(number)" }
@@ -48,7 +49,8 @@ enum Episodes {
             guard let n = e["episode_number"] as? Int else { return nil }
             return Episode(season: season, number: n, name: realName(e["name"] as? String), date: e["air_date"] as? String,
                            minutes: e["runtime"] as? Int,
-                           still: (e["still_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") })
+                           still: (e["still_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") },
+                           story: (e["overview"] as? String).flatMap { $0.isEmpty ? nil : $0 })
         }
         // No Hebrew name: the English one is better than "פרק 5".
         if out.contains(where: { $0.name == nil }), let en = await TMDB.get("/tv/\(show)/season/\(season)?language=en-US"),

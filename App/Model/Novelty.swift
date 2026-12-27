@@ -72,6 +72,23 @@ final class Novelty: ObservableObject {
         return "\(day) ב\(names[month - 1])" + (year > c.component(.year, from: Date()) + 1 ? " \(year)" : "")
     }
 
+    /// "מחר", "בעוד יומיים", up to "בעוד שבוע". Further than that, the date.
+    nonisolated static func soonText(_ s: String?) -> String? {
+        guard let d = date(s) else { return nil }
+        let c = Calendar.current
+        return near(c.dateComponents([.day], from: c.startOfDay(for: Date()), to: c.startOfDay(for: d)).day ?? 99) ?? dateText(s)
+    }
+    nonisolated static func near(_ days: Int) -> String? {
+        switch days {
+        case 0: return "היום"
+        case 1: return "מחר"
+        case 2: return "בעוד יומיים"
+        case 3...6: return "בעוד \(days) ימים"
+        case 7: return "בעוד שבוע"
+        default: return nil
+        }
+    }
+
     /// From TMDB's list of releases: whether it can already be bought or streamed, and if not, from what day.
     /// Here or in America first; other countries only where these say nothing.
     nonisolated static func atHome(_ v: Any?) -> (out: Bool, next: String?) {
@@ -96,7 +113,7 @@ final class Novelty: ObservableObject {
             // What matters is when it can be seen at home, not in the cinemas.
             let home = atHome(d["release_dates"])
             if home.out { return nil }
-            if let text = dateText(home.next) { return "לצפייה בבית מ-\(text)" }
+            if let text = soonText(home.next) { return "לצפייה בבית " + (text == dateText(home.next) ? "מ-\(text)" : text) }
             guard let age = left(d["release_date"]), age > -120 else { return nil }
             return "בקרוב לצפייה בבית"
         }

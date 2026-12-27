@@ -69,7 +69,7 @@ struct HubIntro: View {
                 return
             }
             if !still, let name = IntroSession.movie(for: hub.id),
-               let url = Bundle.main.url(forResource: name, withExtension: "mp4") {
+               let url = Self.wide(hub.id) ?? Bundle.main.url(forResource: name, withExtension: "mp4") {
                 let clip = AVPlayer(url: url)
                 clip.allowsExternalPlayback = false
                 player = clip
@@ -83,6 +83,13 @@ struct HubIntro: View {
             if reduced && player != nil { finish() }
         }
         .onDisappear { player?.pause() }
+    }
+
+    /// An iPad that lies down gets the wide film, as on a television, and not the middle of the phone's.
+    private static func wide(_ id: String) -> URL? {
+        guard Pad.on, let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }).first, w.bounds.width > w.bounds.height else { return nil }
+        let u = Bundle.main.bundleURL.appendingPathComponent("Wide/\(id).mp4")
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
 
     private func finish() {
@@ -109,11 +116,11 @@ private final class IntroSession {
 
     static func movie(for id: String) -> String? {
         switch id {
-        case "netflix": return "Netflix-Folds"
+        case "netflix": return "Netflix-Clean"
         case "apple": return "Apple-TV-Smooth"
         case "hulu": return "Hulu-Originals"
         case "disney": return "Disney-Plus"
-        case "hbo": return "HBO-Max"
+        case "hbo": return "HBO-Original"
         case "paramount": return "Paramount-Plus"
         case "prime": return "Prime-Video"
         case "mgm": return "MGM-Plus"
@@ -130,14 +137,7 @@ private struct IntroPlayback: View {
     var body: some View {
         // A plain button also makes skipping available to VoiceOver.
         Button(action: done) {
-            Group {
-                // They were made for a phone. On an iPad they stand in the middle and fade into the dark at the sides.
-                if Pad.on {
-                    IntroMovie(player: player).aspectRatio(0.72, contentMode: .fit)
-                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
-                                             startPoint: .leading, endPoint: .trailing))
-                } else { IntroMovie(player: player) }
-            }
+            IntroMovie(player: player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
                 .contentShape(Rectangle())

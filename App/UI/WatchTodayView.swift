@@ -929,7 +929,7 @@ private struct DiscoverView: View {
             Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match),
                 places: r.ranked ? Dictionary(r.items.compactMap { c in c.place.map { (c.id, $0) } }) { a, _ in a } : [:],
                 lines: r.shelf == "athome" ? Dictionary(r.items.map { ($0.id, Taste.genreLine($0)) }) { a, _ in a }
-                    : r.shelf == "soon" ? Dictionary(r.items.map { ($0.id, Novelty.dateText($0.date) ?? "בקרוב") }) { a, _ in a } : [:])
+                    : r.shelf == "soon" ? Dictionary(r.items.map { ($0.id, Novelty.soonText($0.date) ?? "בקרוב") }) { a, _ in a } : [:])
         }
         let begun = taste.resume(kind)
         if !begun.isEmpty {

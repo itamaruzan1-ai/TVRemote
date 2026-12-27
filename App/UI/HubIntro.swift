@@ -111,6 +111,8 @@ private final class IntroSession {
         case "netflix": return "Netflix-Folds"
         case "apple": return "Apple-TV-Smooth"
         case "hulu": return "Hulu-Originals"
+        case "disney": return "Disney-Plus"
+        case "hbo": return "HBO-Max"
         default: return nil
         }
     }

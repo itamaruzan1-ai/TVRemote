@@ -23,7 +23,7 @@ actor TopCharts {
     /// The service's name there, and the country whose list is asked for: Israel where there is one.
     static let services: [String: (id: String, country: String)] = [
         "netflix": ("netflix", "il"), "prime": ("prime", "il"), "hbo": ("hbo", "il"), "apple": ("apple", "il"),
-        "disney": ("disney", "us"), "paramount": ("paramount", "us"), "hulu": ("hulu", "us"),
+        "disney": ("disney", "us"), "paramount": ("paramount", "us"), "hulu": ("hulu", "us"), "peacock": ("peacock", "us"),
     ]
 
     private var kept: [String: Chart]

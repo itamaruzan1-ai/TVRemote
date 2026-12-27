@@ -53,12 +53,15 @@ struct Hub: Identifiable {
         return (kind == .movie ? "primary_release_date" : "first_air_date") + ".gte=" + f.string(from: Date().addingTimeInterval(-days * 86400))
     }
 
-    static let all: [Hub] = [netflix, disney, hbo, apple, prime, paramount, hulu, mgm]
+    static let all: [Hub] = [netflix, disney, hbo, apple, prime, paramount, hulu, peacock, mgm]
 
     // MARK: the services
 
     private static var newFilms: Source { .service(since(540, .movie)) }
     private static var newSeries: Source { .service(since(540, .series)) }
+
+    private static let peacockFilms = ["Bridget Jones: Mad About the Boy|2025", "Strung|2026", "The Killer|2024", "Megamind vs. the Doom Syndicate|2024", "Bosco|2024", "Mr. Monk's Last Case: A Monk Movie|2023", "Genie|2023", "Please Don't Destroy: The Treasure of Foggy Mountain|2023", "If You Were the Last|2023", "Shooting Stars|2023", "Praise This|2023", "Sick|2022", "They/Them|2022"]
+    private static let wolf = ["Law & Order: Special Victims Unit|1999", "Chicago Fire|2012", "Chicago P.D.|2014", "Chicago Med|2015", "Law & Order|1990", "Law & Order: Organized Crime|2021", "Law & Order: Criminal Intent|2001", "FBI: International|2021", "FBI: Most Wanted|2020"]
 
     static var netflix: Hub {
         Hub(id: "netflix", title: "Netflix", tint: Color(red: 0.36, green: 0.02, blue: 0.05), movies: [
@@ -419,6 +422,74 @@ struct Hub: Identifiable {
             Shelf("דרמות", .service("with_genres=18")),
             Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
             Shelf("פשע אמיתי ותיעודי", .service("with_genres=99")),
+        ])
+    }
+
+    /// The rows and hubs of Peacock's own pages (peacocktv.com, December 2026), without news, sports and WWE.
+    static var peacock: Hub {
+        Hub(id: "peacock", title: "Peacock", tint: Color(red: 0.13, green: 0.1, blue: 0.3), brands: [
+            Brand(id: "originals", title: "Originals", movies: .titles(peacockFilms), series: .lists("with_networks=3353"), shelves: [
+                .shows("חדשות", .lists("with_networks=3353&sort_by=first_air_date.desc&vote_count.gte=5")),
+                .shows("הפופולריות", .titles(["The Paper|2025", "Love Island USA|2019", "The Miniature Wife|2026", "Ted|2024", "The 'Burbs|2026", "The Traitors|2023", "The Copenhagen Test|2025", "All Her Fault|2025", "Devil in Disguise: John Wayne Gacy|2025", "Twisted Metal|2023", "Bel-Air|2022", "Long Bright River|2025", "Lockerbie: A Search for Truth|2025", "Laid|2024"])),
+                .shows("זכו לשבחים", .titles(["Dr. Death|2021", "Saved by the Bell|2020", "We Are Lady Parts|2021", "Rutherford Falls|2021", "Girls5eva|2021", "Poker Face|2023", "Mrs. Davis|2023"])),
+                .shows("דרמות", .titles(["Ponies|2026", "Those About to Die|2024", "The Tattooist of Auschwitz|2024", "Apples Never Fall|2024", "The Continental: From the World of John Wick|2023", "The Best Man: The Final Chapters|2022", "Leopard Skin|2022", "A Friend of the Family|2022", "The Resort|2022", "The Girl in the Woods|2021"])),
+                .shows("ריאליטי", .lists("with_networks=3353&with_genres=10764")),
+                .shows("קומדיות", .lists("with_networks=3353&with_genres=35&without_genres=16,10764")),
+                .shows("לילדים", .lists("with_networks=3353&with_genres=16")),
+                .shows("סדרות תיעודיות", .lists("with_networks=3353&with_genres=99")),
+                .films("סרטי מקור", .titles(peacockFilms)),
+            ]),
+            Brand(id: "nbc", title: "NBC", series: .lists("with_networks=6&without_genres=10763,10767"), logo: ("network/6", "NBC"), shelves: [
+                .shows("הפופולריות ב-NBC", .titles(["Line of Fire|2026", "The Voice|2011", "Saturday Night Live|1975", "Law & Order: Special Victims Unit|1999", "Newlyweds|2026", "Chicago Fire|2012", "Happy's Place|2024", "St. Denis Medical|2024", "Chicago P.D.|2014", "Law & Order|1990", "The Fall and Rise of Reggie Dinkins|2026", "Chicago Med|2015"])),
+                .shows("קומדיות", .lists("with_networks=6&with_genres=35&without_genres=16,10763,10767&vote_count.gte=40")),
+                .shows("דרמות", .lists("with_networks=6&with_genres=18&without_genres=35,10763,10767&vote_count.gte=40")),
+                .shows("קלאסיקות", .lists("with_networks=6&without_genres=10763,10767&first_air_date.lte=2005-12-31&vote_count.gte=100&sort_by=vote_count.desc")),
+            ]),
+            Brand(id: "bravo", title: "Bravo", series: .lists("with_networks=74"), logo: ("network/74", "Bravo"), shelves: [
+                .shows("The Real Housewives", .titles(["The Real Housewives of New York City|2008", "The Real Housewives of Beverly Hills|2010", "The Real Housewives of Salt Lake City|2020", "The Real Housewives of Potomac|2016", "The Real Housewives of Orange County|2006", "The Real Housewives of Atlanta|2008", "The Real Housewives of New Jersey|2009", "The Real Housewives of Miami|2011", "The Real Housewives of Dubai|2022", "The Real Housewives of Dallas|2016", "The Real Housewives of D.C.|2010"])),
+                .shows("הפופולריות ב-Bravo", .titles(["Below Deck|2013", "Below Deck Mediterranean|2016", "Below Deck Sailing Yacht|2020", "Below Deck Down Under|2022", "Southern Charm|2014", "Married to Medicine|2013", "Southern Hospitality|2022", "Vanderpump Rules|2013", "Summer House|2017", "Top Chef|2006", "Sold on SLC|2025"])),
+            ]),
+            Brand(id: "wolf", title: "Wolf Entertainment", series: .titles(wolf), shelves: [
+                .shows("One Chicago", .titles(["Chicago Fire|2012", "Chicago P.D.|2014", "Chicago Med|2015", "Chicago Justice|2017"])),
+                .shows("חוק וסדר", .titles(["Law & Order|1990", "Law & Order: Special Victims Unit|1999", "Law & Order: Criminal Intent|2001", "Law & Order: Organized Crime|2021"])),
+                .shows("FBI", .titles(["FBI: Most Wanted|2020", "FBI: International|2021"])),
+            ]),
+            Brand(id: "telemundo", title: "Telemundo", series: .titles(["El señor de los cielos|2013", "Yo soy Betty, la fea|1999", "Pasión de gavilanes|2003", "Sin senos sí hay paraíso|2016", "La Doña|2016", "Al otro lado del muro|2018", "Tierra de reyes|2014", "Una maid en Manhattan|2011", "Santa Diabla|2013", "En otra piel|2014", "El Barón|2019", "Enemigo íntimo|2018", "Velvet Colección|2017", "Velvet|2014"]), shelves: []),
+        ], movies: [
+            Shelf("חדשים", newFilms),
+            Shelf("סרטי מקור", .titles(peacockFilms)),
+            Shelf("DreamWorks", .service("with_companies=521")),
+            Shelf("Universal Pictures", .service("with_companies=33")),
+            Shelf("Focus Features", .service("with_companies=10146")),
+            Shelf("Blumhouse", .service("with_companies=3172")),
+            Shelf("הארי פוטר", .sagas(["Harry Potter Collection"])),
+            Shelf("אקשן והרפתקאות", .service("with_genres=28|12")),
+            Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
+            Shelf("דרמות", .service("with_genres=18")),
+            Shelf("סרטי אימה", .service("with_genres=27")),
+            Shelf("מותחנים", .service("with_genres=53")),
+            Shelf("מדע בדיוני ופנטזיה", .service("with_genres=878|14")),
+            Shelf("לכל המשפחה", .service("with_genres=10751")),
+            Shelf("קומדיות רומנטיות", .service("with_genres=35,10749")),
+            Shelf("תיעודיים", .service("with_genres=99")),
+            Shelf("שנות ה-80", .service("primary_release_date.gte=1980-01-01&primary_release_date.lte=1989-12-31")),
+            Shelf("שנות ה-90", .service("primary_release_date.gte=1990-01-01&primary_release_date.lte=1999-12-31")),
+        ], series: [
+            Shelf("חדשות", newSeries),
+            Shelf("Peacock Originals", .lists("with_networks=3353")),
+            Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
+            Shelf("דרמות", .service("with_genres=18")),
+            Shelf("ריאליטי", .service("with_genres=10764")),
+            Shelf("מדע בדיוני ופנטזיה", .service("with_genres=10765")),
+            Shelf("פשע אמיתי", .service("with_genres=99,80")),
+            Shelf("העולם של דיק וולף", .titles(wolf)),
+            Shelf("סדרות פשע", .service("with_genres=80&without_genres=99")),
+            Shelf("שנות ה-90", .service("first_air_date.gte=1990-01-01&first_air_date.lte=1999-12-31")),
+            Shelf("בישול", .titles(["Top Chef|2006", "Baking It|2021", "Hell's Kitchen|2005", "Kitchen Nightmares|2007", "Top Chef Masters|2009"])),
+            Shelf("שעשועונים", .titles(["The Traitors|2023", "The Voice|2011", "American Ninja Warrior|2009", "Deal or No Deal|2005", "America's Got Talent|2006", "The Wall|2016", "Password|2022", "Jeopardy!|1984", "Wheel of Fortune|1983"])),
+            Shelf("תוכניות אירוח", .titles(["The Tonight Show Starring Jimmy Fallon|2014", "Late Night with Seth Meyers|2014", "The Amber Ruffin Show|2020", "Hart to Heart|2021", "The Dick Cavett Show|1968"])),
+            Shelf("לכל המשפחה", .service("with_genres=10751")),
+            Shelf("בריטיות", .service("with_origin_country=GB")),
         ])
     }
 

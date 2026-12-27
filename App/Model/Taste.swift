@@ -97,7 +97,7 @@ enum Shelves {
         ("buzz", "מדוברים בישראל עכשיו"), ("wish", "אקשן, הרפתקה ונוסטלגיה"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
-        ("again", "לצפות שוב"), ("hulu", "Hulu"), ("genres", "ז׳אנרים לפי הטעם שלך"),
+        ("again", "לצפות שוב"), ("hulu", "Hulu"), ("peacock", "Peacock"), ("genres", "ז׳אנרים לפי הטעם שלך"),
     ]
     static let orderKey = "shelfOrder", hiddenKey = "shelfHidden"
 
@@ -611,6 +611,7 @@ final class Taste: ObservableObject {
         "mgm": .init(title: "MGM+", ids: [34], names: ["mgm+", "mgm plus"]),
         "paramount": .init(title: "Paramount+", ids: [2303], names: ["paramount+", "paramount plus", "paramount plus premium", "paramount plus essential"]),
         "hulu": .init(title: "Hulu", ids: [15], names: ["hulu"]),
+        "peacock": .init(title: "Peacock", ids: [386, 387], names: ["peacock premium", "peacock premium plus"]),
     ]
     private var providers: [WatchKind: [(id: Int, name: String, logo: String?)]] = [:]
 
@@ -885,7 +886,7 @@ final class Taste: ObservableObject {
             list("gems", "פנינים נסתרות", kind == .movie
                  ? "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6"
                  : "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8"),
-            service("hulu"),
+            service("hulu"), service("peacock"),
         ]
         plans += genres.map { list("g\($0.0)", $0.1, "with_genres=\($0.0)&sort_by=popularity.desc&" + floor) }
         // Asked for by name: here every day.
@@ -1116,7 +1117,7 @@ final class Taste: ObservableObject {
 
     /// The services' own channels: a new show stands there days before the lists of what is offered know it.
     nonisolated private static let ownNetworks = ["netflix": "213", "disney": "2739", "hbo": "49|3186", "apple": "2552", "prime": "1024",
-                                                  "paramount": "4330", "hulu": "453|88", "mgm": "6219|922"]
+                                                  "paramount": "4330", "hulu": "453|88", "mgm": "6219|922", "peacock": "3353"]
 
     /// The ten hottest titles of a service today. TMDB's "popular" alone keeps the great old shows on top for years;
     /// here what is looked at today counts most, then what is on now, and only then how popular it is.

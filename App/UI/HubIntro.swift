@@ -13,6 +13,7 @@ final class HubMarks: ObservableObject {
         "netflix": ("network/213", "Netflix"), "disney": ("network/2739", "Disney"), "hbo": ("network/3186", "HBO"),
         "apple": ("network/2552", "Apple"), "prime": ("network/1024", "Prime"), "paramount": ("network/4330", "Paramount"),
         "hulu": ("network/453", "Hulu"), "mgm": ("network/6219", "MGM"),
+        "peacock": ("network/3353", "Peacock"),
     ]
 
     func load() async {
@@ -116,6 +117,7 @@ private final class IntroSession {
         case "paramount": return "Paramount-Plus"
         case "prime": return "Prime-Video"
         case "mgm": return "MGM-Plus"
+        case "peacock": return "Peacock"
         default: return nil
         }
     }

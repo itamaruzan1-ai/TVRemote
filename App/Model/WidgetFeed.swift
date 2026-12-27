@@ -121,8 +121,8 @@ final class WidgetFeed {
         return all.first { $0.type == p[0] && $0.tmdb == id }.map(match)
     }
 
-    /// tvremote://play/series/123?t=שם&y=2012&p=/poster.jpg&s=2&e=5, from Popcorn on this phone: what to start, and which episode.
-    static func ordered(from url: URL) -> (match: MediaMatch, episode: Episode?)? {
+    /// tvremote://play/series/123?t=שם&y=2012&p=/poster.jpg&s=2&e=5&at=930, from Popcorn on this phone: what to start, which episode, and from which second.
+    static func ordered(from url: URL) -> (match: MediaMatch, episode: Episode?, at: Double?)? {
         guard url.scheme == "tvremote", url.host() == "play" else { return nil }
         let p = url.pathComponents.filter { $0 != "/" }
         guard p.count == 2, ["movie", "series"].contains(p[0]), let id = Int(p[1]), id > 0 else { return nil }
@@ -131,7 +131,7 @@ final class WidgetFeed {
         let poster = value("p").flatMap { $0.range(of: #"^/[A-Za-z0-9]+\.jpg$"#, options: .regularExpression) == nil ? nil : URL(string: "https://image.tmdb.org/t/p/w342\($0)") }
         let m = MediaMatch(title: String((value("t") ?? "").prefix(120)), year: value("y"), type: p[0], tmdb: id, imdb: nil, poster: poster, overview: nil)
         let e = value("s").flatMap(Int.init).flatMap { s in value("e").flatMap(Int.init).map { Episode(season: s, number: $0) } }
-        return (m, p[0] == "series" ? e : nil)
+        return (m, p[0] == "series" ? e : nil, value("at").flatMap(Double.init).flatMap { $0 > 0 && $0 < 40_000 ? $0 : nil })
     }
 
     // MARK: tonight

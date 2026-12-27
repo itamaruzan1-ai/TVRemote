@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The page of one title, opened from the home screen.
 struct TitleSheet: View {
-    struct Order { let episode: Episode? }
+    struct Order { let episode: Episode?; var at: Double? }
 
     let match: MediaMatch
     var order: Order?           // to start without another tap
@@ -20,7 +20,7 @@ struct TitleSheet: View {
             guard let order else { return }
             try? await Task.sleep(nanoseconds: 500_000_000)
             // As with every start: it asks first when something else is on.
-            if !Task.isCancelled && flow.showing == nil { flow.ask(match, episode: order.episode) }
+            if !Task.isCancelled && flow.showing == nil { flow.ask(match, episode: order.episode, at: order.at) }
         }
         .preferredColorScheme(.dark)
     }

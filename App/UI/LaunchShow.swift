@@ -15,17 +15,19 @@ final class PlayFlow: ObservableObject {
     @Published private(set) var finished = 0        // grows when a title was started and the show is over
     private(set) var lastStarted: MediaMatch?
     private var run = 0
+    private var at: Double?                         // to go on from there, when it was begun on the phone
 
     /// `always`: also when nothing would be interrupted (a poster tap is easy to make by mistake).
-    func ask(_ m: MediaMatch, episode: Episode? = nil, always: Bool = false) {
+    func ask(_ m: MediaMatch, episode: Episode? = nil, always: Bool = false, at: Double? = nil) {
         self.episode = episode
+        self.at = at
         if NowPlaying.shared.item == nil && !always { start(m) } else { asking = m }
     }
 
     func start(_ m: MediaMatch) {
         run += 1
         let mine = run
-        let episode = self.episode
+        let episode = self.episode, at = self.at
         phase = .working
         note = nil
         setShowing(m)
@@ -63,6 +65,14 @@ final class PlayFlow: ObservableObject {
                 Task {
                     let np = NowPlaying.shared
                     await np.refresh(remote: RemoteSession.shared)
+                    if let at {
+                        // The length is known only a little after the picture; before that there is nowhere to jump.
+                        for _ in 0..<12 {
+                            if let p = np.playback, p.duration > at + 30, np.item?.key != before || before == nil { await np.seek(to: at, remote: RemoteSession.shared); break }
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            await np.refresh(remote: RemoteSession.shared)
+                        }
+                    }
                     // Nuvio chose the episode; what the remote remembered may be older. The series is known
                     // for certain here, not guessed from its name.
                     if m.type == "series", let id = m.tmdb, let now = np.item, now.key != before,

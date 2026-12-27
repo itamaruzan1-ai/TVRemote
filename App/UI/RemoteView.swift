@@ -27,7 +27,7 @@ struct RemoteView: View {
     private func opened(_ url: URL) {
         let asked = WidgetFeed.ordered(from: url)
         let title = asked?.match ?? WidgetFeed.shared.title(from: url)
-        order = asked.map { .init(episode: $0.episode) }
+        order = asked.map { .init(episode: $0.episode, at: $0.at) }
         guard title != nil || url.host() == "search" else { return }
         let wait = covered ? 0.6 : 0.3          // another page may be open; it has to leave first
         showSettings = false

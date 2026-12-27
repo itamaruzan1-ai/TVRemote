@@ -21,45 +21,33 @@ struct Shimmer: View {
     }
 }
 
-/// The title as its own logo, only when there is one in Hebrew. Otherwise the Hebrew name, as text.
+/// The title's own logo, small in the corner of its picture, only when there is one in Hebrew.
+/// The name itself is always written on the page, so nothing stands here while it loads or when there is none.
 struct TitleLogo: View {
     struct Art: Equatable {
         let path: String
     }
 
-    let title: String
     let art: Art?
-    /// Until it is known whether there is a logo, nothing is written, so text never flashes first.
-    let decided: Bool
 
     @State private var image: UIImage?
-    @State private var failed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        ZStack {
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 290, maxHeight: 112, alignment: .bottomLeading)
-                    .shadow(color: .black.opacity(0.55), radius: 8, y: 2)
-                    .accessibilityLabel(title)
+                    .frame(maxWidth: 142, maxHeight: 58, alignment: .bottomTrailing)
+                    .shadow(color: .black.opacity(0.6), radius: 7, y: 2)
                     .transition(.opacity)
-            } else if failed || (decided && art == nil) {
-                Text(title).font(.title.bold()).lineLimit(3).minimumScaleFactor(0.7)
-                    .shadow(color: .black.opacity(0.6), radius: 6, y: 1)
-                    .transition(.opacity)
-            } else {
-                Shimmer(corner: 14).frame(width: 190, height: 56).transition(.opacity)
             }
         }
+        .accessibilityHidden(true)
         .task(id: art) {
             guard let art, image == nil else { return }
             let i = await Self.load(art.path)
-            withAnimation(.easeOut(duration: 0.25)) {
-                image = i
-                failed = i == nil
-            }
+            withAnimation(.easeOut(duration: 0.3)) { image = i }
         }
     }
 

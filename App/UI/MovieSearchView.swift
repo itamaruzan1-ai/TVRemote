@@ -352,7 +352,6 @@ struct TitlePage: View {
     @State private var genres = ""
     @State private var loaded = false
     @State private var logo: TitleLogo.Art?
-    @State private var detailsIn = false        // they came, or failed to
     @State private var trailer: Trailer?
     @State private var showTrailer = false
     @ObservedObject private var taste = Taste.shared
@@ -365,6 +364,13 @@ struct TitlePage: View {
             VStack(alignment: .leading, spacing: 14) {
                 hero
                 VStack(alignment: .leading, spacing: 14) {
+                Text(match.title)
+                    .font(.title.bold())
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, -8)           // the facts belong to it
                 HStack(spacing: 8) {
                     if rating > 0 {
                         Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow)
@@ -488,8 +494,9 @@ struct TitlePage: View {
                         .shadow(radius: 10)
                         .opacity(posterVisible ? 1 : 0)
                         .spot(posterSpot ?? "title.other")
-                    TitleLogo(title: match.title, art: logo, decided: detailsIn || match.tmdb == nil)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TitleLogo(art: logo)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.bottom, 8)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 6)
@@ -597,7 +604,6 @@ struct TitlePage: View {
         let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
         logo = TitleLogo.pick(details?["images"])
         TitleLogo.remember(logo, for: match)
-        detailsIn = true
         guard let d = details else { return }
         withAnimation(.easeOut(duration: 0.3)) {
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }

@@ -115,6 +115,7 @@ private final class IntroSession {
         case "hbo": return "HBO-Max"
         case "paramount": return "Paramount-Plus"
         case "prime": return "Prime-Video"
+        case "mgm": return "MGM-Plus"
         default: return nil
         }
     }

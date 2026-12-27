@@ -13,6 +13,8 @@ struct Candidate: Identifiable, Hashable {
     let original: String
     /// Hebrew, or made in Israel: some Israeli shows are listed under another language.
     let isIsraeli: Bool
+    let date: String            // the first day, "2027-01-06"
+    let backdrop: String?
     var reason: String?
     var place: Int?             // in a ranking
 
@@ -30,6 +32,8 @@ struct Candidate: Identifiable, Hashable {
         match = MediaMatch(title: title, year: year.isEmpty ? nil : year, type: k == "tv" ? "series" : "movie",
                            tmdb: tmdb, imdb: nil, poster: URL(string: "https://image.tmdb.org/t/p/w342\(poster)"),
                            overview: d["overview"] as? String)
+        self.date = date
+        backdrop = d["backdrop_path"] as? String
         genres = d["genre_ids"] as? [Int] ?? (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
         language = d["original_language"] as? String ?? ""
         rating = d["vote_average"] as? Double ?? 0
@@ -93,11 +97,11 @@ enum Genre {
 /// The shelves of the discovery page, in the order and choice of the user.
 enum Shelves {
     static let all: [(id: String, title: String)] = [
-        ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("top10", "10 המובילים בנטפליקס ישראל"),
+        ("continue", "המשך צפייה"), ("mine", "הרשימה שלי"), ("you", "נראה לנו שאלה יקלעו לטעמך"), ("like", "כי ראית / כי אהבת"), ("athome", "חדשים לצפייה בבית / פרקים חדשים"), ("soon", "בקרוב"), ("top10", "10 המובילים בנטפליקס ישראל"),
         ("buzz", "מדוברים בישראל עכשיו"), ("wish", "אקשן, הרפתקה ונוסטלגיה"), ("moods", "מדפים שמתחלפים כל יום"), ("netflix", "Netflix"), ("apple", "Apple TV"),
         ("he", "ישראלי"), ("hbo", "HBO Max"), ("fresh", "חדשים"), ("disney", "Disney+"), ("mgm", "MGM+"),
         ("best", "הטובים בכל הזמנים"), ("prime", "Prime Video"), ("paramount", "Paramount+"), ("gems", "פנינים נסתרות"),
-        ("again", "לצפות שוב"), ("hulu", "Hulu"), ("peacock", "Peacock"), ("genres", "ז׳אנרים לפי הטעם שלך"),
+        ("watched", "נצפו לאחרונה"), ("again", "לצפות שוב"), ("hulu", "Hulu"), ("peacock", "Peacock"), ("genres", "ז׳אנרים לפי הטעם שלך"),
     ]
     static let orderKey = "shelfOrder", hiddenKey = "shelfHidden"
 
@@ -718,7 +722,16 @@ final class Taste: ObservableObject {
             plans = brand.shelves.filter { ($0.kind ?? kind) == kind } + brand.shelves.filter { ($0.kind ?? kind) != kind }
         } else {
             popular = await Self.twoPages(k, full(offer))
-            plans = h.shelves(kind)
+            // As in the services' own apps: what is new there, then what is best there, and the rest after them.
+            func isNew(_ s: Hub.Shelf) -> Bool {
+                guard case .service(let q) = s.source else { return false }
+                return !q.contains("&") && (q.hasPrefix("primary_release_date.gte=") || q.hasPrefix("first_air_date.gte="))
+            }
+            let mine = h.shelves(kind), name = Self.ltr(h.title)
+            plans = mine.filter(isNew).map { ["חדשים", "חדשות"].contains($0.title) ? Hub.Shelf("\($0.title) ב-\(name)", $0.source) : $0 }
+                + [Hub.Shelf(kind == .movie ? "סרטים מעולים ב-\(name)" : "סדרות מעולות ב-\(name)",
+                             .service("sort_by=vote_average.desc&vote_count.gte=\(kind == .movie ? 1500 : 400)"))]
+                + mine.filter { !isNew($0) }
             let ten = h.id == "netflix" ? await Self.netflixIsrael(kind)
                 : await Self.official(h.id, kind)
             let what = kind == .movie ? ("הסרטים המובילים", "הסרטים החמים") : ("הסדרות המובילות", "הסדרות החמות")
@@ -876,7 +889,14 @@ final class Taste: ObservableObject {
         }
         func list(_ id: String, _ title: String, _ query: String) -> Plan? { Plan(id: id, title: title, logo: nil, query: query) }
         let fresh = WatchFilter.fresh.queries.first { $0.0 == k }?.1 ?? ""
+        let day = { (n: Double) in String(Hub.since(-n, kind).split(separator: "=").last ?? "") }
         var plans: [Plan?] = [
+            kind == .movie
+                ? list("athome", "חדשים לצפייה בבית", "region=US&with_release_type=4&release_date.gte=\(day(-75))&release_date.lte=\(day(0))&vote_count.gte=20&sort_by=popularity.desc")
+                : list("athome", "פרקים חדשים השבוע", "air_date.gte=\(day(-7))&air_date.lte=\(day(0))&without_genres=10763,10764,10766,10767&vote_count.gte=40&sort_by=popularity.desc"),
+            list("soon", "בקרוב", kind == .movie
+                 ? "primary_release_date.gte=\(day(1))&primary_release_date.lte=\(day(210))&sort_by=popularity.desc"
+                 : "first_air_date.gte=\(day(1))&first_air_date.lte=\(day(210))&sort_by=popularity.desc"),
             list("top10", kind == .movie ? "10 הסרטים המובילים בנטפליקס ישראל" : "10 הסדרות המובילות בנטפליקס ישראל", ""),
             kind == .movie ? list("buzz", "מדוברים בישראל עכשיו", "") : nil,
             service("netflix"), service("apple"), list("he", "ישראלי", ""),
@@ -892,9 +912,9 @@ final class Taste: ObservableObject {
         // Asked for by name: here every day.
         plans += Self.wishes(kind).enumerated().map { list("wish\($0.offset)", $0.element.0, $0.element.1) }
         // Four moods a day, others tomorrow.
-        let moods = Self.moods(kind), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let moods = Self.moods(kind), number = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         plans += (0..<4).map { i in
-            let m = moods[(day * 4 + i) % moods.count]
+            let m = moods[(number * 4 + i) % moods.count]
             return list("mood\(i)", m.0, m.1)
         }
         func shelf(_ id: String) -> String {
@@ -959,7 +979,8 @@ final class Taste: ObservableObject {
             var mine = Set<String>()
             // Israeli titles have a page of their own; these shelves are of the rest of the world.
             let world = ["wish", "moods"].contains(shelf(id))
-            let left = items.filter { !(world && $0.isIsraeli) && !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
+            let today = day(0)
+            let left = items.filter { (id != "soon" || $0.date > today) && (id != "athome" || $0.backdrop != nil) && !(world && $0.isIsraeli) && !skip.contains($0.id) && !used.contains($0.id) && mine.insert($0.id).inserted }.prefix(18)
             guard left.count >= 4 else { return nil }
             used.formUnion(left.map(\.id))
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))
@@ -1075,6 +1096,70 @@ final class Taste: ObservableObject {
             ("סדרות בריטיות", "with_origin_country=GB&without_genres=16,10767,10763,10764" + s),
             ("יקרה או לא יקרה?", "with_keywords=9840&without_genres=16" + s),
         ]
+    }
+
+    /// The icon of the first of our services among these.
+    func mark(_ offers: [Novelty.Offer], _ kind: WatchKind) async -> URL? {
+        guard !offers.isEmpty else { return nil }
+        await loadProviders(kind)
+        for o in offers {
+            if let s = Self.services.values.first(where: { $0.ids.contains(o.id) || $0.names.contains(o.name) }) { return lookup(s, kind).logo }
+        }
+        return nil
+    }
+
+    /// Begun and not finished, the latest first, and after them what was only opened. With the episode, where it is known.
+    func resume(_ kind: WatchKind) -> [(match: MediaMatch, line: String)] {
+        let since = Date().addingTimeInterval(-150 * 86400)
+        let begun = Watched.shared.entries.values
+            .filter { $0.match.type == kind.rawValue && $0.minutes >= 3 && $0.last > since && (kind == .series || ($0.seen["m"] ?? 0) < 0.88) }
+            .sorted { $0.last > $1.last }.map(\.match)
+        let done = Set(entries.filter { $0.vote == .disliked || $0.vote == .skip || (kind == .movie && ($0.vote == .seen || $0.vote == .liked)) }.map(\.id)
+                       + Watched.shared.entries.filter { kind == .movie && $0.value.finished > 0 && ($0.value.seen["m"] ?? 0) >= 0.88 }.map(\.key))
+        var once = Set<String>()
+        return (begun + RecentTitles.shared.items.filter { $0.type == kind.rawValue })
+            .filter { $0.tmdb != nil && !done.contains($0.id) && once.insert($0.id).inserted }.prefix(20)
+            .map { m -> (match: MediaMatch, line: String) in
+                let last: Episode? = kind == .series ? Episodes.last(show: m.tmdb ?? 0) : nil
+                return (match: m, line: last?.label ?? m.year ?? "")
+            }
+    }
+
+    /// Finished on the TV, or marked here as seen, the latest first.
+    func watchedLately(_ kind: WatchKind) -> [MediaMatch] {
+        let onTV = Watched.shared.entries.values.filter { $0.match.type == kind.rawValue && $0.finished > 0 }.map { ($0.match, $0.last) }
+        let marked = entries.filter { $0.match.type == kind.rawValue && [.seen, .liked].contains($0.vote) }.map { ($0.match, $0.date) }
+        var once = Set<String>()
+        return (onTV + marked).sorted { $0.1 > $1.1 }.map(\.0).filter { once.insert($0.id).inserted }.prefix(20).map { $0 }
+    }
+
+    /// A picture for every category, each from another title.
+    func covers(_ kind: WatchKind) async -> [String: URL] {
+        if let k = coversKept[kind], Date().timeIntervalSince(k.date) < 72 * 3600 { return k.urls }
+        var found: [WatchFilter: [Candidate]] = [:]
+        await withTaskGroup(of: (WatchFilter, [Candidate]).self) { group in
+            for f in WatchFilter.allCases where f != .all {
+                guard let q = f.queries.first(where: { $0.0 == kind.tmdb })?.1 else { continue }
+                group.addTask { (f, await Self.discover(kind.tmdb, q)) }
+            }
+            for await (f, list) in group { found[f] = list.filter { $0.backdrop != nil } }
+        }
+        var taken = Set<String>(), urls: [String: URL] = [:]
+        for f in WatchFilter.allCases {
+            guard let list = found[f], let c = list.first(where: { !taken.contains($0.id) }) ?? list.first, let path = c.backdrop else { continue }
+            taken.insert(c.id)
+            urls[f.rawValue] = URL(string: "https://image.tmdb.org/t/p/w780\(path)")
+        }
+        if urls.count > 10 { coversKept[kind] = (Date(), urls) }
+        return urls
+    }
+    private var coversKept: [WatchKind: (date: Date, urls: [String: URL])] = [:]
+
+    static func genreLine(_ c: Candidate) -> String {
+        let names: [Int: String] = [35: "קומדיה", 28: "אקשן", 53: "מתח", 18: "דרמה", 878: "מדע בדיוני", 16: "אנימציה", 27: "אימה", 80: "פשע", 12: "הרפתקאות",
+                                    10749: "רומנטי", 14: "פנטזיה", 10751: "משפחה", 9648: "מסתורין", 36: "היסטוריה", 10752: "מלחמה", 99: "דוקומנטרי", 10402: "מוזיקה"]
+        var once = Set<Int>()
+        return Genre.common(c.genres).filter { once.insert($0).inserted }.compactMap { names[$0] }.prefix(3).joined(separator: " · ")
     }
 
     /// Finished some time ago, or liked: worth another evening. The longest ago first.

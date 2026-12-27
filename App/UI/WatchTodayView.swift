@@ -389,10 +389,11 @@ private struct SearchPage: View {
 private struct NewLabel: View {
     let id: String
     let size: CGFloat
+    var text: String?
     @ObservedObject private var novelty = Novelty.shared
 
     var body: some View {
-        if let text = novelty.labels[id] {
+        if let text = text ?? novelty.labels[id] {
             Text(text)
                 .font(.system(size: size, weight: .bold))
                 .foregroundStyle(.white)
@@ -409,6 +410,9 @@ private struct PosterTile: View {
     let spot: String
     let width: CGFloat?
     var caption: String?
+    var marked = false              // with the icon of its service
+    var mark: URL?
+    var label: String?              // "6 בינואר"
     let open: () -> Void
     let play: () -> Void
     @ObservedObject private var taste = Taste.shared
@@ -425,7 +429,8 @@ private struct PosterTile: View {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
                     .overlay { Poster(url: match.poster, points: 115) }
-                    .overlay(alignment: .bottom) { NewLabel(id: match.id, size: 11) }
+                    .overlay(alignment: .bottom) { NewLabel(id: match.id, size: 11, text: label) }
+                    .overlay(alignment: .topLeading) { if marked { ServiceMark(match: match, known: mark) } }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .spot(spot)
                 VStack(alignment: .leading, spacing: 1) {
@@ -457,6 +462,8 @@ private struct RailRow: View {
     var badge: String?
     var symbol: String?
     var places: [String: Int] = [:]
+    var marked = false
+    var labels: [String: String] = [:]
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
@@ -503,7 +510,7 @@ private struct RailRow: View {
     }
 
     private func tile(_ m: MediaMatch) -> some View {
-        PosterTile(match: m, spot: id + m.id, width: 116, open: { open(m, id + m.id) }, play: { play(m) })
+        PosterTile(match: m, spot: id + m.id, width: 116, marked: marked, mark: logo, label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
     }
 }
 
@@ -730,7 +737,7 @@ private struct DiscoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            chips.padding(.vertical, 8)
+            if !home { chips.padding(.vertical, 8).transition(.opacity) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     Showcase(title: home ? (kind == .movie ? "10 הסרטים המובילים היום" : "10 הסדרות המובילות היום") : filter == .israeli && kind == .series ? "חמים עכשיו" : "\(filter.emoji) \(filter.title) – המובילים",
@@ -740,6 +747,10 @@ private struct DiscoverView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("שירותי הסטרימינג").font(.title3.bold()).padding(.horizontal, 20)
                             ServiceRow(kind: kind, chosen: $hub)
+                        }
+                        GenreCards(kind: kind, filters: WatchFilter.arranged(order: order, hidden: hiddenFilters).filter { $0 != .all },
+                                   arrange: { arranging = true }) { f in
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { choose(f) }
                         }
                         shelves
                     }
@@ -900,13 +911,19 @@ private struct DiscoverView: View {
             .padding(.horizontal, 20)
         }
         ForEach(rows(mine)) { r in
-            rail(r.id, r.title, r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places)
+            if r.shelf == "continue" || r.shelf == "athome" {
+                WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "") }, big: r.shelf == "athome", open: open, play: play)
+            } else {
+                RailRow(id: r.id, title: r.title, items: r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places,
+                        marked: !["soon", "watched"].contains(r.shelf), labels: r.shelf == "soon" ? r.lines : [:], open: open, play: play)
+            }
         }
     }
 
     private struct Row: Identifiable {
         let id: String, shelf: String, title: String, logo: URL?, items: [MediaMatch]
         var places: [String: Int] = [:]
+        var lines: [String: String] = [:]       // under a wide picture, or the date of what is coming
     }
 
     /// The shelves from the net and the ones of the phone itself, in the chosen order.
@@ -914,8 +931,17 @@ private struct DiscoverView: View {
         let order = Shelves.order, off = Shelves.hidden
         var out = taste.rails.map { r in
             Row(id: r.id, shelf: r.shelf, title: r.title, logo: r.logo, items: r.items.map(\.match),
-                places: r.ranked ? Dictionary(r.items.compactMap { c in c.place.map { (c.id, $0) } }) { a, _ in a } : [:])
+                places: r.ranked ? Dictionary(r.items.compactMap { c in c.place.map { (c.id, $0) } }) { a, _ in a } : [:],
+                lines: r.shelf == "athome" ? Dictionary(r.items.map { ($0.id, Taste.genreLine($0)) }) { a, _ in a }
+                    : r.shelf == "soon" ? Dictionary(r.items.compactMap { c in Novelty.dateText(c.date).map { (c.id, $0) } }) { a, _ in a } : [:])
         }
+        let begun = taste.resume(kind)
+        if !begun.isEmpty {
+            out.append(Row(id: "continue" + kind.rawValue, shelf: "continue", title: "המשך צפייה", logo: nil, items: begun.map(\.match),
+                           lines: Dictionary(begun.map { ($0.match.id, $0.line) }) { a, _ in a }))
+        }
+        let seen = taste.watchedLately(kind)
+        if seen.count >= 3 { out.append(Row(id: "watched" + kind.rawValue, shelf: "watched", title: "נצפו לאחרונה", logo: nil, items: seen)) }
         if !mine.isEmpty { out.append(Row(id: "mine", shelf: "mine", title: "הרשימה שלי", logo: nil, items: mine)) }
         let again = taste.again(kind)
         if again.count >= 4 { out.append(Row(id: "again" + kind.rawValue, shelf: "again", title: "לצפות שוב", logo: nil, items: again)) }
@@ -1037,6 +1063,7 @@ private struct Showcase: View {
         let m = c.match, saved = taste.vote(for: m) == .want
         return VStack(spacing: 12) {
             VStack(spacing: 5) {
+                NewsLine(match: m)
                 Text(m.title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 HStack(spacing: 8) {
                     if c.votes > 20 {

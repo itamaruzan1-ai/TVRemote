@@ -364,6 +364,7 @@ struct TitlePage: View {
             VStack(alignment: .leading, spacing: 14) {
                 hero
                 VStack(alignment: .leading, spacing: 14) {
+                NewsLine(match: match).padding(.bottom, -10)
                 Text(match.title)
                     .font(.title.bold())
                     .lineLimit(2)

@@ -2,7 +2,7 @@ import Foundation
 
 /// The top tens the streaming services publish themselves, from the Streaming Availability API (movieofthenight.com).
 /// The owner's free key is built in, by his choice; another one can be typed in the settings.
-/// A free key allows 1,000 questions a month, so each list is asked for once a day.
+/// A free key allows 1,000 questions a month, and three apps share it, so each list is asked for once in two days.
 actor TopCharts {
     static let shared = TopCharts()
     static let keyName = "topChartsKey"
@@ -37,8 +37,8 @@ actor TopCharts {
     func chart(_ hub: String, movies: Bool, again: Bool = false) async -> Chart? {
         guard let s = Self.services[hub], !Self.key.isEmpty else { return nil }
         let name = hub + (movies ? "|movie" : "|series")
-        // A list holds for a day; after a failure, an hour passes before asking again.
-        if !again, let k = kept[name], Date().timeIntervalSince(k.date) < (k.trouble == nil ? 22 : 1) * 3600 { return k }
+        // A list holds for two days; after a failure, an hour passes before asking again.
+        if !again, let k = kept[name], Date().timeIntervalSince(k.date) < (k.trouble == nil ? 46 : 1) * 3600 { return k }
         if let r = running[name] { return await r.value }
         let work = Task { await Self.fetch(s.id, s.country, movies: movies) }
         running[name] = work
@@ -49,6 +49,16 @@ actor TopCharts {
         kept[name] = got
         if let d = try? JSONEncoder().encode(kept) { UserDefaults.standard.set(d, forKey: Self.store) }
         return got
+    }
+
+    /// The best place of a title in the rankings that are here anyway.
+    func place(of tmdb: Int, movies: Bool) -> (hub: String, place: Int)? {
+        let end = movies ? "|movie" : "|series"
+        return kept.compactMap { name, chart -> (hub: String, place: Int)? in
+            guard name.hasSuffix(end), Date().timeIntervalSince(chart.date) < 4 * 86400, let e = chart.items.first(where: { $0.tmdb == tmdb }) else { return nil }
+            return (String(name.dropLast(end.count)), e.place)
+        }
+        .min { ($0.place, $0.hub) < ($1.place, $1.hub) }
     }
 
     /// With another key everything is asked anew.

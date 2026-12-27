@@ -14,6 +14,7 @@ struct RemoteView: View {
     @State private var showMovieSearch = false
     @State private var showWatchToday = false
     @State private var fromWidget: MediaMatch?
+    @State private var order: TitleSheet.Order?         // Popcorn asked to start it at once
     @State private var editing = false
     @State private var pairTarget: TVDevice?
     @ObservedObject private var nowPlaying = NowPlaying.shared
@@ -24,7 +25,9 @@ struct RemoteView: View {
     private var recordingBusy: Bool { maintenance.recording || maintenance.fetchingVideo }
     /// A poster or the search key of the home screen widget.
     private func opened(_ url: URL) {
-        let title = WidgetFeed.shared.title(from: url)
+        let asked = WidgetFeed.ordered(from: url)
+        let title = asked?.match ?? WidgetFeed.shared.title(from: url)
+        order = asked.map { .init(episode: $0.episode) }
         guard title != nil || url.host() == "search" else { return }
         let wait = covered ? 0.6 : 0.3          // another page may be open; it has to leave first
         showSettings = false
@@ -159,7 +162,7 @@ struct RemoteView: View {
         .onChange(of: nowPlaying.playback) { _, _ in NowPlayingCenter.shared.update(nowPlaying.item) }
         .sheet(isPresented: $showMovieSearch) { MovieSearchView() }
         .sheet(isPresented: $showWatchToday) { WatchTodayView() }
-        .sheet(item: $fromWidget) { TitleSheet(match: $0) }
+        .sheet(item: $fromWidget) { TitleSheet(match: $0, order: order) }
         .onOpenURL { opened($0) }
         .task(id: phase) { await feedWidgets() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }

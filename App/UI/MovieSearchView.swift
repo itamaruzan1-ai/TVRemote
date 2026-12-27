@@ -402,6 +402,7 @@ struct TitlePage: View {
                     .transition(.opacity)
                 }
                 }
+                .frame(maxWidth: Pad.on ? 860 : .infinity, alignment: .leading)     // long lines are hard to read
                 .padding(.horizontal, 20)
             }
             .padding(.bottom, 36)
@@ -457,6 +458,7 @@ struct TitlePage: View {
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
             }
+            .frame(maxWidth: Pad.on ? 620 : .infinity)
             .padding(.horizontal, 20)
             .padding(.top, 4)
             .padding(.bottom, 10)
@@ -481,7 +483,7 @@ struct TitlePage: View {
             .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
             .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
             .frame(maxWidth: .infinity)
-            .frame(height: 235)
+            .frame(height: Pad.on ? 440 : 235)
             .clipped()
             .mask {
                 LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
@@ -489,8 +491,8 @@ struct TitlePage: View {
             }
             .overlay(alignment: .bottomLeading) {
                 HStack(alignment: .bottom, spacing: 16) {
-                    Poster(url: match.poster, points: 80)
-                        .frame(width: 80, height: 120)
+                    Poster(url: match.poster, points: Pad.on ? 150 : 80)
+                        .frame(width: Pad.on ? 150 : 80, height: Pad.on ? 225 : 120)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .shadow(radius: 10)
                         .opacity(posterVisible ? 1 : 0)

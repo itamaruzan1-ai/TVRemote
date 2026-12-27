@@ -130,7 +130,14 @@ private struct IntroPlayback: View {
     var body: some View {
         // A plain button also makes skipping available to VoiceOver.
         Button(action: done) {
-            IntroMovie(player: player)
+            Group {
+                // They were made for a phone. On an iPad they stand in the middle and fade into the dark at the sides.
+                if Pad.on {
+                    IntroMovie(player: player).aspectRatio(0.72, contentMode: .fit)
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                                             startPoint: .leading, endPoint: .trailing))
+                } else { IntroMovie(player: player) }
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black)
                 .contentShape(Rectangle())

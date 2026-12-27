@@ -38,7 +38,7 @@ struct TitleLogo: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 142, maxHeight: 58, alignment: .bottomTrailing)
+                    .frame(maxWidth: Pad.on ? 300 : 142, maxHeight: Pad.on ? 120 : 58, alignment: .bottomTrailing)
                     .shadow(color: .black.opacity(0.6), radius: 7, y: 2)
                     .transition(.opacity)
             }

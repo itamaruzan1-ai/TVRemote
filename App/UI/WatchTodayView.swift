@@ -134,7 +134,7 @@ struct WatchTodayView: View {
         guard trip == nil else { return }
         Haptics.tick()
         let show = source.hasPrefix("show")
-        trip = .init(match: m, source: source, corner: show ? 24 : 12, points: show ? 190 : 115)
+        trip = .init(match: m, source: source, corner: show ? 24 : 12, points: Pad.size(show ? 190 : 115))
     }
 }
 
@@ -143,7 +143,7 @@ private struct MyListView: View {
     @Environment(\.dismiss) private var dismiss
     let open: (MediaMatch, String) -> Void
     @ObservedObject private var taste = Taste.shared
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let columns = Pad.columns(12)
 
     var body: some View {
         ScrollView {
@@ -161,7 +161,7 @@ private struct MyListView: View {
                     Button { open(m, "list" + m.id) } label: {
                         Color(white: 0.13)
                             .aspectRatio(2 / 3, contentMode: .fit)
-                            .overlay { Poster(url: m.poster, points: 115) }
+                            .overlay { Poster(url: m.poster, points: Pad.size(115)) }
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .spot("list" + m.id)
                     }
@@ -307,7 +307,7 @@ private struct SearchPage: View {
     @FocusState private var focused: Bool
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let columns = Pad.columns(12)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -426,7 +426,7 @@ private struct PosterTile: View {
             VStack(alignment: .leading, spacing: 6) {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay { Poster(url: match.poster, points: 115) }
+                    .overlay { Poster(url: match.poster, points: Pad.size(115)) }
                     .overlay(alignment: .bottom) { NewLabel(id: match.id, size: 11, text: label) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .spot(spot)
@@ -489,7 +489,7 @@ private struct RailRow: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
-            .frame(height: 206)
+            .frame(height: Pad.size(174) + 32)
         }
         .task(id: places) { await Novelty.shared.look(items.filter { places[$0.id] != nil }) }
     }
@@ -498,7 +498,7 @@ private struct RailRow: View {
         if let place = places[m.id] {
             HStack(alignment: .top, spacing: -18) {          // a little of the digit is behind the poster
                 tile(m).zIndex(1)
-                OutlineNumber(number: place, height: 112).padding(.top, 58)
+                OutlineNumber(number: place, height: Pad.size(112)).padding(.top, Pad.size(58))
             }
         } else {
             tile(m)
@@ -506,7 +506,7 @@ private struct RailRow: View {
     }
 
     private func tile(_ m: MediaMatch) -> some View {
-        PosterTile(match: m, spot: id + m.id, width: 116, label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
+        PosterTile(match: m, spot: id + m.id, width: Pad.size(116), label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
     }
 }
 
@@ -536,7 +536,7 @@ private struct ServiceRow: View {
                                     Text(h.title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(4)
                                 }
                             }
-                            .frame(width: 62, height: 62)
+                            .frame(width: Pad.size(62), height: Pad.size(62))
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .spot("hub" + h.id)
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -576,7 +576,7 @@ private struct HubView: View {
 
     private var brands: [Hub.Brand] { hub.brands.filter { $0.source(kind) != nil } }
     private var inside: Hub.Brand? { brands.first { $0.id == brand } }
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+    private let columns = Pad.columns(10)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -714,7 +714,7 @@ private struct DiscoverView: View {
     @State private var run = 0
     @State private var arranging = false
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let columns = Pad.columns(12)
     private var home: Bool { filter == .all }
     /// The turning row: today's ten, or the ten leaders of the chosen category.
     private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
@@ -893,7 +893,7 @@ private struct DiscoverView: View {
             ForEach(0..<2, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 12) {
                     Shimmer().frame(width: 120, height: 18)
-                    HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: 116, height: 174) } }
+                    HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: Pad.size(116), height: Pad.size(174)) } }
                 }
                 .padding(.horizontal, 20)
             }
@@ -901,8 +901,8 @@ private struct DiscoverView: View {
         if taste.loadingPersonal {
             VStack(alignment: .leading, spacing: 12) {
                 Label("נראה לנו שאלה יקלעו לטעמך", systemImage: "hand.thumbsup.fill").font(.title3.bold())
-                HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: 116, height: 174) } }
-                    .frame(height: 194, alignment: .top)
+                HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in Shimmer(corner: 12).frame(width: Pad.size(116), height: Pad.size(174)) } }
+                    .frame(height: Pad.size(174) + 20, alignment: .top)
             }
             .padding(.horizontal, 20)
         }
@@ -988,7 +988,7 @@ private struct Showcase: View {
     let play: (MediaMatch) -> Void
     @ObservedObject private var taste = Taste.shared
 
-    private let width: CGFloat = 190        // small enough for the first shelf to show below
+    private let width: CGFloat = Pad.size(190)       // small enough for the first shelf to show below
     private var now: Candidate? { items.first { $0.id == front } ?? items.first }
 
     var body: some View {
@@ -1010,7 +1010,7 @@ private struct Showcase: View {
         GeometryReader { g in
             ScrollView(.horizontal) {
                 // From the left with the order reversed, so the first is on the right (see the search rail).
-                HStack(spacing: 88) {
+                HStack(spacing: Pad.size(88)) {
                     ForEach(Array(items.enumerated()).reversed(), id: \.element.id) { i, c in
                         card(c, place: i + 1)
                             .zIndex(Double(i))      // a number goes behind the next poster too
@@ -1048,7 +1048,7 @@ private struct Showcase: View {
         .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
         .background(alignment: .bottomLeading) {
             // A little of it is behind its own poster; the rest fits before the next one.
-            let tall = min(150, 150 * (place > 9 ? 136 : 106) / max(1, OutlineNumber.width(place, height: 150)))
+            let most = Pad.size(150), tall = min(most, most * Pad.size(place > 9 ? 136 : 106) / max(1, OutlineNumber.width(place, height: most)))
             OutlineNumber(number: place, height: tall)
                 .offset(x: 24 - OutlineNumber.width(place, height: tall), y: -8)
         }
@@ -1114,7 +1114,7 @@ struct TastePicker: View {
     @FocusState private var focused: Bool
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let columns = Pad.columns(12)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1169,7 +1169,7 @@ struct TastePicker: View {
             VStack(spacing: 6) {
                 Color(white: 0.13)
                     .aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay { Poster(url: m.poster, points: 115) }
+                    .overlay { Poster(url: m.poster, points: Pad.size(115)) }
                     .overlay { if v == .liked || v == .disliked { Color.black.opacity(0.5) } }
                     .overlay {
                         if v == .liked { Text("👍").font(.system(size: 44)).transition(.scale) }
@@ -1193,7 +1193,7 @@ struct TasteView: View {
     @ObservedObject private var taste = Taste.shared
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var group: Taste.Vote = .liked
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private let columns = Pad.columns(12)
     private let groups: [(Taste.Vote, String)] = [(.liked, "אהבתי"), (.want, "לצפייה"), (.seen, "סביר"),
                                                   (.disliked, "לא אהבתי"), (.skip, "לא עניין")]
 
@@ -1318,7 +1318,7 @@ struct TasteView: View {
                     if m.poster == nil {
                         Text(m.title).font(.caption2).foregroundStyle(.white).multilineTextAlignment(.center).padding(6)
                     } else {
-                        Poster(url: m.poster, points: 115)
+                        Poster(url: m.poster, points: Pad.size(115))
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

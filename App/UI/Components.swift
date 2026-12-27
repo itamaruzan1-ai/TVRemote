@@ -24,6 +24,15 @@ extension View {
     }
 }
 
+/// The iPad: the same pages with larger pictures and as many in a row as there is room for.
+enum Pad {
+    static let on = MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad }
+    static func size(_ v: CGFloat) -> CGFloat { on ? (v * 1.35).rounded() : v }
+    static func columns(_ spacing: CGFloat) -> [GridItem] {
+        on ? [GridItem(.adaptive(minimum: 148, maximum: 220), spacing: spacing * 1.35)] : Array(repeating: GridItem(.flexible(), spacing: spacing), count: 3)
+    }
+}
+
 /// Opening an app from the remote: asks first when another app is on screen.
 @MainActor
 final class AppLauncher: ObservableObject {

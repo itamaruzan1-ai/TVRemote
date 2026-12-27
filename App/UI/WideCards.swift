@@ -48,7 +48,7 @@ struct WideRow: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
-            .frame(height: big ? 174 : 164)
+            .frame(height: big ? Pad.size(169) + 5 : Pad.size(117) + 47)
         }
     }
 }
@@ -63,7 +63,7 @@ private struct WideCard: View {
     @ObservedObject private var taste = Taste.shared
     @State private var logo: UIImage?
 
-    private var size: CGSize { big ? CGSize(width: 300, height: 169) : CGSize(width: 208, height: 117) }
+    private var size: CGSize { big ? CGSize(width: Pad.size(300), height: Pad.size(169)) : CGSize(width: Pad.size(208), height: Pad.size(117)) }
 
     var body: some View {
         let m = item.match, saved = taste.vote(for: m) == .want, wide = novelty.news[m.id]?.backdrop
@@ -117,7 +117,7 @@ private struct WideCard: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let logo {
-                Image(uiImage: logo).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 150, maxHeight: 50, alignment: .bottomLeading)
+                Image(uiImage: logo).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: Pad.size(150), maxHeight: Pad.size(50), alignment: .bottomLeading)
             } else {
                 Text(item.match.title).font(.title3.bold()).foregroundStyle(.white).lineLimit(2)
             }
@@ -156,7 +156,7 @@ struct GenreCards: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
-            .frame(height: 150)
+            .frame(height: Pad.size(150))
         }
         .task {
             let c = await Taste.shared.covers(kind)
@@ -173,7 +173,7 @@ struct GenreCards: View {
             choose(f)
         } label: {
             color
-                .frame(width: 118, height: 150)
+                .frame(width: Pad.size(118), height: Pad.size(150))
                 .overlay { if let u = covers[f.rawValue] { Poster(url: u) } }
                 .overlay(LinearGradient(colors: [color.opacity(0.2), color.opacity(0.95)], startPoint: .top, endPoint: .bottom))
                 .overlay(alignment: .bottomLeading) {

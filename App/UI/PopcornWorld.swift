@@ -13,6 +13,7 @@ final class PopcornWorld {
         var solid = false           // came out from behind the poster and now collides with it
         var asleep = false
         var still = 0.0
+        var leap: Double?           // when it is thrown up again
 
         mutating func wake() { asleep = false; still = 0 }
     }
@@ -23,11 +24,16 @@ final class PopcornWorld {
     private(set) var landed = 0
     var popping = true
     var posterThere = true
+    /// Only getting warm: now and then one jumps out over the edge of the pot and stays on the floor.
+    var simmering = false
+    var zoom = 1.0                  // larger kernels on a larger screen
 
     private var width = 0.0, height = 0.0
     private var left = 0.0, right = 0.0, top = 0.0, bottom = 0.0
     private var clock = 0.0, nextBurst = 0.35
     private var last: Date?
+    private var side: Double { Self.cell * max(1, zoom) }
+    private var surge = 0               // quick bursts at once, when it boils over
     private let most = 470              // enough to reach well behind the poster
 
     private static let step = 1.0 / 120
@@ -75,10 +81,40 @@ final class PopcornWorld {
     }
 
     private func burst() {
+        if simmering {
+            guard popping, clock > nextBurst else { return }
+            jumpOut()
+            nextBurst = clock + Double.random(in: 1.1...2.8)
+            return
+        }
         while popping && clock > nextBurst {
             for _ in 0..<Int.random(in: 1...5) { pop() }
-            nextBurst += clock < 5 ? 0.1 + Double.random(in: 0...0.22) : 0.13 + Double.random(in: 0...0.34)
+            surge = max(0, surge - 1)
+            nextBurst += surge > 0 ? 0.035 : clock < 5 ? 0.1 + Double.random(in: 0...0.22) : 0.13 + Double.random(in: 0...0.34)
         }
+    }
+
+    /// Everything that lay on the floor flies up again, first what is near the pot, and from now on they pop without a stop.
+    func boil() {
+        guard simmering else { return }
+        simmering = false
+        surge = 11
+        nextBurst = clock + 0.12
+        let middle = (left + right) / 2
+        for i in kernels.indices { kernels[i].leap = clock + abs(kernels[i].x - middle) / 1500 + Double.random(in: 0...0.08) }
+    }
+
+    /// One, out over the edge and down beside the pot.
+    private func jumpOut() {
+        guard kernels.count < 70 else { return }
+        let g = 1.5 * height, wide = right - left, side: Double = Bool.random() ? 1 : -1
+        let scale = Double.random(in: 0.85...1.2) * zoom, x = (left + right) / 2 + side * wide * Double.random(in: 0.05...0.2), y = top + (bottom - top) * 0.16
+        let up = (2 * g * Double.random(in: 0.2...0.32) * wide).squareRoot()
+        // Fast enough to clear the handle by the time it is back at the edge.
+        let vx = side * (wide * 0.56 - abs(x - (left + right) / 2)) / (2 * up / g) * Double.random(in: 1.02...1.4)
+        kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
+                              angle: Double.random(in: 0...(2 * .pi)), spin: side * Double.random(in: 3...9), kind: Int.random(in: 0..<4), front: false))
+        popped += 1
     }
 
     private func pop() {
@@ -86,7 +122,7 @@ final class PopcornWorld {
         let g = 1.5 * height, middle = (left + right) / 2, center = (top + bottom) / 2
         // One at a time: two could stop each other up there, and nothing may get stuck on the poster.
         let front = !kernels.contains { $0.front && $0.y < bottom } && Double.random(in: 0...1) < 0.3
-        let scale = Double.random(in: 0.8...1.2)
+        let scale = Double.random(in: 0.8...1.2) * zoom
         let y = center - 60 + Double.random(in: 0...60)
         let rise = front ? y - top + Double.random(in: 50...170) : 60 + Double.random(in: 0...330)
         let up = (2 * g * rise).squareRoot()
@@ -102,11 +138,18 @@ final class PopcornWorld {
     }
 
     private func tick(_ h: Double) {
-        let g = 1.5 * height
+        let g = 1.5 * height, now = clock
         kernels.withUnsafeMutableBufferPointer { k in
             for i in 0..<k.count {
                 k[i].px = k[i].x
                 k[i].py = k[i].y
+                if let at = k[i].leap, at <= now {
+                    k[i].leap = nil
+                    k[i].wake()
+                    k[i].vy = -(2 * g * height * Double.random(in: 0.12...0.42)).squareRoot()
+                    k[i].vx = (width / 2 - k[i].x) * Double.random(in: 0.1...0.7) + Double.random(in: -90...90)
+                    k[i].spin = Double.random(in: -10...10)
+                }
                 if k[i].asleep { continue }
                 k[i].vy += g * h
                 k[i].x += k[i].vx * h
@@ -135,15 +178,15 @@ final class PopcornWorld {
         }
     }
 
-    private static func place(_ x: Double, _ y: Double) -> (Int, Int)? {
-        let c = Int((x + 60) / cell), r = Int((y + 300) / cell)
-        return x > -60 && y > -300 && c < columns && r < rows ? (c, r) : nil
+    private func place(_ x: Double, _ y: Double) -> (Int, Int)? {
+        let c = Int((x + 60) / side), r = Int((y + 300) / side)
+        return x > -60 && y > -300 && c < Self.columns && r < Self.rows ? (c, r) : nil
     }
 
     private func bump(_ k: UnsafeMutableBufferPointer<Kernel>, first: Bool) {
         for i in filled.indices { filled[i] = 0 }
         for i in 0..<k.count {
-            guard let (c, r) = Self.place(k[i].x, k[i].y) else { continue }
+            guard let (c, r) = place(k[i].x, k[i].y) else { continue }
             let at = r * Self.columns + c, n = Int(filled[at])
             if n < Self.perCell {
                 grid[at * Self.perCell + n] = Int32(i)
@@ -151,7 +194,7 @@ final class PopcornWorld {
             }
         }
         for i in 0..<k.count {
-            guard let (c, r) = Self.place(k[i].x, k[i].y) else { continue }
+            guard let (c, r) = place(k[i].x, k[i].y) else { continue }
             for rr in max(0, r - 1)...min(Self.rows - 1, r + 1) {
                 for cc in max(0, c - 1)...min(Self.columns - 1, c + 1) {
                     let at = rr * Self.columns + cc

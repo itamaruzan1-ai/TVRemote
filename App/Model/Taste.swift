@@ -1644,16 +1644,37 @@ final class Taste: ObservableObject {
 
     private var dubbedKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
 
+    /// The shows for toddlers carry their own rating in America, TV-Y. A few old cartoons have it too, and those stay.
+    nonisolated private static func grown(_ list: [Candidate]) async -> [Candidate] {
+        let stay: Set<Int> = [2429, 4413, 6616, 2831, 66837, 67175], leave: Set<Int> = [64198]
+        let names = "paw patrol|peppa pig|baby shark|cocomelon|teletubbies|thomas (&|and) friends|bluey|pj masks|blippi|masha and"
+        let small = await withTaskGroup(of: String?.self) { group in
+            for c in list {
+                group.addTask {
+                    if c.original.range(of: names, options: [.regularExpression, .caseInsensitive]) != nil { return c.id }
+                    guard c.match.type == "series", let id = c.match.tmdb, !stay.contains(id) else { return nil }
+                    if leave.contains(id) { return c.id }
+                    let all = await TMDB.get("/tv/\(id)/content_ratings")?["results"] as? [[String: Any]] ?? []
+                    return all.contains { $0["iso_3166_1"] as? String == "US" && $0["rating"] as? String == "TV-Y" } ? c.id : nil
+                }
+            }
+            var out = Set<String>()
+            for await id in group { if let id { out.insert(id) } }
+            return out
+        }
+        return list.filter { !small.contains($0.id) }
+    }
+
     /// Titles known to be dubbed, those people look up most now first.
     private func dubbed(_ kind: WatchKind) async -> [Candidate] {
         if let k = dubbedKept[kind], Date().timeIntervalSince(k.date) < 24 * 3600 { return k.items }
         let names = Array(await IsraelHeat.dubbed(kind).prefix(110))
-        let items = await Self.found(names, kind.tmdb) { !$0.isIsraeli && ($0.genres.contains(16) || $0.genres.contains(10751) || $0.genres.contains(10762)) }
+        let items = await Self.grown(await Self.found(names, kind.tmdb) { !$0.isIsraeli && ($0.genres.contains(16) || $0.genres.contains(10751) || $0.genres.contains(10762)) })
             .sorted { $0.popularity > $1.popularity }
         if !items.isEmpty { dubbedKept[kind] = (Date(), items) }
         // The sites didn't answer: the usual studios, rather than an empty page.
         guard items.isEmpty, let q = WatchFilter.dubbed.queries.first(where: { $0.0 == kind.tmdb })?.1 else { return items }
-        return await Self.discover(kind.tmdb, q)
+        return await Self.grown(await Self.discover(kind.tmdb, q))
     }
 
     private var boxKept: (date: Date, items: [Candidate])?
@@ -1693,6 +1714,7 @@ final class Taste: ObservableObject {
         } else {
             let n = filter == .dubbed ? page - 1 : page
             for (k, q) in filter.queries where k == kind.tmdb { out += await Self.discover(k, q, page: n) }
+            if filter == .dubbed { out = await Self.grown(out) }
         }
         let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
         return out.filter { !no.contains($0.id) }

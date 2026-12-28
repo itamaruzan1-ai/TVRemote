@@ -45,7 +45,7 @@ struct RootView: View {
                 switch p {
                 case .active: remote.ensureConnected()
                 case .background:
-                    if !AudioKeeper.shared.wantsKeepAlive { remote.suspend() }
+                    if !AudioKeeper.shared.wantsKeepAlive { remote.leave() }
                 default: break
                 }
             }

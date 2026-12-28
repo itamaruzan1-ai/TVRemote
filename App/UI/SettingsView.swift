@@ -62,8 +62,8 @@ struct SettingsView: View {
                     .font(.title3.weight(.semibold))
                 if store.defaultDevice != nil {
                     HStack(spacing: 6) {
-                        Circle().fill(remote.isConnected ? Color.green : .red).frame(width: 8, height: 8)
-                        Text(remote.isConnected ? "מחובר" : "לא מחובר")
+                        Circle().fill(remote.looksConnected ? Color.green : .red).frame(width: 8, height: 8)
+                        Text(remote.looksConnected ? "מחובר" : "לא מחובר")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

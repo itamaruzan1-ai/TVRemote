@@ -51,14 +51,14 @@ struct RemoteView: View {
     private var covered: Bool { showSettings || showKeyboard || showShortcuts || showGallery || showMovieSearch || showWatchToday || fromWidget != nil }
 
     private var pollNowPlaying: Bool {
-        store.nowPlaying && remote.isConnected && (phase == .active || store.nowPlayingCenter) &&
+        store.nowPlaying && remote.looksConnected && (phase == .active || store.nowPlayingCenter) &&
             (!store.traktAccess.isEmpty || store.useADB)
     }
 
     @ObservedObject private var sleep = SleepTimer.shared
 
     private var catchVolume: Bool {
-        store.hardwareVolume && remote.isConnected && phase == .active
+        store.hardwareVolume && remote.looksConnected && phase == .active
     }
 
     var body: some View {
@@ -79,7 +79,7 @@ struct RemoteView: View {
                 statusLine.padding(.top, 8)
             }
 
-            if store.nowPlaying, remote.isConnected, !editing, let item = nowPlaying.item {
+            if store.nowPlaying, remote.looksConnected, !editing, let item = nowPlaying.item {
                 NowPlayingBar(item: item)
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
@@ -100,7 +100,7 @@ struct RemoteView: View {
                         .padding(.bottom, 6)
                 }
 
-                if !remote.isConnected && !editing {
+                if !remote.looksConnected && !editing {
                     statusCard
                 }
             }
@@ -243,7 +243,7 @@ struct RemoteView: View {
             if recordingBusy { RecordingPill(height: 42) { askStopRecording = true } } else { deviceMenu }
             Spacer()
             CircleKey(symbol: "power", size: 42, glyphSize: 17,
-                      tint: remote.isConnected ? Color(red: 1, green: 0.33, blue: 0.33) : .white.opacity(0.4)) {
+                      tint: remote.looksConnected ? Color(red: 1, green: 0.33, blue: 0.33) : .white.opacity(0.4)) {
                 powerTapped()
             }
         }
@@ -400,7 +400,7 @@ struct RemoteView: View {
     private var statusLine: some View {
         HStack(spacing: 6) {
             Circle().fill(statusColor).frame(width: 7, height: 7)
-            if remote.isConnected, let pkg = remote.currentApp {
+            if remote.looksConnected, let pkg = remote.currentApp {
                 CurrentAppIcon(package: pkg)
             }
             Text(statusText)
@@ -426,6 +426,7 @@ struct RemoteView: View {
     }
 
     private var statusColor: Color {
+        if remote.isRenewing { return .green }
         switch remote.status {
         case .connected: return .green
         case .connecting: return .yellow
@@ -436,10 +437,9 @@ struct RemoteView: View {
 
     private var statusText: String {
         if remote.isWaking { return "מדליק…" }
+        if remote.looksConnected { return remote.currentApp.map { "מחובר · \(friendlyName($0))" } ?? "מחובר" }
         switch remote.status {
-        case .connected:
-            if let app = remote.currentApp { return "מחובר · \(friendlyName(app))" }
-            return "מחובר"
+        case .connected: return "מחובר"
         case .connecting: return "מתחבר…"
         case .needsPairing: return "נדרש צימוד"
         case .noDevice: return "לא נבחרה טלוויזיה"

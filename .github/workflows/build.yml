@@ -51,6 +51,7 @@ jobs:
           ls -la TVRemote.ipa
 
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: tvremote-${{ github.run_number }}

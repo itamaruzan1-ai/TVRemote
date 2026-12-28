@@ -109,8 +109,8 @@ struct AppleRemoteView: View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
-        .opacity(remote.isConnected ? 1 : 0.4)
-        .allowsHitTesting(remote.isConnected)
+        .opacity(remote.looksConnected ? 1 : 0.4)
+        .allowsHitTesting(remote.looksConnected)
     }
 
     private func round(_ symbol: String, _ size: CGFloat, _ glyph: CGFloat, _ action: @escaping () -> Void) -> some View {

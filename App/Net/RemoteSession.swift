@@ -46,6 +46,61 @@ final class RemoteSession: ObservableObject {
 
     var isConnected: Bool { status == .connected }
 
+    // MARK: a short break in the line
+
+    /// The line was fine a moment ago and is being renewed: the screen stays as it was, and what is
+    /// pressed meanwhile goes out as soon as the TV answers. Only a longer silence is shown.
+    @Published private(set) var isRenewing = false
+    var looksConnected: Bool { isConnected || isRenewing }
+    private static let patience = 3.0
+    private var renewal = 0
+    private var held: [(inout PB) -> Void] = []
+    private var away: UIBackgroundTaskIdentifier = .invalid
+    private var leaving: DispatchWorkItem?
+
+    private func beginRenewing() {
+        isRenewing = true
+        renewal += 1
+        let mine = renewal
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in
+            // Nobody is looking while the app is away; the count starts again on the way back.
+            guard let self, mine == self.renewal, UIApplication.shared.applicationState == .active else { return }
+            self.endRenewing()
+        }
+    }
+
+    private func endRenewing() {
+        renewal += 1
+        held = []
+        if isRenewing { isRenewing = false }
+    }
+
+    /// Pulling down the notifications or a glance at another app also counts as leaving:
+    /// the line is kept for a while, so that coming right back finds it as it was.
+    func leave() {
+        stay()
+        guard isConnected else { suspend(); return }
+        away = UIApplication.shared.beginBackgroundTask(withName: "line") { [weak self] in self?.suspendNow() }
+        guard away != .invalid else { suspend(); return }
+        let w = DispatchWorkItem { [weak self] in self?.suspendNow() }
+        leaving = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: w)
+    }
+
+    private func suspendNow() {
+        suspend()
+        stay()
+    }
+
+    private func stay() {
+        leaving?.cancel()
+        leaving = nil
+        if away != .invalid {
+            UIApplication.shared.endBackgroundTask(away)
+            away = .invalid
+        }
+    }
+
     // MARK: waking
 
     @Published private(set) var isWaking = false
@@ -67,6 +122,7 @@ final class RemoteSession: ObservableObject {
     /// A TV that fell asleep leaves a dead connection behind – ask the port, not the status.
     @MainActor
     func isReachable() async -> Bool {
+        for _ in 0..<16 where isRenewing && !isConnected { try? await Task.sleep(nanoseconds: 200_000_000) }
         guard isConnected, let host = device?.host else { return false }
         return await PortProbe.isOpen(host, 6466)
     }
@@ -101,6 +157,7 @@ final class RemoteSession: ObservableObject {
     func connect(to dev: TVDevice?) {
         retryWork?.cancel()
         disconnectLink()
+        if dev?.host != device?.host || dev?.paired != true { endRenewing() }
         device = dev
         guard let dev else { status = .noDevice; return }
         guard dev.paired else { status = .needsPairing; return }
@@ -139,6 +196,8 @@ final class RemoteSession: ObservableObject {
 
     /// Reconnect if we are not connected (e.g. when coming back to the app).
     func ensureConnected() {
+        stay()
+        if isRenewing, !isConnected { beginRenewing() }
         switch status {
         case .connected, .connecting: return
         default: connect(to: Store.shared.defaultDevice)
@@ -147,6 +206,7 @@ final class RemoteSession: ObservableObject {
 
     func suspend() {
         retryWork?.cancel()
+        if isConnected { isRenewing = true; renewal += 1 }
         disconnectLink()
         if device != nil, status != .needsPairing { status = .offline("") }
     }
@@ -169,10 +229,12 @@ final class RemoteSession: ObservableObject {
         // Never got a session and the TLS handshake keeps failing → TV forgot us.
         if !hadSession, failures >= 3, let ne = err as? NWError, Self.looksLikeAuthFailure(ne) {
             status = .needsPairing
+            endRenewing()
             return
         }
+        if hadSession { beginRenewing() }
         status = .offline(hadSession ? "החיבור נותק" : "הטלוויזיה לא עונה")
-        let delay = min(8.0, 0.6 * Double(max(1, failures)))
+        let delay = hadSession ? 0.15 : min(8.0, 0.6 * Double(max(1, failures)))
         let w = DispatchWorkItem { [weak self] in
             guard let self, UIApplication.shared.applicationState == .active || AudioKeeper.shared.wantsKeepAlive else { return }
             self.connect(to: self.device)
@@ -213,6 +275,9 @@ final class RemoteSession: ObservableObject {
                 self.gotConfigure = true
                 self.failures = 0
                 self.status = .connected
+                let waiting = self.held
+                self.endRenewing()
+                waiting.forEach { self.send($0) }
             }
         }
         if let ping = m.msg(8) {    // ping → pong
@@ -272,20 +337,29 @@ final class RemoteSession: ObservableObject {
         }
     }
 
+    /// Keys and links pressed while the line is being renewed wait for it.
+    private func sendOrHold(_ build: @escaping (inout PB) -> Void) {
+        if isRenewing, !isConnected {
+            if held.count < 24 { held.append(build) }
+        } else {
+            send(build)
+        }
+    }
+
     private(set) var lastKeyAt = Date.distantPast
     private(set) var lastExitAt = Date.distantPast         // back or home
 
     func press(_ key: Key, _ dir: Direction = .short) {
         lastKeyAt = Date()
         if key == .back || key == .home { lastExitAt = Date() }
-        send { $0.msg(10) { k in
+        sendOrHold { $0.msg(10) { k in
             k.int(1, key.rawValue)
             k.int(2, dir.rawValue)
         } }
     }
 
     func launch(_ link: String) {
-        send { $0.msg(90) { a in a.string(1, link) } }
+        sendOrHold { $0.msg(90) { a in a.string(1, link) } }
     }
 
     /// Empties the text field on the TV (whatever was typed there before).

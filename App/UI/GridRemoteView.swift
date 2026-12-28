@@ -63,7 +63,7 @@ struct GridRemoteView: View {
         let w = max(cw, CGFloat(item.w) * cw + rw)
         let h = max(ch, CGFloat(item.h) * ch + rh)
         let angle = editing && !active ? sin(time * 22 + Double(index) * 1.7) * 1.4 : 0
-        let usable = remote.isConnected || editing
+        let usable = remote.looksConnected || editing
 
         WidgetContent(item: item,
                       openKeyboard: openKeyboard,
@@ -71,7 +71,7 @@ struct GridRemoteView: View {
                       editing: editing)
             .frame(width: w - gap, height: h - gap)
             .opacity(usable ? 1 : 0.4)
-            .allowsHitTesting(!editing && remote.isConnected)
+            .allowsHitTesting(!editing && remote.looksConnected)
             .overlay(alignment: .topLeading) {
                 if editing {
                     Button {

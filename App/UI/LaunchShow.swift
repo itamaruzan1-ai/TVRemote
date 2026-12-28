@@ -35,7 +35,7 @@ final class PlayFlow: ObservableObject {
         Task {
             let began = Date()
             let before = NowPlaying.shared.item?.key
-            let result = await MediaLauncher.play(m, episode: episode) { [weak self] text in
+            let result = await MediaLauncher.play(m, episode: episode, at: at) { [weak self] text in
                 guard let self, mine == self.run else { return }
                 withAnimation(.easeOut(duration: 0.25)) { self.note = text }
             }
@@ -65,7 +65,7 @@ final class PlayFlow: ObservableObject {
                 Task {
                     let np = NowPlaying.shared
                     await np.refresh(remote: RemoteSession.shared)
-                    if let at {
+                    if let at, !MediaLauncher.inPopcorn {
                         // The length is known only a little after the picture; before that there is nowhere to jump.
                         for _ in 0..<12 {
                             if let p = np.playback, p.duration > at + 30, np.item?.key != before || before == nil { await np.seek(to: at, remote: RemoteSession.shared); break }

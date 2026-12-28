@@ -322,8 +322,8 @@ final class NowPlaying: ObservableObject {
     private func currentEpisode(_ remote: RemoteSession, back: Bool) async -> (Int, Int)? {
         guard nextBanner == nil else { return nil }
         if let now = item, now.isTV, let s = now.season, let e = now.episode,
-           remote.currentApp?.contains("nuvio") == true { return (s, e) }
-        await flashBanner("זמין כשמתנגן פרק ב-Nuvio", back: back)
+           remote.currentApp?.contains("nuvio") == true || remote.currentApp == MediaLauncher.popcorn { return (s, e) }
+        await flashBanner("זמין כשמתנגן פרק בפופקורן או ב-Nuvio", back: back)
         return nil
     }
 
@@ -369,6 +369,11 @@ final class NowPlaying: ObservableObject {
                 await flashBanner("אין עדיין פרק הבא", back: false)
                 return
             }
+        }
+        if remote.currentApp == MediaLauncher.popcorn {
+            if let following { _ = await start(following, remote) }
+            nextBanner = nil
+            return
         }
         let before = lastKey
         await openControls(remote)

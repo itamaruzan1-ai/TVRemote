@@ -672,6 +672,7 @@ private struct ArrangeFavorites: View {
 /// How to use Siri + the auto-play option.
 struct SiriSettings: View {
     @EnvironmentObject var store: Store
+    @AppStorage("playInPopcorn") private var inPopcorn = false
     @ObservedObject private var library = MovieLibrary.shared
     @State private var showSearch = false
 
@@ -681,6 +682,8 @@ struct SiriSettings: View {
                 Button { showSearch = true } label: {
                     Label("חיפוש והפעלה של סרט עכשיו", systemImage: "magnifyingglass")
                 }
+                Toggle("לנגן בפופקורן שבסטרימר, בלי Nuvio", isOn: $inPopcorn)
+                if !inPopcorn {
                 Toggle("ללחוץ \"נגן\" אוטומטית אחרי הפתיחה", isOn: $store.siriAutoPlay)
                 if store.siriAutoPlay && store.useADB {
                     Toggle("לזהות את כפתור \"נגן\" במסך (מומלץ)", isOn: $store.playRescue)
@@ -693,8 +696,9 @@ struct SiriSettings: View {
                         Slider(value: $store.siriDelayWarm, in: 1...12, step: 1)
                     }
                 }
+                }
             } footer: {
-                Text("השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו). עם זיהוי במסך הוא מחכה שכפתור \"נגן\" יופיע – גם אם הדף נטען לאט – ולוחץ. בלי זיהוי הוא לוחץ אחרי ההמתנה שנקבעה. כדי ש-Nuvio לא ישאל \"מי צופה?\": ב-Nuvio ← הגדרות ← מתקדם ← \"זכירת הפרופיל האחרון\".")
+                Text(inPopcorn ? "השלט פותח את הסרט ישר בנגן של פופקורן, והוא מוצא את המקור לבד." : "השלט פותח את דף הסרט ב-Nuvio (בלי לסגור אותו). עם זיהוי במסך הוא מחכה שכפתור \"נגן\" יופיע – גם אם הדף נטען לאט – ולוחץ. בלי זיהוי הוא לוחץ אחרי ההמתנה שנקבעה. כדי ש-Nuvio לא ישאל \"מי צופה?\": ב-Nuvio ← הגדרות ← מתקדם ← \"זכירת הפרופיל האחרון\".")
             }
 
             Section {

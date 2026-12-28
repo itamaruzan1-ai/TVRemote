@@ -127,6 +127,8 @@ final class WidgetFeed {
         let p = url.pathComponents.filter { $0 != "/" }
         guard p.count == 2, ["movie", "series"].contains(p[0]), let id = Int(p[1]), id > 0 else { return nil }
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        // Popcorn on the phone knows that the one on the TV plays by itself.
+        if q.contains(where: { $0.name == "app" && $0.value == "popcorn" }) { UserDefaults.standard.set(true, forKey: "playInPopcorn") }
         func value(_ n: String) -> String? { q.first { $0.name == n }?.value.flatMap { $0.isEmpty ? nil : $0 } }
         let poster = value("p").flatMap { $0.range(of: #"^/[A-Za-z0-9]+\.jpg$"#, options: .regularExpression) == nil ? nil : URL(string: "https://image.tmdb.org/t/p/w342\($0)") }
         let m = MediaMatch(title: String((value("t") ?? "").prefix(120)), year: value("y"), type: p[0], tmdb: id, imdb: nil, poster: poster, overview: nil)

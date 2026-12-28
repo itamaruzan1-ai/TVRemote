@@ -174,10 +174,47 @@ enum MediaLauncher {
     /// Connects (if needed), wakes the TV, opens the title in Nuvio and presses Play.
     /// Returns when it really plays; `note` tells what is happening on the way.
     @discardableResult
-    static func play(_ m: MediaMatch, episode: Episode? = nil, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
+    static func play(_ m: MediaMatch, episode: Episode? = nil, at: Double? = nil, note: @escaping (String) -> Void = { _ in }) async -> Outcome {
+        if inPopcorn, let id = m.tmdb { return await playInPopcorn(m.type, id, episode, at) }
         if let episode { return await play(episode, of: m, note: note) }
         if m.type == "movie", store.useADB, store.siriAutoPlay, let direct = await playMovie(m, note: note) { return direct }
         return await play(link: m.nuvioLink, note: note)
+    }
+
+    static let popcorn = "com.ozan.popcorn"
+    /// Popcorn on the streamer has a player of its own. It is used once the owner said so, here or by sending a title from Popcorn on the phone.
+    static var inPopcorn: Bool {
+        get { UserDefaults.standard.bool(forKey: "playInPopcorn") }
+        set { UserDefaults.standard.set(newValue, forKey: "playInPopcorn") }
+    }
+
+    /// One link says everything: which title, which episode, from which moment. It finds the source by itself.
+    private static func playInPopcorn(_ type: String, _ id: Int, _ e: Episode?, _ at: Double?) async -> Outcome {
+        let remote = RemoteSession.shared
+        guard await ensureConnected() else { return .failed }
+        if !remote.isOn {
+            remote.press(.power)
+            await pause(3)
+        }
+        var link = "popcorn://play/\(type)/\(id)", q: [String] = []
+        if let e { q += ["s=\(e.season)", "e=\(e.number)"] }
+        if let at, at > 20 { q.append("at=\(Int(at))") }
+        if !q.isEmpty { link += "?" + q.joined(separator: "&") }
+        guard store.useADB, let host = store.defaultDevice?.host else {
+            remote.launch(link)
+            return .opened
+        }
+        // Only numbers and names of our own are in it, so the quotes hold.
+        let out = await ADB.shared.shell("am start -a android.intent.action.VIEW -d '\(link)' -p \(popcorn) 2>&1", host: host, timeout: 12)
+        if out?.contains("Starting") != true || out?.contains("Error") == true { remote.launch(link) }
+        if type == "series", let e { Episodes.remember(show: id, season: e.season, number: e.number) }
+        await pause(1.5)
+        let start = Date()
+        while Date().timeIntervalSince(start) < 45 {
+            if let i = await ADB.shared.mediaInfo(package: popcorn, host: host), i.playing { return .playing }
+            await pause(0.7)
+        }
+        return .opened
     }
 
     /// A movie, straight to its sources: no title page and no Play button to wait for.
@@ -273,6 +310,8 @@ enum MediaLauncher {
             return .playing
         }
         #endif
+        let parts = link.split(separator: "/").map(String.init)         // nuvio:, tmdb, movie, 603
+        if inPopcorn, parts.count == 4, parts[1] == "tmdb", let id = Int(parts[3]) { return await playInPopcorn(parts[2], id, parts[2] == "series" ? Episodes.last(show: id) : nil, nil) }
         let remote = RemoteSession.shared
         guard await ensureConnected() else { return .failed }
         if !remote.isOn {

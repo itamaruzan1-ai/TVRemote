@@ -30,6 +30,7 @@ final class PopcornWorld {
     var simmering = false
     /// The rectangle is a pot, not a poster: they come out of its mouth, and nothing passes behind it.
     var pot = false
+    var potLeft = 0.5               // how far its left side is from the middle, of its whole width
     var zoom = 1.0                  // larger kernels on a larger screen
 
     private var width = 0.0, height = 0.0
@@ -50,7 +51,7 @@ final class PopcornWorld {
                 if abs(dx) < wide * 0.33 { if k[i].y > rim + r { k[i].eaten = true }; continue }
                 k[i].out = true
             }
-            let half = wide * 0.5 + r * 0.8, up = rim - r * 0.5, down = bottom + r * 0.8
+            let half = wide * (dx < 0 ? potLeft : 0.5) + r * 0.8, up = rim - r * 0.5, down = bottom + r * 0.8
             guard abs(dx) < half, k[i].y > up, k[i].y < down else { continue }
             let toSide = half - abs(dx), toTop = k[i].y - up, toFloor = down - k[i].y, way: Double = dx < 0 ? -1 : 1
             if toTop < toSide && toTop < toFloor {

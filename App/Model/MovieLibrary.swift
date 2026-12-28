@@ -148,9 +148,14 @@ enum TMDB {
         guard let url = URL(string: s) else { return nil }
         var r = URLRequest(url: url, timeoutInterval: 12)
         if bearer { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        guard let (data, resp) = try? await URLSession.shared.data(for: r),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        // A page with many shelves asks for a lot at once. Whoever is told to wait, or lost the net for a moment, asks again.
+        for pause in [0.7, 1.8, 0] {
+            let answer = try? await URLSession.shared.data(for: r), code = (answer?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200, let d = answer?.0 { return try? JSONSerialization.jsonObject(with: d) as? [String: Any] }
+            guard pause > 0, code == 0 || code == 429 || code >= 500, !Task.isCancelled else { return nil }
+            try? await Task.sleep(nanoseconds: UInt64((pause + Double.random(in: 0...0.5)) * 1_000_000_000))
+        }
+        return nil
     }
 }
 

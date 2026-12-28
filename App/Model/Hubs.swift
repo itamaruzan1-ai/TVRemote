@@ -362,6 +362,7 @@ struct Hub: Identifiable {
         ])
     }
 
+    /// The rows of Hulu's own pages for films and series (hulu.com/hub, October 2026), without the channels sold apart, news and podcasts.
     static var hulu: Hub {
         Hub(id: "hulu", title: "Hulu", tint: Color(red: 0.03, green: 0.3, blue: 0.2), brands: [
             Brand(id: "originals", title: "Hulu Originals", series: .lists("with_networks=453"), logo: ("network/453", "Hulu"), shelves: [
@@ -407,12 +408,29 @@ struct Hub: Identifiable {
             ]),
         ], movies: [
             Shelf("חדשים", newFilms),
-            Shelf("20th Century", .lists("with_companies=127928|25")),
-            Shelf("Searchlight", .lists("with_companies=127929|43")),
+            Shelf("שוברי קופות", .service("vote_count.gte=4000")),
+            Shelf("20th Century Studios", .lists("with_companies=127928|25")),
+            Shelf("Searchlight Pictures", .lists("with_companies=127929|43")),
+            Shelf("Hulu Originals", .titles(["Pizza Movie|2026", "Mike & Nick & Nick & Alice|2026", "In the Blink of an Eye|2026", "Prey|2022", "Palm Springs|2020", "Fresh|2022", "No One Will Save You|2023", "Vacation Friends|2021", "Vacation Friends 2|2023", "Predator: Killer of Killers|2025", "The Hand That Rocks the Cradle|2025", "Swiped|2025", "Eenie Meanie|2025", "Summer of 69|2025", "O'Dessa|2025", "Deep Water|2022", "Run|2020", "Boss Level|2021", "Happiest Season|2020", "Fire Island|2022", "Rosaline|2022", "Not Okay|2022", "Boston Strangler|2023", "Flamin' Hot|2023", "Quiz Lady|2023", "Self Reliance|2023", "Hold Your Breath|2024", "Hellraiser|2022", "The Princess|2022", "White Men Can't Jump|2023"])),
+            Shelf("אקשן", .service("with_genres=28")),
             Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
-            Shelf("מותחנים", .service("with_genres=53")),
+            Shelf("דרמות", .service("with_genres=18&without_genres=28,27")),
+            Shelf("פשע", .service("with_genres=80")),
+            Shelf("מסתורין ומתח", .service("with_genres=9648|53")),
             Shelf("סרטי אימה", .service("with_genres=27")),
+            Shelf("סרטי פולחן", .titles(["Donnie Darko|2001", "Memento|2000", "Mean Girls|2004", "Clueless|1995", "Cruel Intentions|1999", "Jennifer's Body|2009", "Saltburn|2023", "Pineapple Express|2008", "Practical Magic|1998", "Labyrinth|1986", "Space Jam|1996", "Ernest Scared Stupid|1991"])),
+            Shelf("עד 90 דקות", .service("with_runtime.gte=70&with_runtime.lte=92&without_genres=99")),
+            Shelf("קומדיות בלי גבולות", .titles(["The 40 Year Old Virgin|2005", "We're the Millers|2013", "Anyone But You|2023", "Old School|2003", "DodgeBall: A True Underdog Story|2004", "Get Hard|2015", "Pizza Movie|2026", "Pillion|2025", "Summer of 69|2025", "Prom Dates|2024", "Vacation Friends 2|2023", "Running with Scissors|2006"])),
+            Shelf("להכין ממחטות", .titles(["The Revenant|2015", "Love, Simon|2018", "The Family Man|2000", "Blue Valentine|2010", "Terms of Endearment|1983", "Robot Dreams|2023", "The Upside|2019", "Bob Trevino Likes It|2024"])),
             Shelf("רומנטיקה", .service("with_genres=10749")),
+            Shelf("מדע בדיוני ופנטזיה", .service("with_genres=878|14&without_genres=16")),
+            Shelf("לכל המשפחה", .service("with_genres=10751")),
+            Shelf("סרטים מכל העולם", .service("with_original_language=es|fr|ko|ja|it|de|da|sv|pt|fa&without_genres=16&vote_count.gte=20")),
+            Shelf("אנימה", .service("with_genres=16&with_original_language=ja&vote_count.gte=20")),
+            Shelf("זכו לשבחים", .service("vote_average.gte=7.4&vote_count.gte=500&sort_by=vote_count.desc")),
+            Shelf("שנות ה-80 וה-90", .service("primary_release_date.gte=1980-01-01&primary_release_date.lte=1999-12-31&sort_by=vote_count.desc")),
+            Shelf("בחירות הצוות", .titles(["The Menu|2022", "Die Hard|1988", "Edward Scissorhands|1990", "Scream|1996", "The Fly|1986", "Signs|2002", "The Holiday|2006", "Arachnophobia|1990", "From Hell|2001", "The Watch|2012", "Surf's Up|2007", "The Swan Princess|1994"])),
+            Shelf("סרטים תיעודיים", .service("with_genres=99&vote_count.gte=10")),
         ], series: [
             Shelf("Hulu Originals", .lists("with_networks=453")),
             Shelf("FX", .lists("with_networks=88")),
@@ -421,7 +439,22 @@ struct Hub: Identifiable {
             Shelf("הלהיטים של ABC", .lists("with_networks=2&without_genres=10763,10767")),
             Shelf("דרמות", .service("with_genres=18")),
             Shelf("קומדיות", .service("with_genres=35&without_genres=16")),
-            Shelf("פשע אמיתי ותיעודי", .service("with_genres=99")),
+            Shelf("פשע", .service("with_genres=80&without_genres=99")),
+            Shelf("פשע אמיתי", .service("with_genres=99,80&vote_count.gte=3")),
+            Shelf("מדע בדיוני ופנטזיה", .service("with_genres=10765&without_genres=16")),
+            Shelf("אימה", .titles(["American Horror Story|2011", "Alien: Earth|2025", "The Beauty|2026", "Grotesquerie|2024", "Buffy the Vampire Slayer|1997", "The X-Files|1993", "The Strain|2014", "Castle Rock|2018", "Evil|2019", "American Horror Stories|2021", "Angel|1999", "Wreck|2022", "Monsterland|2020", "Helstrom|2020", "Into the Dark|2018", "Stan Against Evil|2016"])),
+            Shelf("מבוסס על ספר", .titles(["The Handmaid's Tale|2017", "The Testaments|2026", "Shōgun|2024", "Normal People|2020", "Little Fires Everywhere|2020", "Tell Me Lies|2022", "Rivals|2024", "The Shards|2026", "11.22.63|2016", "Dopesick|2021", "Nine Perfect Strangers|2021", "Under the Bridge|2024", "Interior Chinatown|2024", "Conversations with Friends|2022", "Washington Black|2025", "City of Blood|2026", "High Fidelity|2020", "Looking for Alaska|2019", "Queenie|2024", "Black Cake|2023", "Agatha Christie's Poirot|1989"])),
+            Shelf("עורכי דין ובתי משפט", .titles(["How to Get Away with Murder|2014", "High Potential|2024", "All's Fair|2025", "Reasonable Doubt|2022", "Boston Legal|2004", "Damages|2007", "Ally McBeal|1997", "The Practice|1997", "R.J. Decker|2026", "The Girl from Plainville|2022", "The Split|2018", "Accused|2023", "The Killing Kind|2023"])),
+            Shelf("להיטי FOX", .lists("with_networks=19&without_genres=10763,10767,16")),
+            Shelf("ריאליטי", .service("with_genres=10764&vote_count.gte=5")),
+            Shelf("מיני סדרות", .service("with_type=2&without_genres=99")),
+            Shelf("סיטקומים קלאסיים", .service("with_genres=35&without_genres=16&first_air_date.lte=2006-12-31")),
+            Shelf("סדרות נוער", .titles(["Gilmore Girls|2000", "Pretty Little Liars|2010", "Love, Victor|2020", "PEN15|2019", "Cruel Summer|2021", "The Fosters|2013", "Good Trouble|2019", "Switched at Birth|2011", "Shadowhunters|2016", "grown-ish|2018", "Big Boys|2022", "Looking for Alaska|2019", "Life with Derek|2005", "Up Here|2023"])),
+            Shelf("אנימה", .service("with_genres=16&with_original_language=ja&vote_count.gte=10")),
+            Shelf("דרמות קוריאניות", .service("with_original_language=ko&vote_count.gte=5")),
+            Shelf("סדרות מכל העולם", .service("with_original_language=es|fr|de|da|sv|it|pt|tr&vote_count.gte=5")),
+            Shelf("בחירות הצוות", .titles(["The Bear|2022", "Only Murders in the Building|2021", "Paradise|2025", "Alien: Earth|2025", "The Handmaid's Tale|2017", "Say Nothing|2024", "Reservation Dogs|2021", "Dopesick|2021", "Mid-Century Modern|2025", "Deli Boys|2025", "PEN15|2019", "The Other Two|2019"])),
+            Shelf("תיעודי", .service("with_genres=99&without_genres=80,10764&vote_count.gte=5")),
         ])
     }
 

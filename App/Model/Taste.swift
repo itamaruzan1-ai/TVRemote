@@ -770,7 +770,32 @@ final class Taste: ObservableObject {
             if !whole { used.formUnion(left.map(\.id)) }
             page.rails.append(Rail(id: "hub\(key)\(i)", title: title, items: Array(left)))
         }
-        for (i, plan) in plans.enumerated() {
+        if brand == nil {
+            let whole = plans.map { if case .service = $0.source { false } else if case .lists = $0.source { false } else { true } }
+            func dealt() -> (shelves: [[Candidate]], thin: [Int]) {
+                Self.deal(plans.indices.map { (whole[$0], got[$0] ?? []) }, taken: used)
+            }
+            // What stands low on the page finds its first forty taken by those above it, and looks further down its own list.
+            let thin = dealt().thin
+            await withTaskGroup(of: (Int, [Candidate]).self) { group in
+                for i in thin {
+                    let query: String
+                    switch plans[i].source {
+                    case .service(let q): query = full(offer + "&" + q)
+                    case .lists(let q): query = full(q)
+                    default: continue
+                    }
+                    group.addTask { (i, await Self.twoPages(kind.tmdb, query, from: 3)) }
+                }
+                for await (i, more) in group { got[i, default: []] += more }
+            }
+            let shelves = dealt().shelves
+            for (i, plan) in plans.enumerated() where !shelves[i].isEmpty {
+                page.rails.append(Rail(id: "hub\(key)\(i)", title: plan.title, items: shelves[i]))
+                used.formUnion(shelves[i].map(\.id))
+            }
+        } else {
+          for (i, plan) in plans.enumerated() {
             var whole = false
             switch plan.source {
             case .sagas, .titles: whole = true
@@ -778,16 +803,43 @@ final class Taste: ObservableObject {
             }
             let other = (plan.kind ?? kind) != kind && !plan.title.contains("סדרות") && !plan.title.contains("סרט")
             rail(i, plan.title + (other ? (kind == .movie ? " · סדרות" : " · סרטים") : ""), got[i] ?? [], whole: whole)
+          }
         }
         rail(99, brand == nil ? "עוד פופולריים" : "עוד מ-\(brand?.title ?? "")", popular)
         if !page.ten.isEmpty { hubKept[key] = (Date(), page) }
         return page
     }
 
-    nonisolated private static func twoPages(_ kind: String, _ query: String) async -> [Candidate] {
-        async let a = discover(kind, query, page: 1)
-        async let b = discover(kind, query, page: 2)
+    nonisolated private static func twoPages(_ kind: String, _ query: String, from first: Int = 1) async -> [Candidate] {
+        async let a = discover(kind, query, page: first)
+        async let b = discover(kind, query, page: first + 1)
         return await a + b
+    }
+
+    /// Shares the titles out among the shelves of a service, from the top down. A shelf takes first what wasn't seen yet;
+    /// when that is little (a small service, or a narrow subject) it is filled with what was seen once, as the services do themselves.
+    /// A shelf that would mostly repeat one above it is left out. `thin`: those that had to repeat, though their list goes on.
+    nonisolated static func deal(_ lists: [(whole: Bool, items: [Candidate])], taken: Set<String>) -> (shelves: [[Candidate]], thin: [Int]) {
+        var seen: [String: Int] = [:], out: [[Candidate]] = [], thin: [Int] = []
+        for (i, list) in lists.enumerated() {
+            var mine = Set<String>()
+            let items = list.items.filter { mine.insert($0.id).inserted }
+            if list.whole { out.append(Array(items.prefix(40))); continue }
+            let new = items.filter { seen[$0.id] == nil && !taken.contains($0.id) }.prefix(20)
+            var shelf = Array(new)
+            if new.count < 12 {
+                if list.items.count >= 38 { thin.append(i) }
+                let again = items.filter { seen[$0.id] == 1 || (seen[$0.id] == nil && taken.contains($0.id)) }.prefix(12 - new.count)
+                let ids = Set(new.map(\.id)).union(again.map(\.id))
+                shelf = items.filter { ids.contains($0.id) }
+            }
+            let own = Set(shelf.map(\.id))
+            let copy = out.contains { above in above.filter { own.contains($0.id) }.count * 10 > own.count * 6 }
+            guard shelf.count >= 4, !copy else { out.append([]); continue }
+            for c in shelf { seen[c.id, default: 0] += 1 }
+            out.append(shelf)
+        }
+        return (out, thin)
     }
 
     /// These very titles, in this order. "Andor|2022": the name in the original and the year; without a match a title is left out.

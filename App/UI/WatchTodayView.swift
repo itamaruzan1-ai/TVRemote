@@ -17,6 +17,7 @@ struct WatchTodayView: View {
     @State private var trip: FlightPage.Trip?
     @State private var path = NavigationPath()
     @State private var editingTaste = false
+    @State private var slim = false                     // on the way down the two keys below are only their signs
 
     var body: some View {
         ZStack {
@@ -41,6 +42,7 @@ struct WatchTodayView: View {
                     .transition(.opacity)
                 }
             }
+            .environment(\.slimBar, $slim)
             .safeAreaInset(edge: .bottom, spacing: 0) { if tab == .discover { tabs.transition(.opacity) } }
             .navigationTitle(tab == .discover ? "מה רואים היום?" : "חיפוש")
             .navigationBarTitleDisplayMode(.inline)
@@ -104,28 +106,36 @@ struct WatchTodayView: View {
             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.88), location: 0.55),
                                    .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
+                .opacity(slim ? 0 : 1)
                 .allowsHitTesting(false)
         }
     }
 
     private func tabButton(_ title: String, _ symbol: String, _ t: Tab) -> some View {
         Button {
-            guard tab != t else { return }
+            guard tab != t else {
+                if slim { Haptics.tick(); withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { slim = false } }
+                return
+            }
             Haptics.tick()
             withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { tab = t }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
-                Text(title)
+                if !slim { Text(title).fixedSize().transition(.opacity) }
             }
             .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(tab == t ? .black : .white)
-            .padding(.horizontal, 20)
-            .frame(height: 50)
-            .background { if tab == t { Capsule().fill(.white).matchedGeometryEffect(id: "tab", in: bar) } }
-            .background(Capsule().fill(Color(white: 0.17)))       // solid: titles pass behind it
+            .foregroundStyle(tab == t && !slim ? .black : .white)
+            .padding(.horizontal, slim ? 0 : 20)
+            .frame(width: slim ? 44 : nil, height: slim ? 44 : 50)
+            .background { if tab == t { Capsule().fill(.white).opacity(slim ? 0 : 1).matchedGeometryEffect(id: "tab", in: bar) } }
+            .background(Capsule().fill(Color(white: 0.17).opacity(slim ? 0.8 : 1)))       // solid: titles pass behind it
+            .clipShape(Capsule())
+            .frame(height: 50)                  // the page itself doesn't move when they shrink
+            .contentShape(Rectangle())
         }
         .buttonStyle(TileStyle())
+        .accessibilityLabel(title)
         .accessibilityAddTraits(tab == t ? .isSelected : [])
     }
 
@@ -135,6 +145,41 @@ struct WatchTodayView: View {
         Haptics.tick()
         let show = source.hasPrefix("show")
         trip = .init(match: m, source: source, corner: show ? 24 : 12, points: Pad.size(show ? 190 : 115))
+    }
+}
+
+private struct SlimBarKey: EnvironmentKey { static let defaultValue: Binding<Bool> = .constant(false) }
+private extension EnvironmentValues {
+    var slimBar: Binding<Bool> { get { self[SlimBarKey.self] } set { self[SlimBarKey.self] = newValue } }
+}
+
+/// Going down makes the keys below small, and a little way back up brings them back, wherever in the page that is.
+private struct SlimsBar: ViewModifier {
+    private struct Place: Equatable { var y: CGFloat; var end: CGFloat }
+    private final class Way { var y: CGFloat = 0, turn: CGFloat = 0 }
+    @Environment(\.slimBar) private var slim
+    @State private var way = Way()
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Place.self) { g in
+                Place(y: g.contentOffset.y + g.contentInsets.top,
+                      end: g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height)
+            } action: { _, new in
+                guard new.y > 40 else { way.y = new.y; way.turn = new.y; return set(false) }
+                guard new.y < new.end else { return }                   // the bounce at the end is not a way up
+                let step = new.y - way.y
+                // Where the direction last changed: the way is measured from there.
+                if step * (way.y - way.turn) < 0 { way.turn = way.y }
+                way.y = new.y
+                if new.y - way.turn > 50 { set(true) } else if way.turn - new.y > 30 { set(false) }
+            }
+            .onAppear { way.y = 0; way.turn = 0; set(false) }
+    }
+
+    private func set(_ on: Bool) {
+        guard slim.wrappedValue != on else { return }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { slim.wrappedValue = on }
     }
 }
 
@@ -601,6 +646,7 @@ private struct HubView: View {
                 }
                 .padding(.vertical, 10)
             }
+            .modifier(SlimsBar())
             .id(brand)                      // a brand starts from its top
             .transition(.opacity)
             .scrollIndicators(.hidden)
@@ -773,6 +819,7 @@ private struct DiscoverView: View {
                 }
                 .padding(.vertical, 10)
             }
+            .modifier(SlimsBar())
             .id(filter)                     // another category starts from its top
             .transition(.opacity)
             .scrollIndicators(.hidden)

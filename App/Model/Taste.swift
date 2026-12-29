@@ -34,6 +34,7 @@ struct Candidate: Identifiable, Hashable {
                            overview: d["overview"] as? String)
         self.date = date
         backdrop = d["backdrop_path"] as? String
+        Backdrops.shared.note(match.id, backdrop)
         genres = d["genre_ids"] as? [Int] ?? (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
         language = d["original_language"] as? String ?? ""
         rating = d["vote_average"] as? Double ?? 0

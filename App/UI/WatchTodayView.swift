@@ -1228,6 +1228,8 @@ struct TastePicker: View {
             guard !Task.isCancelled, let r = await MediaLauncher.liveSearch(trimmed), !Task.isCancelled else { return }
             found = r
         }
+        // The one that stands in front is the one that will be opened.
+        .task(id: now?.id) { if let id = now?.id, let u = Backdrops.shared.url(id) { await Pictures.shared.load(u) } }
     }
 
     private func cell(_ m: MediaMatch) -> some View {

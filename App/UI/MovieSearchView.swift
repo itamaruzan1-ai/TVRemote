@@ -483,7 +483,7 @@ struct TitlePage: View {
             .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
             .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
             .frame(maxWidth: .infinity)
-            .frame(height: Pad.on ? 440 : 235)
+            .frame(height: Pad.on ? 440 : 254)
             .clipped()
             .mask {
                 LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
@@ -569,7 +569,7 @@ struct TitlePage: View {
         }
         func tmdb(_ file: Any?) async -> URL? {
             guard let f = file as? String else { return nil }
-            return await ready("https://image.tmdb.org/t/p/w1280\(f)")
+            return await ready("https://image.tmdb.org/t/p/w780\(f)")
         }
         var d = await TMDB.get(path + "?language=he-IL")
         if d == nil { d = await TMDB.get(path + "?language=he-IL") }        // the network hiccuped
@@ -597,12 +597,18 @@ struct TitlePage: View {
             withAnimation { trailer = t }
         }
         Task {
-            // Asked on its own, so that nothing else can hold the picture back.
-            let u = await wide(path, kind: kind, id: id)
-            withAnimation(.easeOut(duration: 0.45)) {
+            // Asked on its own, so that nothing else can hold the picture back. Mostly it is known from the list the title was on.
+            var u: URL?
+            if let known = Backdrops.shared.url(match.id) {
+                if Pictures.shared.ready(known) != nil { u = known } else if await Pictures.shared.load(known) != nil { u = known }
+            }
+            if u == nil { u = await wide(path, kind: kind, id: id) }
+            withAnimation(.easeOut(duration: 0.25)) {
                 backdrop = u
                 noBackdrop = u == nil
             }
+            // A light one first, and in a moment the sharp one in its place.
+            if let u, let sharp = Poster.sized(u, 1280), sharp != u, await Pictures.shared.load(sharp) != nil { backdrop = sharp }
         }
         let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
         logo = TitleLogo.pick(details?["images"])

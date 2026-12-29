@@ -47,6 +47,18 @@ final class Pictures {
     }
 }
 
+/// The wide picture of every title that was on some list: its page needn't ask for it first.
+final class Backdrops: @unchecked Sendable {
+    static let shared = Backdrops()
+    private let lock = NSLock()
+    private var paths: [String: String] = [:]
+    func note(_ id: String, _ path: String?) {
+        guard let path, !path.isEmpty else { return }
+        lock.withLock { paths[id] = path }
+    }
+    func url(_ id: String, _ size: Int = 780) -> URL? { lock.withLock { paths[id] }.flatMap { URL(string: "https://image.tmdb.org/t/p/w\(size)\($0)") } }
+}
+
 /// Where a poster is on the screen, asked only when it is needed (nothing is measured while scrolling).
 @MainActor
 enum Spots {

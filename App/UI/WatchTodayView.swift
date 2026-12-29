@@ -1078,6 +1078,8 @@ private struct Showcase: View {
                 if let now { details(now) }
             }
         }
+        // The one that stands in front is the one that will be opened.
+        .task(id: now?.id) { if let id = now?.id, let u = Backdrops.shared.url(id) { await Pictures.shared.load(u) } }
         .sensoryFeedback(.selection, trigger: front) { old, new in old != nil && new != nil }
         .task(id: items.map(\.id)) { await Novelty.shared.look(items.map(\.match)) }
     }
@@ -1228,8 +1230,6 @@ struct TastePicker: View {
             guard !Task.isCancelled, let r = await MediaLauncher.liveSearch(trimmed), !Task.isCancelled else { return }
             found = r
         }
-        // The one that stands in front is the one that will be opened.
-        .task(id: now?.id) { if let id = now?.id, let u = Backdrops.shared.url(id) { await Pictures.shared.load(u) } }
     }
 
     private func cell(_ m: MediaMatch) -> some View {

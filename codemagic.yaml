@@ -1,0 +1,55 @@
+# The second Mac: used only when GitHub has none free. Nothing starts by itself: only a tag "cm-<number>" builds.
+workflows:
+  release:
+    name: TVRemote
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+      groups:
+        - release        # GITHUB_TOKEN, to put the file at the usual link
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'cm-*'
+          include: true
+    scripts:
+      - name: Version
+        script: |
+          V="${CM_TAG#cm-}"
+          [ -n "$V" ] || V=$((300 + ${BUILD_NUMBER:-0}))
+          echo "V=$V" >> "$CM_ENV"
+          xcodebuild -version
+      - name: Generate project
+        script: |
+          D=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$D/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$D/xcodegen.zip" -d "$D"
+          "$D/xcodegen/bin/xcodegen" generate
+      - name: Build (unsigned)
+        script: |
+          xcodebuild -project TVRemote.xcodeproj -scheme TVRemote \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION=1.$V CURRENT_PROJECT_VERSION=$V \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -n "error:" build.log | head -60; exit 1; }
+      - name: Package IPA
+        script: |
+          set -e
+          APP=build/Build/Products/Release-iphoneos/TVRemote.app
+          codesign --force --sign - --entitlements Widget/Widget.entitlements "$APP/PlugIns/TVRemoteWidget.appex"
+          codesign --force --sign - --entitlements App/App.entitlements "$APP"
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry TVRemote.ipa Payload
+          ls -la TVRemote.ipa
+      - name: Publish release
+        script: |
+          if [ -z "$GITHUB_TOKEN" ]; then echo "No GITHUB_TOKEN: the file is among the artifacts of this build"; exit 0; fi
+          gh release create "cm-$V" TVRemote.ipa --repo itamaruzan1-ai/TVRemote --target "$CM_COMMIT" --latest --title "שלט 1.$V" --notes "שלט – גרסה 1.$V"
+    artifacts:
+      - TVRemote.ipa
+      - build.log

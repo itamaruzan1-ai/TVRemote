@@ -60,6 +60,9 @@ struct IconResult: Identifiable, Hashable {
 
 /// Finds app icons on Google Play (by package name, or by searching a name).
 enum IconService {
+    /// Popcorn is the owner's own and isn't on Google Play, so its icon comes with the remote.
+    static func own(_ package: String?) -> UIImage? { package == MediaLauncher.popcorn ? UIImage(named: "PopcornIcon") : nil }
+
     static let aliases: [String: [String]] = [
         "com.nuvio.tv": ["com.nuvio.app"],
         "com.google.android.youtube.tv": ["com.google.android.youtube"],
@@ -147,6 +150,7 @@ final class PackageIcons: ObservableObject {
     }
 
     func image(for pkg: String) -> UIImage? {
+        if let i = IconService.own(pkg) { return i }
         if let i = images[pkg] ?? diskCache[pkg] { return i }
         let file = folder.appendingPathComponent(pkg + ".png")
         if let i = UIImage(contentsOfFile: file.path) {
@@ -181,6 +185,9 @@ final class PackageIcons: ObservableObject {
 @MainActor
 enum AutoIcons {
     static func fill(_ store: Store) {
+        for i in store.shortcuts.indices where store.shortcuts[i].imageFile == nil {
+            if let own = IconService.own(store.shortcuts[i].effectivePackage) { store.shortcuts[i].imageFile = ImageStore.save(own) }
+        }
         for s in store.shortcuts where s.imageFile == nil && !UserDefaults.standard.bool(forKey: "autoIconTried-\(s.id)") {
             guard let pkg = s.effectivePackage else { continue }
             UserDefaults.standard.set(true, forKey: "autoIconTried-\(s.id)")

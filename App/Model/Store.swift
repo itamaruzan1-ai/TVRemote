@@ -178,6 +178,7 @@ final class Store: ObservableObject {
 
     static let knownPackages: [String: String] = [
         "nuvio://": "com.nuvio.tv",
+        "popcorn://open": "com.ozan.popcorn",
         "https://www.youtube.com": "com.google.android.youtube.tv",
         "https://www.netflix.com/title": "com.netflix.ninja",
         "https://www.disneyplus.com": "com.disney.disneyplus",

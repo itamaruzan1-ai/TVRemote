@@ -43,6 +43,18 @@ struct ShortcutsEditor: View {
             }
 
             Section {
+                if !store.shortcuts.contains(where: { $0.effectivePackage == MediaLauncher.popcorn }) {
+                    Button {
+                        Haptics.click()
+                        store.shortcuts.append(AppShortcut(name: "פופקורן", link: "popcorn://open", symbol: "popcorn.fill", colorHex: "#5B21D6", package: MediaLauncher.popcorn,
+                                                           imageFile: IconService.own(MediaLauncher.popcorn).flatMap(ImageStore.save)))
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image("PopcornIcon").resizable().frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            Text("הוספת פופקורן")
+                        }
+                    }
+                }
                 Button {
                     isNew = true
                     editing = AppShortcut(name: "", link: "", symbol: "play.rectangle.fill", colorHex: "#2F80ED")
@@ -106,6 +118,7 @@ struct ShortcutForm: View {
                            "sparkles", "flame.fill", "heart.fill", "house.fill", "gearshape.fill", "folder.fill"]
 
     private let presets: [(String, String, String?)] = [
+        ("פופקורן", "popcorn://open", "com.ozan.popcorn"),
         ("Nuvio", "nuvio://", "com.nuvio.tv"),
         ("YouTube", "https://www.youtube.com", "com.google.android.youtube.tv"),
         ("Netflix", "https://www.netflix.com/title", "com.netflix.ninja"),
@@ -160,6 +173,7 @@ struct ShortcutForm: View {
                                     shortcut.name = p.0
                                     shortcut.link = p.1
                                     shortcut.package = p.2
+                                    if let i = IconService.own(p.2) { apply(i) }
                                 }
                                 .buttonStyle(.bordered)
                             }
@@ -315,6 +329,7 @@ struct ShortcutForm: View {
             message = "הכנס שם חבילה (למשל com.nuvio.tv) בשדה למטה, או השתמש בחיפוש."
             return
         }
+        if let i = IconService.own(pkg) { return apply(i) }
         busy = true
         message = nil
         Task {

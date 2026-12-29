@@ -4,13 +4,17 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which kind of Mac builds it
+        default: macos-26
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 

@@ -148,7 +148,7 @@ final class NowPlaying: ObservableObject {
 
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
         guard let info, let pkg = info.package, let pos = info.position else { playback = nil; return }
-        let key = "\(pkg):\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
+        let key = "\(pkg):\(info.tmdb ?? 0):\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
         if key != durationKey {
             durationKey = key
             duration = 0
@@ -255,11 +255,11 @@ final class NowPlaying: ObservableObject {
         // 2) ADB – the media session of the app that is open.
         if let info {
             misses = 0
-            let key = "adb:\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
+            let key = "adb:\(info.tmdb ?? 0):\(info.title):\(info.season ?? 0):\(info.episode ?? 0)"
             if key != lastKey {
                 lastKey = key
                 let base = Watching(kind: info.season != nil ? "episode" : "movie", title: Self.clean(info.title),
-                                    year: nil, tmdb: launchedID(series: info.season != nil), traktID: nil,
+                                    year: info.year, tmdb: info.tmdb ?? launchedID(series: info.season != nil), traktID: nil,
                                     season: info.season, episode: info.episode, episodeTitle: nil,
                                     poster: nil, key: key)
                 item = await enrich(base)

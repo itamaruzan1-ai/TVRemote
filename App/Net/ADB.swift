@@ -448,8 +448,13 @@ final class ADB: ObservableObject {
                 t = t.trimmingCharacters(in: .whitespaces)
                 guard !t.isEmpty, t != "null", !ended else { continue }
                 let ep = parseEpisodeTag(line)
-                let info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
+                var info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
                                      package: currentPkg, position: position)
+                if currentPkg == MediaLauncher.popcorn {
+                    // By its number, never by its name: "Angry Birds" alone would find the newest of the three.
+                    if let n = line.range(of: "tmdb:(movie|series):\\d+", options: .regularExpression) { info.tmdb = Int(line[n].split(separator: ":")[2]) }
+                    if ep == nil, let y = line.range(of: ", (19|20)\\d\\d(?!\\d)", options: [.regularExpression, .backwards]) { info.year = Int(line[y].dropFirst(2)) }
+                }
                 if let pkg, currentPkg == pkg { return (true, info) }
                 if fallback == nil { fallback = info }
             }
@@ -553,6 +558,8 @@ struct MediaInfo {
     var playing = false
     var package: String?
     var position: Double?        // seconds
+    var tmdb: Int?               // Popcorn says exactly which title it is
+    var year: Int?
 }
 
 /// Finds "S13:E16" (what Nuvio sends), "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.

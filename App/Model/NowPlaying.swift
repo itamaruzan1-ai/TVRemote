@@ -539,10 +539,12 @@ final class NowPlaying: ObservableObject {
         var isTV = w.kind == "episode"
         if tmdbID == nil, let found = await tmdb("/search/multi", ["query": w.title, "language": "he-IL"]),
            let results = found["results"] as? [[String: Any]],
-           let first = results.first(where: {
+           let fitting = Optional(results.filter {
                let type = $0["media_type"] as? String
                return type == "tv" || (type == "movie" && w.kind != "episode")
-           }) {
+           }),
+           // Films of one series share a name; the year tells them apart.
+           let first = fitting.first(where: { r in w.year.map { ((r["release_date"] ?? r["first_air_date"]) as? String)?.hasPrefix(String($0)) == true } ?? false }) ?? fitting.first {
             tmdbID = first["id"] as? Int
             isTV = (first["media_type"] as? String) == "tv"
         }

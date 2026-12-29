@@ -183,14 +183,11 @@ private final class PosterArt: ObservableObject {
 
     func load(_ url: URL?) async {
         guard let url, image == nil else { return }
-        await fetch(url)
-        let sharp = url.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w780/", options: .regularExpression)
-        if let big = URL(string: sharp), big != url { await fetch(big) }
-    }
-
-    private func fetch(_ url: URL) async {
-        guard let (d, _) = try? await URLSession.shared.data(from: url), let i = UIImage(data: d) else { return }
-        image = await i.byPreparingForDisplay() ?? i
+        // It was just seen on the page of the film: in whatever size that was, it is there from the first moment.
+        let seen = [780, 500, 342, 185].lazy.compactMap { Pictures.shared.ready(Poster.sized(url, $0)) }.first ?? Pictures.shared.ready(url)
+        image = seen
+        if seen == nil, let i = await Pictures.shared.load(url) { image = i }
+        if let big = Poster.sized(url, 780), big != url, let i = await Pictures.shared.load(big) { image = i }
     }
 }
 

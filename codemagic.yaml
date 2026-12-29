@@ -1,4 +1,4 @@
-# The second Mac: used only when GitHub has none free. Nothing starts by itself: only a tag "cm-<number>" builds.
+# The second Mac: used only when GitHub has none free. Nothing starts by itself: only a push to the branch "cm" builds, and its message holds "cm-<number>".
 workflows:
   release:
     name: TVRemote
@@ -10,14 +10,15 @@ workflows:
         - release        # GITHUB_TOKEN, to put the file at the usual link
     triggering:
       events:
-        - tag
-      tag_patterns:
-        - pattern: 'cm-*'
+        - push
+      branch_patterns:
+        - pattern: cm
           include: true
+          source: true
     scripts:
       - name: Version
         script: |
-          V="${CM_TAG#cm-}"
+          V=$(git log -1 --format=%s | sed -n 's/.*cm-\([0-9][0-9]*\).*/\1/p')
           [ -n "$V" ] || V=$((300 + ${BUILD_NUMBER:-0}))
           echo "V=$V" >> "$CM_ENV"
           xcodebuild -version

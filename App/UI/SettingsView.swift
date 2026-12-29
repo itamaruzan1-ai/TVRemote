@@ -93,6 +93,7 @@ struct TVSettings: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var remote: RemoteSession
     @StateObject private var discovery = Discovery()
+    @ObservedObject private var book = AddressBook.shared
     var close: () -> Void
 
     @State private var pairTarget: TVDevice?
@@ -105,6 +106,16 @@ struct TVSettings: View {
 
     var body: some View {
         List {
+            if let m = book.offer {
+                Section {
+                    Button { book.go(m); close() } label: {
+                        Label("התחברות ל„\(m.to.name)” בכתובת החדשה", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } footer: {
+                    Text("הכתובת השתנתה: ") + Text("\u{2068}\(m.from.host)\u{2069} ← \u{2068}\(m.to.host)\u{2069}. אין צורך בצימוד מחדש.")
+                }
+            }
+
             if !store.devices.isEmpty {
                 Section {
                     ForEach(store.devices) { dev in

@@ -6,6 +6,8 @@ struct TVDevice: Codable, Identifiable, Hashable {
     var name: String
     var host: String
     var paired: Bool = false
+    /// What the TV itself says it is (its Bluetooth address). It stays the same when the router gives it another IP.
+    var tag: String? = nil
 }
 
 struct AppShortcut: Codable, Identifiable, Hashable {
@@ -197,6 +199,7 @@ final class Store: ObservableObject {
         if let i = devices.firstIndex(where: { $0.host == dev.host }) {
             var merged = dev
             merged.paired = dev.paired || devices[i].paired
+            merged.tag = dev.tag ?? devices[i].tag
             devices[i] = merged
         } else {
             devices.append(dev)
@@ -210,6 +213,32 @@ final class Store: ObservableObject {
     func makeDefault(_ dev: TVDevice) {
         upsert(dev)
         defaultHost = dev.host
+    }
+
+    /// The same TVs at new addresses, all at once, since two may have changed places. They stay paired: the TV knows the phone, not the other way round.
+    func move(_ moves: [(host: String, to: TVDevice)]) {
+        var list: [TVDevice] = [], home = defaultHost, lost = 0
+        for old in devices {
+            if let m = moves.first(where: { $0.host == old.host })?.to {
+                let there = devices.first { $0.host == m.host && ($0.name == old.name || $0.name == m.name || ($0.tag != nil && $0.tag == m.tag)) }
+                if old.host == defaultHost { home = m.host }
+                guard !list.contains(where: { $0.host == m.host }) else { continue }
+                list.append(TVDevice(name: there?.name ?? (old.name.hasPrefix("Mi Box (") ? m.name : old.name), host: m.host,
+                                     paired: old.paired || there?.paired == true, tag: m.tag ?? there?.tag ?? old.tag))
+            } else if let m = moves.first(where: { $0.to.host == old.host })?.to {
+                // Listed twice, or another TV whose address was taken: that one waits here until it is found.
+                if old.name == m.name || (old.tag != nil && old.tag == m.tag) || moves.contains(where: { v in v.to.host == old.host && devices.contains { $0.host == v.host && $0.name == old.name } }) { continue }
+                lost += 1
+                var d = old
+                d.host = "0.0.0.\(lost)"
+                if old.host == defaultHost { home = d.host }
+                list.append(d)
+            } else {
+                list.append(old)
+            }
+        }
+        devices = list
+        if home != defaultHost { defaultHost = home }
     }
 
     func remove(_ host: String) {

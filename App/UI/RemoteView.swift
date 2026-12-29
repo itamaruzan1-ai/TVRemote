@@ -5,6 +5,7 @@ struct RemoteView: View {
     @EnvironmentObject var remote: RemoteSession
     @Environment(\.scenePhase) private var phase
 
+    @ObservedObject private var book = AddressBook.shared
     @State private var showSettings = false
     @State private var showPower = false
     @State private var wakeFailed = false
@@ -151,6 +152,12 @@ struct RemoteView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .alert("הטלוויזיה קיבלה כתובת חדשה", isPresented: Binding(get: { book.offer != nil && !covered }, set: { _ in }), presenting: book.offer) { m in
+            Button("התחברות") { book.go(m) }
+            Button("לא עכשיו", role: .cancel) { book.refuse() }
+        } message: { m in
+            Text("„\(m.to.name)” נמצאת עכשיו בכתובת \u{2068}\(m.to.host)\u{2069}. להתחבר אליה?")
+        }
         .sheet(isPresented: $showKeyboard) {
             KeyboardSheet()
                 .presentationDetents([.height(170)])

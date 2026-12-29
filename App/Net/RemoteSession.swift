@@ -225,6 +225,7 @@ final class RemoteSession: ObservableObject {
             failures = 0
         } else {
             failures += 1
+            AddressBook.shared.look()
         }
         // Never got a session and the TLS handshake keeps failing → TV forgot us.
         if !hadSession, failures >= 3, let ne = err as? NWError, Self.looksLikeAuthFailure(ne) {
@@ -275,6 +276,7 @@ final class RemoteSession: ObservableObject {
                 self.gotConfigure = true
                 self.failures = 0
                 self.status = .connected
+                AddressBook.shared.offer = nil
                 let waiting = self.held
                 self.endRenewing()
                 waiting.forEach { self.send($0) }

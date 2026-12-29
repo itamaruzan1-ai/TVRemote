@@ -756,6 +756,7 @@ private struct DiscoverView: View {
     @State private var list: [Candidate] = []
     @State private var box: [Candidate] = []            // the box office, among the Israeli films
     @State private var israel: [Taste.Rail] = []        // the shelves of the Israeli series
+    @State private var dubbed: [Taste.Rail] = []       // of the dubbed ones: known, new, by years
     @State private var page = 0
     @State private var loading = false
     @State private var ended = false
@@ -768,10 +769,10 @@ private struct DiscoverView: View {
     private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
     private var grid: [Candidate] {
         if home { return list }
-        let shelf = Set(boxShelf.map(\.id) + israelRails.flatMap { $0.items.map(\.id) })
+        let shelf = Set(boxShelf.map(\.id) + ownRails.flatMap { $0.items.map(\.id) })
         return list.dropFirst(10).filter { !shelf.contains($0.id) }
     }
-    private var israelRails: [Taste.Rail] { filter == .israeli && !list.isEmpty ? israel : [] }
+    private var ownRails: [Taste.Rail] { list.isEmpty ? [] : filter == .israeli ? israel : filter == .dubbed ? dubbed : [] }
     /// Without the ones that lead right above it.
     private var boxShelf: [Candidate] {
         guard filter == .israeli, kind == .movie, !list.isEmpty else { return [] }
@@ -799,7 +800,7 @@ private struct DiscoverView: View {
                         shelves
                     }
                     if boxShelf.count >= 3 { rail("box", "שוברי הקופות", boxShelf.map(\.match)) }
-                    ForEach(israelRails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo, badge: r.badge) }
+                    ForEach(ownRails) { r in rail(r.id, r.title, r.items.map(\.match), logo: r.logo, badge: r.badge) }
                     if !grid.isEmpty || !home {
                         Text(home ? "עוד לגלות" : "הכול ב\(filter.title)").font(.title3.bold()).padding(.horizontal, 20)
                     }
@@ -838,6 +839,10 @@ private struct DiscoverView: View {
         }
         .onAppear { if !home && list.isEmpty { loadMore() } }
         .task(id: filter) {
+            if filter == .dubbed, dubbed.isEmpty {
+                let shelves = await taste.dubbedShelves(kind)
+                withAnimation(.easeOut(duration: 0.3)) { dubbed = shelves }
+            }
             guard filter == .israeli else { return }
             if kind == .movie {
                 if box.isEmpty { box = await taste.boxOffice() }

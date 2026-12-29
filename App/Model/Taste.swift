@@ -163,7 +163,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
         case .crime: return ("🕵️", "פשע")
         case .romance: return ("❤️", "רומנטי")
         case .scifi: return ("🚀", "מדע בדיוני")
-        case .animation: return ("🎨", "אנימציה")
+        case .animation: return ("🎨", "מצוירים")
         case .anime: return ("🍥", "אנימה")
         case .family: return ("👨‍👩‍👧", "משפחה")
         case .drama: return ("🎭", "דרמה")
@@ -1739,6 +1739,54 @@ final class Taste: ObservableObject {
         // The sites didn't answer: the usual studios, rather than an empty page.
         guard items.isEmpty, let q = WatchFilter.dubbed.queries.first(where: { $0.0 == kind.tmdb })?.1 else { return items }
         return await Self.grown(await Self.discover(kind.tmdb, q))
+    }
+
+    private var dubbedRails: [WatchKind: (date: Date, rails: [Rail])] = [:]
+
+    /// The shelves of the dubbed ones: the best known, the new ones, then year by year, and further back by decades.
+    /// Those known to be dubbed, and beside them the studios and channels whose titles usually are.
+    func dubbedShelves(_ kind: WatchKind) async -> [Rail] {
+        if let k = dubbedRails[kind], Date().timeIntervalSince(k.date) < 12 * 3600 { return k.rails }
+        let now = Calendar.current.component(.year, from: Date()), field = kind == .movie ? "primary_release_date" : "first_air_date"
+        var spans: [(title: String, from: Int, to: Int)] = (0..<4).map { ("\(now - $0)", now - $0, now - $0) }
+        let edge = now - 4
+        if edge >= 2020 { spans.append((edge == 2020 ? "2020" : "2020 עד \(edge)", 2020, edge)) }
+        spans += [("שנות ה-2010", 2010, min(2019, edge)), ("שנות ה-2000", 2000, 2009), ("שנות ה-90", 1990, 1999), ("הקלאסיקות של פעם", 1900, 1989)]
+        let studios = kind == .movie ? "with_genres=16&with_companies=3|6125|521|6704|2251|9383" : "with_genres=16&with_networks=54|13|44|56"
+        let known = await dubbed(kind)
+        let lists = await withTaskGroup(of: (Int, [Candidate]).self) { group in
+            for (i, s) in spans.enumerated() {
+                group.addTask {
+                    // Few have voted for the newest so far.
+                    let votes = s.from >= now - 1 ? 5 : kind == .movie ? 150 : 25
+                    let q = "\(studios)&\(field).gte=\(s.from)-01-01&\(field).lte=\(s.to)-12-31&vote_count.gte=\(votes)&sort_by=vote_count.desc"
+                    return (i, await Self.grown(await Self.discover(kind.tmdb, q)))
+                }
+            }
+            var out: [Int: [Candidate]] = [:]
+            for await (i, l) in group { out[i] = l }
+            return out
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date()), recent = f.string(from: Date().addingTimeInterval(-400 * 86400))
+        let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
+        func one(_ l: [Candidate]) -> [Candidate] {
+            var once = Set<String>()
+            return l.filter { !no.contains($0.id) && !$0.date.isEmpty && $0.date <= today && once.insert($0.id).inserted }
+        }
+        let all = one(known + lists.sorted { $0.key < $1.key }.flatMap(\.value))
+        var rails = [Rail(id: "dubtop", title: "הכי פופולריים", items: Array(all.sorted { $0.votes > $1.votes }.prefix(20))),
+                     Rail(id: "dubnew", title: "חדשים", items: Array(all.filter { $0.date >= recent }.sorted { $0.date > $1.date }.prefix(20)))]
+        for s in spans {
+            let mine = all.filter { c in Int(c.date.prefix(4)).map { $0 >= s.from && $0 <= s.to } ?? false }
+            rails.append(Rail(id: "dub\(s.from)", title: s.title, items: Array(mine.sorted { $0.votes > $1.votes }.prefix(24))))
+        }
+        rails = rails.filter { $0.items.count >= 4 }
+        // Not kept when the net was gone in the middle.
+        if rails.count >= 5 { dubbedRails[kind] = (Date(), rails) }
+        return rails
     }
 
     private var boxKept: (date: Date, items: [Candidate])?

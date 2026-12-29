@@ -633,6 +633,7 @@ final class Taste: ObservableObject {
     }
     private var hubKept: [String: (date: Date, page: HubPage)] = [:]
     private var hubLogoKept: [String: URL] = [:]
+    private var hubSceneKept: [String: URL] = [:]
 
     /// The logos of all the services, as TMDB has them.
     func hubLogos(_ kind: WatchKind) async -> [String: URL] {
@@ -675,7 +676,16 @@ final class Taste: ObservableObject {
 
     /// The brand's logo, only when the number really belongs to that brand.
     func brandLogo(_ b: Hub.Brand) async -> URL? {
-        guard let l = b.logo else { return nil }
+        guard let l = b.logo else {
+            // Without a number the studio is looked for by its name, and only the very same name counts.
+            guard b.title.count > 5, b.id != "originals", let q = b.title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+            if let k = hubLogoKept[b.title] { return k }
+            let found = (await TMDB.get("/search/company?query=\(q)"))?["results"] as? [[String: Any]] ?? []
+            guard let path = found.first(where: { ($0["name"] as? String)?.caseInsensitiveCompare(b.title) == .orderedSame && $0["logo_path"] is String })?["logo_path"] as? String,
+                  let url = URL(string: "https://image.tmdb.org/t/p/w300\(path)") else { return nil }
+            hubLogoKept[b.title] = url
+            return url
+        }
         if let k = hubLogoKept[l.path] { return k }
         if l.path.hasPrefix("movie/") {
             // Star Wars has no studio of that name: its logo is the one of the first film.
@@ -692,6 +702,25 @@ final class Taste: ObservableObject {
         guard let d = await TMDB.get("/\(l.path)"), let name = d["name"] as? String, name.localizedCaseInsensitiveContains(l.name),
               let path = d["logo_path"] as? String, let url = URL(string: "https://image.tmdb.org/t/p/w300\(path)") else { return nil }
         hubLogoKept[l.path] = url
+        return url
+    }
+
+    /// A scene out of what leads there now. Disney's own page has plain tiles, and so does ours.
+    func brandScene(_ b: Hub.Brand, _ kind: WatchKind) async -> URL? {
+        guard let h = Hub.all.first(where: { $0.id != "disney" && $0.brands.contains { $0.id == b.id && $0.title == b.title } }) else { return nil }
+        let kind: WatchKind = b.source(kind) != nil ? kind : kind == .movie ? .series : .movie, key = "\(h.id)|\(b.id)|\(kind.rawValue)"
+        if let k = hubSceneKept[key] { return k }
+        guard let source = b.source(kind) else { return nil }
+        let list: [Candidate]
+        switch source {
+        case .lists(let q): list = await Self.twoPages(kind.tmdb, "sort_by=popularity.desc&" + (q.contains("vote_count.gte") ? "" : "vote_count.gte=15&") + q)
+        case .sagas(let names): list = await Self.sagas(names)
+        case .titles(let names): list = await Self.named(names, kind)
+        case .service: list = []
+        }
+        guard let path = list.filter({ $0.backdrop != nil }).max(by: { $0.popularity < $1.popularity })?.backdrop,
+              let url = URL(string: path.hasPrefix("http") ? path : "https://image.tmdb.org/t/p/w780\(path)") else { return nil }
+        hubSceneKept[key] = url
         return url
     }
 

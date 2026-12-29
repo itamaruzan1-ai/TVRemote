@@ -247,7 +247,7 @@ struct Hub: Identifiable {
                 .shows("הסדרות של DC", .lists("with_companies=128064|184898|429|9993&without_genres=16&vote_count.gte=50")),
                 .shows("סדרות DC באנימציה", .lists("with_companies=128064|184898|429|9993&with_genres=16&vote_count.gte=30")),
             ]),
-            Brand(id: "potter", title: "Harry Potter", movies: .sagas(["Harry Potter Collection", "Fantastic Beasts Collection"]), shelves: [
+            Brand(id: "potter", title: "Harry Potter", movies: .sagas(["Harry Potter Collection", "Fantastic Beasts Collection"]), logo: ("movie/671", "Harry Potter"), shelves: [
                 .films("הארי פוטר, כל הסרטים", .sagas(["Harry Potter Collection"])),
                 .films("חיות הפלא", .sagas(["Fantastic Beasts Collection"])),
                 .films("מאחורי הקסם", .titles(["Harry Potter 20th Anniversary: Return to Hogwarts|2022"])),
@@ -609,7 +609,7 @@ struct Hub: Identifiable {
                 .shows("סדרות תיעודיות", .lists("with_networks=3353&with_genres=99")),
                 .films("סרטי מקור", .titles(peacockFilms)),
             ]),
-            Brand(id: "nbc", title: "NBC", series: .lists("with_networks=6&without_genres=10763,10767"), logo: ("network/6", "NBC"), shelves: [
+            Brand(id: "nbc", title: "NBC", series: .lists("with_networks=6&without_genres=10763,10767"), logo: ("network/6", "NBC"), colored: true, shelves: [
                 .shows("הפופולריות ב-NBC", .titles(["Line of Fire|2026", "The Voice|2011", "Saturday Night Live|1975", "Law & Order: Special Victims Unit|1999", "Newlyweds|2026", "Chicago Fire|2012", "Happy's Place|2024", "St. Denis Medical|2024", "Chicago P.D.|2014", "Law & Order|1990", "The Fall and Rise of Reggie Dinkins|2026", "Chicago Med|2015"])),
                 .shows("קומדיות", .lists("with_networks=6&with_genres=35&without_genres=16,10763,10767&vote_count.gte=40")),
                 .shows("דרמות", .lists("with_networks=6&with_genres=18&without_genres=35,10763,10767&vote_count.gte=40")),

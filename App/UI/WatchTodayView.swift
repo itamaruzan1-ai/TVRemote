@@ -704,7 +704,7 @@ private struct HubView: View {
                 Button {
                     Haptics.tick()
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { brand = b.id }
-                } label: { BrandTile(brand: b) }
+                } label: { BrandTile(brand: b, kind: kind) }
                     .buttonStyle(TileStyle())
             }
         }
@@ -715,23 +715,35 @@ private struct HubView: View {
 /// A studio's name in white on a quiet tile.
 private struct BrandTile: View {
     let brand: Hub.Brand
+    let kind: WatchKind
     @State private var image: UIImage?
+    @State private var scene: UIImage?
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+            if let scene {
+                Color.clear.overlay { Image(uiImage: scene).resizable().aspectRatio(contentMode: .fill) }
+                    .overlay(LinearGradient(colors: [.black.opacity(0.38), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .transition(.opacity)
+            }
             if let image {
                 Image(uiImage: image).renderingMode(brand.colored ? .original : .template).resizable().aspectRatio(contentMode: .fit)
                     .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 16)
             } else {
                 Text(brand.title).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(8)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).shadow(color: .black.opacity(0.7), radius: 5).padding(8)
             }
         }
         .frame(height: 66)
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.14)))
         .task { if let u = await Taste.shared.brandLogo(brand) { image = await Pictures.shared.load(u) } }
+        .task(id: kind) {
+            guard let u = await Taste.shared.brandScene(brand, kind), let i = await Pictures.shared.load(u) else { return }
+            withAnimation(.easeOut(duration: 0.3)) { scene = i }
+        }
         .accessibilityLabel(brand.title)
     }
 }

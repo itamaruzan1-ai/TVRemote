@@ -319,6 +319,12 @@ struct Poster: View {
         url.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "/w\\d+/", with: "/w\(size)/", options: .regularExpression)) }
     }
     private func sized(_ size: Int) -> URL? { Self.sized(url, size) }
+    /// The very picture that a poster of this width will ask for.
+    @MainActor static func address(_ url: URL?, _ points: CGFloat) -> URL? {
+        guard let url, url.absoluteString.contains("image.tmdb.org/t/p/w") else { return url }
+        let need = points * UIScreen.main.scale
+        return sized(url, sizes.first { CGFloat($0) >= need * 0.95 } ?? 780)
+    }
     private var needed: Int? {
         guard points > 0, let url, url.absoluteString.contains("image.tmdb.org/t/p/w") else { return nil }
         let need = points * UIScreen.main.scale

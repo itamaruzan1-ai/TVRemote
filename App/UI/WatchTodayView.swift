@@ -536,8 +536,12 @@ private struct RailRow: View {
             .scrollIndicators(.hidden)
             .frame(height: Pad.size(174) + 32)
         }
+        .task(id: items.first?.id) { Self.ahead(items.prefix(14)) }
         .task(id: places) { await Novelty.shared.look(items.filter { places[$0.id] != nil }) }
     }
+
+    /// The posters of a shelf before it is on the screen.
+    static func ahead(_ l: some Sequence<MediaMatch>) { Pictures.shared.ahead(l.compactMap { Poster.address($0.poster, Pad.size(116)) }) }
 
     @ViewBuilder private func numbered(_ m: MediaMatch) -> some View {
         if let place = places[m.id] {
@@ -671,6 +675,7 @@ private struct HubView: View {
                 page = p
                 front = p.ten.first?.id
             }
+            RailRow.ahead(p.rails.flatMap { $0.items.prefix(5).map(\.match) })
         }
     }
 
@@ -842,6 +847,7 @@ private struct DiscoverView: View {
         .task {
             await leadersOfToday()
         }
+        .task(id: ownRails.map(\.id)) { RailRow.ahead(ownRails.flatMap { $0.items.prefix(5).map(\.match) }) }
         // Back after a few hours, or after the net was gone.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task {

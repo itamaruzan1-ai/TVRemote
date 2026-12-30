@@ -1,30 +1,54 @@
+import CryptoKit
 import SwiftUI
 
 /// Pictures that were already shown, ready at once: no blank moment when the same poster appears elsewhere.
-final class Pictures {
+/// Three places, one after another: the memory, a folder on the phone, and the net. The memory is not emptied when the app is left, only when the
+/// phone asks for it, and what began to load is finished also when its poster was scrolled away meanwhile.
+final class Pictures: @unchecked Sendable {
     static let shared = Pictures()
-    private let cache = NSCache<NSURL, UIImage>()
+    private let lock = NSLock()
+    private var memory: [URL: (image: UIImage, cost: Int, used: Int)] = [:]
+    private var weight = 0, tick = 0
+    private var coming: [URL: Task<UIImage?, Never>] = [:]
+    private static let most = 230 << 20
 
-    /// They never change, so what was fetched once is taken from the phone. A connection that died while the app was away is given up soon.
+    /// A connection that died while the app was away is given up soon.
     private let net: URLSession = {
         let c = URLSessionConfiguration.default
-        c.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 500 << 20, diskPath: "pictures")
-        c.requestCachePolicy = .returnCacheDataElseLoad
+        c.urlCache = nil
         c.timeoutIntervalForRequest = 12
-        c.httpMaximumConnectionsPerHost = 8
+        c.httpMaximumConnectionsPerHost = 10
         return URLSession(configuration: c)
     }()
     /// A few that are always there, from the first moment: the icons of the services.
     private var kept: [String: UIImage] = [:]
     private let folder = URL.applicationSupportDirectory.appendingPathComponent("icons", isDirectory: true)
+    private let disk = URL.cachesDirectory.appendingPathComponent("posters", isDirectory: true)
 
     init() {
-        cache.totalCostLimit = 140 * 1024 * 1024
         for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
             if let i = UIImage(contentsOfFile: f.path) { kept[f.lastPathComponent] = i }
         }
+        try? FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in self?.lighten(to: Self.most / 4) }
+        let disk = disk
+        Task.detached(priority: .background) {
+            // The store that was here before, and what is too much in this one.
+            try? FileManager.default.removeItem(at: URL.cachesDirectory.appendingPathComponent("pictures"))
+            let keys: Set<URLResourceKey> = [.contentAccessDateKey, .fileSizeKey]
+            var all = ((try? FileManager.default.contentsOfDirectory(at: disk, includingPropertiesForKeys: Array(keys))) ?? []).compactMap { f in
+                (try? f.resourceValues(forKeys: keys)).map { (f, $0.contentAccessDate ?? .distantPast, $0.fileSize ?? 0) }
+            }
+            var sum = all.reduce(0) { $0 + $1.2 }
+            guard sum > 600 << 20 else { return }
+            all.sort { $0.1 < $1.1 }
+            for f in all where sum > 400 << 20 { try? FileManager.default.removeItem(at: f.0); sum -= f.2 }
+        }
     }
     private static func name(_ url: URL) -> String { url.pathComponents.suffix(2).joined(separator: "-") }
+    private func file(_ url: URL) -> URL {
+        disk.appendingPathComponent(SHA256.hash(data: Data(url.absoluteString.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined())
+    }
 
     @MainActor func keep(_ urls: [URL]) async {
         for u in urls where kept[Self.name(u)] == nil {
@@ -35,15 +59,73 @@ final class Pictures {
         }
     }
 
-    func ready(_ url: URL?) -> UIImage? { url.flatMap { cache.object(forKey: $0 as NSURL) ?? (kept.isEmpty ? nil : kept[Self.name($0)]) } }
+    func ready(_ url: URL?) -> UIImage? {
+        guard let url else { return nil }
+        let found: UIImage? = lock.withLock {
+            guard let m = memory[url] else { return nil }
+            tick += 1
+            memory[url]?.used = tick
+            return m.image
+        }
+        return found ?? (kept.isEmpty ? nil : kept[Self.name(url)])
+    }
+    private func put(_ i: UIImage, _ url: URL) {
+        let cost = Int(i.size.width * i.scale * i.size.height * i.scale * 4)
+        let heavy = lock.withLock {
+            tick += 1
+            if let old = memory[url] { weight -= old.cost }
+            memory[url] = (i, cost, tick)
+            weight += cost
+            return weight > Self.most
+        }
+        if heavy { lighten(to: Self.most * 3 / 4) }
+    }
+    /// Those that weren't seen for the longest time go first.
+    private func lighten(to: Int) {
+        lock.withLock {
+            for (u, m) in memory.sorted(by: { $0.value.used < $1.value.used }) where weight > to {
+                memory[u] = nil
+                weight -= m.cost
+            }
+        }
+    }
 
     @discardableResult
     func load(_ url: URL) async -> UIImage? {
         if let i = ready(url) { return i }
+        // Whoever asks for the same one waits for the same one.
+        let job = lock.withLock {
+            if let c = coming[url] { return c }
+            let t = Task.detached(priority: .userInitiated) { [self] in
+                let i = await fetch(url)
+                if let i { put(i, url) }
+                lock.withLock { coming[url] = nil }
+                return i
+            }
+            coming[url] = t
+            return t
+        }
+        return await job.value
+    }
+    private func fetch(_ url: URL) async -> UIImage? {
+        let f = file(url)
+        if let d = try? Data(contentsOf: f), let raw = UIImage(data: d) { return await raw.byPreparingForDisplay() ?? raw }
         guard let (d, r) = try? await net.data(from: url), (r as? HTTPURLResponse)?.statusCode ?? 200 == 200, let raw = UIImage(data: d) else { return nil }
-        let i = await raw.byPreparingForDisplay() ?? raw
-        cache.setObject(i, forKey: url as NSURL, cost: Int(i.size.width * i.scale * i.size.height * i.scale * 4))
-        return i
+        try? d.write(to: f, options: .atomic)
+        return await raw.byPreparingForDisplay() ?? raw
+    }
+
+    /// Those that will be seen in a moment: a few at a time, so that the ones that are looked at now come first.
+    func ahead(_ urls: [URL]) {
+        let urls = urls.filter { ready($0) == nil }
+        guard !urls.isEmpty else { return }
+        Task.detached(priority: .utility) { [self] in
+            await withTaskGroup(of: Void.self) { g in
+                var rest = urls[...]
+                for _ in 0..<4 { if let u = rest.popFirst() { g.addTask { await self.load(u) } } }
+                while await g.next() != nil { if let u = rest.popFirst() { g.addTask { await self.load(u) } } }
+            }
+        }
     }
 }
 

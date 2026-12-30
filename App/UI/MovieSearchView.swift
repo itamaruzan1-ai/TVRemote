@@ -340,15 +340,13 @@ struct TitlePage: View {
     var pulling: (CGFloat) -> Void = { _ in }
     var pulledDown: () -> Void = {}          // back to where it was opened from
     var another: ((MediaMatch, String) -> Void)?        // one of "more like this", and the place its poster is in
+    var person: ((PersonPage.Visit) -> Void)?           // one of the actors
     let play: (Episode?) -> Void
 
     private struct Star: Identifiable { let id: Int; let name: String; let face: URL }
     @State private var cast: [Star] = []
     @State private var alike: [MediaMatch] = []
     @State private var known = false            // the details came
-    @State private var whole = false            // all of the synopsis
-    @State private var short: CGFloat = 0       // its height now, and in full
-    @State private var tall: CGFloat = 0
     @State private var seasons: [Int] = []
     @State private var atTop = true
     @State private var choosing = false         // the list of episodes is open
@@ -391,7 +389,7 @@ struct TitlePage: View {
                 if !genres.isEmpty { Text(genres).font(.subheadline).foregroundStyle(.secondary) }
                 actions
                 if let overview {
-                    synopsis(overview)
+                    MoreText(text: overview)
                 } else if loaded {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
                 } else {
@@ -420,6 +418,7 @@ struct TitlePage: View {
                 }
             }
             .padding(.bottom, 36)
+            .containerRelativeFrame(.horizontal, alignment: .leading)       // as wide as the screen, whatever is in it
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: choosing) { _, on in
@@ -493,11 +492,15 @@ struct TitlePage: View {
     /// The picture runs to the edges, under the back button, and melts into the page.
     private var hero: some View {
         // One picture all along: the poster's colors, blurred, until the wide picture takes its place.
-        Poster(url: backdrop ?? match.poster)
-            .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
-            .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
-            .frame(maxWidth: .infinity)
+        // It lies over an empty place of the right size: a picture that fills a height is wider than the screen, and as the content itself
+        // it would stretch the whole page with it.
+        Color.clear
             .frame(height: Pad.on ? 500 : 306)
+            .overlay {
+                Poster(url: backdrop ?? match.poster)
+                    .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
+                    .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
+            }
             .clipped()
             .mask {
                 // It melts slowly, with no line where it ends.
@@ -580,39 +583,26 @@ struct TitlePage: View {
     /// A series has the key from the first moment, also while the net is slow.
     private var hasEpisodes: Bool { match.type == "series" && match.tmdb != nil && !(known && seasons.isEmpty) }
 
-    /// Four lines, and the rest when it is asked for.
-    private func synopsis(_ s: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(s).lineSpacing(4).lineLimit(whole ? nil : 4).fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { short = $0 }
-                .background(alignment: .top) {
-                    Text(s).lineSpacing(4).fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
-                }
-            if whole || tall > short + 4 {
-                Button {
-                    Haptics.tick()
-                    withAnimation(.easeInOut(duration: 0.28)) { whole.toggle() }
-                } label: {
-                    Text(whole ? "הצג פחות" : "הצג עוד").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.65)).frame(minHeight: 30).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
     private var faces: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("שחקנים").font(.title3.bold()).padding(.horizontal, 20)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(cast) { a in
-                        VStack(spacing: 7) {
-                            Poster(url: a.face).frame(width: Pad.size(72), height: Pad.size(72)).clipShape(Circle())
-                                .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
-                            Text(a.name).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
+                        let place = "face.\(match.id).\(a.id)"
+                        let name = HebrewText.isHebrew(a.name) ? a.name : Person.name(a.id) ?? a.name
+                        Button { person?(.init(id: a.id, name: name, face: a.face, source: place)) } label: {
+                            VStack(spacing: 7) {
+                                Poster(url: a.face).frame(width: Pad.size(72), height: Pad.size(72)).clipShape(Circle())
+                                    .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
+                                    .spot(place)
+                                Text(name).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
+                            }
+                            .frame(width: Pad.size(80))
+                            .contentShape(Rectangle())
                         }
-                        .frame(width: Pad.size(80))
+                        .buttonStyle(TileStyle())
+                        .allowsHitTesting(person != nil)
                     }
                 }
                 .padding(.horizontal, 20)

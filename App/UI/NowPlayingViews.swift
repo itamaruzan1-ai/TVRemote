@@ -242,9 +242,8 @@ struct NowPlayingDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 ZStack(alignment: .bottomLeading) {
-                    Poster(url: item.backdropURL ?? item.posterURL)
-                        .frame(height: 200)
-                        .frame(maxWidth: .infinity)
+                    Color.clear.frame(height: 200)
+                        .overlay { Poster(url: item.backdropURL ?? item.posterURL) }
                         .clipped()
                         .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom))
                     HStack(alignment: .bottom, spacing: 14) {

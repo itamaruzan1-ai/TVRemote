@@ -158,7 +158,7 @@ enum Spots {
     }
 }
 
-private struct SpotProbe: UIViewRepresentable {
+struct SpotProbe: UIViewRepresentable {
     let id: String
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
@@ -263,65 +263,55 @@ struct FlightPage: View {
     @State private var pull: CGFloat = 0
 
     @State private var next: Trip?                  // one of "more like this", over this page
+    @State private var who: PersonPage.Visit?       // or one of its actors
+    private var covered: Bool { next != nil || who != nil }
 
     private var page: String { "title.page." + trip.source }
     private var poster: String { "title.poster." + trip.source }
 
     var body: some View {
         ZStack {
+            // Its gestures are its own: what lies over it is beside it and not in it.
             ZStack {
-                Color(white: 0.09)
-                Ambient(url: trip.match.poster)
+                ZStack {
+                    Color(white: 0.09)
+                    Ambient(url: trip.match.poster)
+                }
+                .ignoresSafeArea()
+                .opacity(min(1, p * 1.6))
+                TitlePage(match: trip.match, busy: busy, posterSpot: poster, posterVisible: landed,
+                          pulling: { v in withAnimation(v == 0 ? .spring(response: 0.35, dampingFraction: 0.8) : nil) { pull = v } },
+                          pulledDown: close,
+                          another: { m, place in
+                              guard !covered, !leaving else { return }
+                              Haptics.tick()
+                              next = Trip(match: m, source: place, corner: 12, points: Pad.size(115))
+                          }, person: { v in
+                              guard !covered, !leaving else { return }
+                              Haptics.tick()
+                              who = v
+                          }, play: { play(trip.match, $0) })
+                    .environment(\.flyingSpot, next?.source ?? who?.source)
+                    .opacity(max(0, (p - 0.25) / 0.75))
+                    .offset(y: (1 - p) * 26)
+                BackKey(action: close).opacity(p)
+                if !landed, let from {
+                    Flyer(trip: trip, from: from, to: to ?? from, root: Spots.frame(page)?.origin ?? .zero, p: p)
+                }
             }
-            .ignoresSafeArea()
-            .opacity(min(1, p * 1.6))
-            TitlePage(match: trip.match, busy: busy, posterSpot: poster, posterVisible: landed,
-                      pulling: { v in withAnimation(v == 0 ? .spring(response: 0.35, dampingFraction: 0.8) : nil) { pull = v } },
-                      pulledDown: close,
-                      another: { m, place in
-                          guard next == nil, !leaving else { return }
-                          Haptics.tick()
-                          next = Trip(match: m, source: place, corner: 12, points: Pad.size(115))
-                      }, play: { play(trip.match, $0) })
-                .environment(\.flyingSpot, next?.source)
-                .accessibilityHidden(next != nil)
-                .opacity(max(0, (p - 0.25) / 0.75))
-                .offset(y: (1 - p) * 26)
-            back.opacity(p)
-            if !landed, let from {
-                Flyer(trip: trip, from: from, to: to ?? from, root: Spots.frame(page)?.origin ?? .zero, p: p)
-            }
+            .background(SpotProbe(id: page).ignoresSafeArea())
+            .scaleEffect(1 - 0.07 * pull)
+            .swipeBack(moved: { v in withAnimation(v == 0 ? .spring(response: 0.4, dampingFraction: 0.85) : nil) { pull = v } }, close)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
             if let n = next {
                 AnyView(FlightPage(trip: n, busy: busy, play: play, closed: { next = nil })).id(n.source)
             }
-        }
-        .background(SpotProbe(id: page).ignoresSafeArea())
-        .scaleEffect(1 - 0.07 * pull)
-        .swipeBack(moved: { v in withAnimation(v == 0 ? .spring(response: 0.4, dampingFraction: 0.85) : nil) { pull = v } }, close)
-        .onAppear(perform: open)
-    }
-
-    private var back: some View {
-        VStack {
-            HStack {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .glassKey(Circle())
-                    // The bar of the page behind has keys in this very place and took the touches.
-                    // A real UIKit control lies above it.
-                    .overlay { TouchKey(action: close).padding(-8) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("חזרה")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { close() }
-                Spacer()
+            if let w = who {
+                AnyView(PersonPage(visit: w, busy: busy, play: play, closed: { who = nil })).id(w.source)
             }
-            Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
+        .onAppear(perform: open)
     }
 
     private func open() {
@@ -338,12 +328,40 @@ struct FlightPage: View {
     }
 
     private func close() {
-        guard !leaving else { return }
+        guard !leaving, !covered else { return }
         leaving = true
         Haptics.tick()
         from = Spots.frame(trip.source)                 // its shelf may have moved meanwhile
         if let now = Spots.frame(poster), landed { to = now }
         landed = from == nil                            // nowhere to fly to: just fade
         withAnimation(.spring(response: 0.44, dampingFraction: 0.88)) { p = 0 } completion: { closed() }
+    }
+}
+
+/// The way back, at the top of a page that lies over another.
+struct BackKey: View {
+    let action: () -> Void
+
+    var body: some View {
+        VStack {
+            HStack {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .glassKey(Circle())
+                    // The bar of the page behind has keys in this very place and took the touches.
+                    // A real UIKit control lies above it.
+                    .overlay { TouchKey(action: action).padding(-8) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("חזרה")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { action() }
+                Spacer()
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
     }
 }

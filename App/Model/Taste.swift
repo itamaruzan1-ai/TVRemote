@@ -1205,7 +1205,7 @@ final class Taste: ObservableObject {
     func resume(_ kind: WatchKind) -> [(match: MediaMatch, line: String)] {
         let since = Date().addingTimeInterval(-150 * 86400)
         let begun = Watched.shared.entries.values
-            .filter { $0.match.type == kind.rawValue && $0.minutes >= 3 && $0.last > since && (kind == .series || ($0.seen["m"] ?? 0) < 0.88) }
+            .filter { $0.match.type == kind.rawValue && $0.minutes >= 3 && $0.last > since && !RecentTitles.shared.isOff("continue", $0.match, since: $0.last) && (kind == .series || ($0.seen["m"] ?? 0) < 0.88) }
             .sorted { $0.last > $1.last }.map(\.match)
         let done = Set(entries.filter { $0.vote == .disliked || $0.vote == .skip || (kind == .movie && ($0.vote == .seen || $0.vote == .liked)) }.map(\.id)
                        + Watched.shared.entries.filter { kind == .movie && $0.value.finished > 0 && ($0.value.seen["m"] ?? 0) >= 0.88 }.map(\.key))
@@ -1229,7 +1229,7 @@ final class Taste: ObservableObject {
         let onTV = Watched.shared.entries.values.filter { $0.match.type == kind.rawValue && $0.finished > 0 }.map { ($0.match, $0.last) }
         let marked = entries.filter { $0.match.type == kind.rawValue && [.seen, .liked].contains($0.vote) }.map { ($0.match, $0.date) }
         var once = Set<String>()
-        return (onTV + marked).sorted { $0.1 > $1.1 }.map(\.0).filter { once.insert($0.id).inserted }.prefix(20).map { $0 }
+        return (onTV + marked).filter { !RecentTitles.shared.isOff("watched", $0.0, since: $0.1) }.sorted { $0.1 > $1.1 }.map(\.0).filter { once.insert($0.id).inserted }.prefix(20).map { $0 }
     }
 
     /// Films on their way to be watched at home. `date` is the day they come to streaming; empty while nobody announced one.

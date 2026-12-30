@@ -608,6 +608,29 @@ final class RecentTitles: ObservableObject {
         save()
     }
 
+    func remove(_ m: MediaMatch) {
+        items.removeAll { $0.id == m.id }
+        save()
+    }
+
+    // MARK: taken off a shelf
+
+    /// "continue|movie:12" or "watched|*series", and when. What is watched after that comes back by itself; the place in the film is kept.
+    private var gone = UserDefaults.standard.dictionary(forKey: "goneFromShelves") as? [String: Date] ?? [:]
+
+    func isOff(_ shelf: String, _ m: MediaMatch, since: Date) -> Bool {
+        max(gone["\(shelf)|\(m.id)"] ?? .distantPast, gone["\(shelf)|*\(m.type)"] ?? .distantPast) >= since
+    }
+    /// One title, or the whole shelf of films or of series.
+    func takeOff(_ shelf: String, _ m: MediaMatch?, kind: WatchKind) {
+        Taste.shared.objectWillChange.send()
+        if let m { gone["\(shelf)|\(m.id)"] = Date() } else { gone["\(shelf)|*\(kind.rawValue)"] = Date() }
+        UserDefaults.standard.set(gone, forKey: "goneFromShelves")
+        guard shelf == "continue" else { return }
+        items.removeAll { m == nil ? $0.type == kind.rawValue : $0.id == m?.id }
+        save()
+    }
+
     /// Title logo: TMDB (Hebrew, then English), or Stremio's logo service by IMDb id.
     static func findLogo(_ m: MediaMatch) async -> URL? {
         if let id = m.tmdb {

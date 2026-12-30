@@ -381,7 +381,7 @@ private struct SearchPage: View {
                     } else {
                         if !favorites.items.isEmpty { grid("מועדפים", favorites.items) }
                         let rest = recent.items.filter { !favorites.contains($0) }
-                        if !rest.isEmpty { grid("אחרונים", rest) }
+                        if !rest.isEmpty { grid("אחרונים", rest, drop: { m in if let m { recent.remove(m) } else { recent.clear() } }) }
                     }
                 }
                 .padding(.vertical, 14)
@@ -421,12 +421,20 @@ private struct SearchPage: View {
         }
     }
 
-    private func grid(_ title: String, _ items: [MediaMatch]) -> some View {
+    private func grid(_ title: String, _ items: [MediaMatch], drop: ((MediaMatch?) -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !title.isEmpty { Text(title).font(.title3.bold()) }
+            if !title.isEmpty {
+                HStack {
+                    Text(title).font(.title3.bold())
+                    if let drop {
+                        Spacer(minLength: 8)
+                        ClearKey(title: title) { drop(nil) }
+                    }
+                }
+            }
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(items) { m in
-                    PosterTile(match: m, spot: "search" + title + m.id, width: nil, caption: caption(m),
+                    PosterTile(match: m, spot: "search" + title + m.id, width: nil, caption: caption(m), drop: drop.map { d in { d(m) } },
                                open: { focused = false; open(m, "search" + title + m.id) }, play: { play(m) })
                 }
             }
@@ -467,6 +475,7 @@ private struct PosterTile: View {
     let width: CGFloat?
     var caption: String?
     var label: String?              // "6 בינואר"
+    var drop: (() -> Void)?         // off this shelf
     let open: () -> Void
     let play: () -> Void
     @ObservedObject private var taste = Taste.shared
@@ -500,6 +509,7 @@ private struct PosterTile: View {
                 Label(saved ? "הסרה מהרשימה" : "שמירה לרשימה", systemImage: "bookmark")
             }
             Button(action: open) { Label("תקציר וטריילר", systemImage: "info.circle") }
+            if let drop { Button(role: .destructive) { withAnimation { drop() } } label: { Label("הסרה מכאן", systemImage: "trash") } }
         }
     }
 }
@@ -516,6 +526,7 @@ private struct RailRow: View {
     var symbol: String?
     var places: [String: Int] = [:]
     var labels: [String: String] = [:]
+    var drop: ((MediaMatch?) -> Void)?          // one title off the shelf, or all of them
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
@@ -531,6 +542,10 @@ private struct RailRow: View {
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 Text(title).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                if let drop {
+                    Spacer(minLength: 8)
+                    ClearKey(title: title) { drop(nil) }
+                }
             }
             .padding(.horizontal, 20)
             ScrollView(.horizontal) {
@@ -566,7 +581,7 @@ private struct RailRow: View {
     }
 
     private func tile(_ m: MediaMatch) -> some View {
-        PosterTile(match: m, spot: id + m.id, width: Pad.size(116), label: labels[m.id], open: { open(m, id + m.id) }, play: { play(m) })
+        PosterTile(match: m, spot: id + m.id, width: Pad.size(116), label: labels[m.id], drop: drop.map { d in { d(m) } }, open: { open(m, id + m.id) }, play: { play(m) })
     }
 }
 
@@ -1016,12 +1031,18 @@ private struct DiscoverView: View {
         }
         ForEach(rows(mine)) { r in
             if r.shelf == "continue" || r.shelf == "athome" {
-                WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "", progress: r.shelf == "continue" ? taste.progress($0) : nil) }, big: r.shelf == "athome", open: open, play: play)
+                WideRow(id: r.id, title: r.title, items: r.items.map { .init(match: $0, line: r.lines[$0.id] ?? "", progress: r.shelf == "continue" ? taste.progress($0) : nil) }, big: r.shelf == "athome", drop: dropping(r), open: open, play: play)
             } else {
                 RailRow(id: r.id, title: r.title, items: r.items, logo: r.logo, symbol: r.shelf == "you" ? "hand.thumbsup.fill" : nil, places: r.places,
-                        labels: r.shelf == "soon" ? r.lines : [:], open: open, play: play)
+                        labels: r.shelf == "soon" ? r.lines : [:], drop: dropping(r), open: open, play: play)
             }
         }
+    }
+
+    /// Only what was watched can be taken off.
+    private func dropping(_ r: Row) -> ((MediaMatch?) -> Void)? {
+        guard r.shelf == "continue" || r.shelf == "watched" else { return nil }
+        return { m in RecentTitles.shared.takeOff(r.shelf, m, kind: kind) }
     }
 
     private struct Row: Identifiable {

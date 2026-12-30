@@ -16,6 +16,24 @@ struct NewsLine: View {
     }
 }
 
+/// Empties a shelf, after one question.
+struct ClearKey: View {
+    let title: String
+    let clear: () -> Void
+    @State private var sure = false
+
+    var body: some View {
+        Button { Haptics.tick(); sure = true } label: {
+            Text("נקה הכול").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.55)).frame(minHeight: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .confirmationDialog("לנקות את \"\(title)\"?", isPresented: $sure, titleVisibility: .visible) {
+            Button("נקה הכול", role: .destructive) { withAnimation { clear() } }
+            Button("ביטול", role: .cancel) {}
+        }
+    }
+}
+
 /// A shelf of wide pictures. The large ones carry the title's logo, the small ones have the name under them.
 struct WideRow: View {
     struct Item: Identifiable {
@@ -29,16 +47,24 @@ struct WideRow: View {
     let title: String
     let items: [Item]
     var big = false
+    var drop: ((MediaMatch?) -> Void)?          // one title off the shelf, or all of them
     let open: (MediaMatch, String) -> Void
     let play: (MediaMatch) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title3.bold()).padding(.horizontal, 20)
+            HStack {
+                Text(title).font(.title3.bold())
+                if let drop {
+                    Spacer(minLength: 8)
+                    ClearKey(title: title) { drop(nil) }
+                }
+            }
+            .padding(.horizontal, 20)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { i in
-                        WideCard(item: i, big: big, spot: id + i.id, open: { open(i.match, id + i.id) }, play: { play(i.match) })
+                        WideCard(item: i, big: big, spot: id + i.id, drop: drop.map { d in { d(i.match) } }, open: { open(i.match, id + i.id) }, play: { play(i.match) })
                             .scrollTransition(axis: .horizontal) { v, phase in
                                 v.scaleEffect(phase.isIdentity ? 1 : 0.94).opacity(phase.isIdentity ? 1 : 0.6)
                             }
@@ -57,6 +83,7 @@ private struct WideCard: View {
     let item: WideRow.Item
     let big: Bool
     let spot: String
+    var drop: (() -> Void)?
     let open: () -> Void
     let play: () -> Void
     @ObservedObject private var novelty = Novelty.shared
@@ -104,6 +131,7 @@ private struct WideCard: View {
                 Label(saved ? "הסרה מהרשימה" : "שמירה לרשימה", systemImage: "bookmark")
             }
             Button(action: open) { Label("תקציר וטריילר", systemImage: "info.circle") }
+            if let drop { Button(role: .destructive) { withAnimation { drop() } } label: { Label("הסרה מכאן", systemImage: "trash") } }
         }
         .accessibilityLabel(m.title)
         .task(id: m.id) {

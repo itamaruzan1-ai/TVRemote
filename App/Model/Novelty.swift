@@ -91,16 +91,18 @@ final class Novelty: ObservableObject {
 
     /// From TMDB's list of releases: whether it can already be bought or streamed, and if not, from what day.
     /// Here or in America first; other countries only where these say nothing.
-    nonisolated static func atHome(_ v: Any?) -> (out: Bool, next: String?) {
+    nonisolated static func atHome(_ v: Any?) -> (out: Bool, next: String?, since: String?) {
         let today = String(Hub.since(0, .movie).split(separator: "=").last ?? "")
         var near: [String] = [], far: [String] = []
         for c in (v as? [String: Any])?["results"] as? [[String: Any]] ?? [] {
-            let days = (c["release_dates"] as? [[String: Any]] ?? []).filter { $0["type"] as? Int == 4 }.compactMap { ($0["release_date"] as? String).map { String($0.prefix(10)) } }
+            let days = (c["release_dates"] as? [[String: Any]] ?? []).filter { [4, 5].contains($0["type"] as? Int ?? 0) }        // digital, or a disc
+                .compactMap { ($0["release_date"] as? String).map { String($0.prefix(10)) } }
             if ["IL", "US", "GB"].contains(c["iso_3166_1"] as? String ?? "") { near += days } else { far += days }
         }
-        if near.contains(where: { $0 <= today }) { return (true, nil) }
-        if let n = near.min() { return (false, n) }
-        return far.contains { $0 <= today } ? (true, nil) : (false, far.min())
+        if let d = near.filter({ $0 <= today }).min() { return (true, nil, d) }
+        if let n = near.min() { return (false, n, nil) }
+        if let d = far.filter({ $0 <= today }).min() { return (true, nil, d) }
+        return (false, far.min(), nil)
     }
 
     /// "פרק חדש ביום רביעי"
@@ -136,7 +138,11 @@ final class Novelty: ObservableObject {
         out.backdrop = (d["backdrop_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w780\($0)") }
         func days(_ v: Any?) -> Double? { date(v).map { Date().timeIntervalSince($0) / 86400 } }
         guard series else {
-            if let age = days(d["release_date"]) { out.label = age < 0 ? "בקרוב" : age <= 60 ? "חדש" : nil }
+            // "New" is what can already be watched well at home, counted from that day. What is only in the cinemas has no label.
+            if let age = days(d["release_date"]) {
+                let home = atHome(d["release_dates"])
+                if age < 0 && !home.out { out.label = "בקרוב" } else if home.out, age < 400, let n = days(home.since), n <= 60 { out.label = "חדש" }
+            }
             return out
         }
         let aired = (d["seasons"] as? [[String: Any]] ?? []).compactMap { s -> (Int, Double)? in

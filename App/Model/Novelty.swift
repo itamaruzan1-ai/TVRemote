@@ -138,10 +138,10 @@ final class Novelty: ObservableObject {
         out.backdrop = (d["backdrop_path"] as? String).flatMap { URL(string: "https://image.tmdb.org/t/p/w780\($0)") }
         func days(_ v: Any?) -> Double? { date(v).map { Date().timeIntervalSince($0) / 86400 } }
         guard series else {
-            // "New" is what can already be watched well at home, counted from that day. What is only in the cinemas has no label.
+            // "New" is what can already be watched well at home, counted from that day. What is still only in the cinemas is "soon", as the line under it says.
             if let age = days(d["release_date"]) {
                 let home = atHome(d["release_dates"])
-                if age < 0 && !home.out { out.label = "בקרוב" } else if home.out, age < 400, let n = days(home.since), n <= 60 { out.label = "חדש" }
+                if !home.out && age < 120 { out.label = "בקרוב" } else if home.out, age < 400, let n = days(home.since), n <= 60 { out.label = "חדש" }
             }
             return out
         }

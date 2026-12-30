@@ -75,8 +75,11 @@ struct EpisodesView: View {
             // Straight to where you are, unless it is in sight anyway.
             if let last, last.season == season, last.number > 2, !picked {
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled else { return }
-                scrollTo(last.id)
+                if !Task.isCancelled { scrollTo(last.id) }
+            }
+            // Meanwhile the names that have no Hebrew get one. Another season stops it.
+            await Episodes.hebrew(show: show, season: season) { l in
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { episodes = l } }
             }
         }
     }

@@ -25,6 +25,24 @@ enum HebrewText {
         return text
     }
 
+    /// A short name, such as an episode's.
+    static func name(_ english: String) async -> String? {
+        let plain = english.trimmingCharacters(in: .whitespaces)
+        if let s = ["pilot": "פיילוט", "finale": "פינאלה"][plain.lowercased()] { return s }
+        let key = "hebrewNames"
+        if let hit = (UserDefaults.standard.dictionary(forKey: key) as? [String: String])?[plain] { return hit }
+        guard var he = await one(plain)?.trimmingCharacters(in: .whitespacesAndNewlines), he.count < 90 else { return nil }
+        while he.hasSuffix("."), !plain.hasSuffix(".") { he.removeLast() }
+        guard !he.isEmpty else { return nil }
+        await MainActor.run {
+            var all = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+            if all.count > 1500 { all.removeAll() }
+            all[plain] = he
+            UserDefaults.standard.set(all, forKey: key)
+        }
+        return he
+    }
+
     /// The service takes up to 500 bytes at a time, so long texts go sentence by sentence.
     private static func parts(_ text: String) -> [String] {
         var out: [String] = []

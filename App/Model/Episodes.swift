@@ -63,6 +63,26 @@ enum Episodes {
         return out
     }
 
+    /// The names that nobody wrote in Hebrew are translated, a few at a time, and remembered.
+    static func hebrew(show: Int, season: Int, each: ([Episode]) -> Void) async {
+        let key = "\(show):\(season)"
+        let left = (cache[key] ?? []).filter { $0.name.map { !HebrewText.isHebrew($0) && $0.contains(where: \.isLetter) } ?? false }
+        for start in stride(from: 0, to: left.count, by: 4) {
+            guard !Task.isCancelled else { return }
+            let part = Array(left[start..<min(start + 4, left.count)])
+            let new = await withTaskGroup(of: (Int, String?).self) { g in
+                for e in part { g.addTask { (e.number, await HebrewText.name(e.name ?? "")) } }
+                var out: [Int: String] = [:]
+                for await (n, s) in g { out[n] = s }
+                return out
+            }
+            guard !new.isEmpty, var list = cache[key] else { return }       // the service doesn't answer now
+            for i in list.indices { if let s = new[list[i].number] { list[i].name = s } }
+            cache[key] = list
+            each(list)
+        }
+    }
+
     private static func realName(_ s: String?) -> String? {
         guard let s, !s.isEmpty, s.range(of: #"^(פרק|Episode)\s*\d+$"#, options: .regularExpression) == nil else { return nil }
         return s

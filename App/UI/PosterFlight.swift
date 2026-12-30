@@ -252,7 +252,7 @@ struct FlightPage: View {
 
     let trip: Trip
     let busy: Bool
-    let play: (Episode?) -> Void
+    let play: (MediaMatch, Episode?) -> Void
     let closed: () -> Void
 
     @State private var p: CGFloat = 0               // 0 on the shelf, 1 in the page
@@ -262,7 +262,10 @@ struct FlightPage: View {
     @State private var leaving = false
     @State private var pull: CGFloat = 0
 
-    private static let page = "title.page", poster = "title.poster"
+    @State private var next: Trip?                  // one of "more like this", over this page
+
+    private var page: String { "title.page." + trip.source }
+    private var poster: String { "title.poster." + trip.source }
 
     var body: some View {
         ZStack {
@@ -272,17 +275,27 @@ struct FlightPage: View {
             }
             .ignoresSafeArea()
             .opacity(min(1, p * 1.6))
-            TitlePage(match: trip.match, busy: busy, posterSpot: Self.poster, posterVisible: landed,
+            TitlePage(match: trip.match, busy: busy, posterSpot: poster, posterVisible: landed,
                       pulling: { v in withAnimation(v == 0 ? .spring(response: 0.35, dampingFraction: 0.8) : nil) { pull = v } },
-                      pulledDown: close, play: play)
+                      pulledDown: close,
+                      another: { m, place in
+                          guard next == nil, !leaving else { return }
+                          Haptics.tick()
+                          next = Trip(match: m, source: place, corner: 12, points: Pad.size(115))
+                      }, play: { play(trip.match, $0) })
+                .environment(\.flyingSpot, next?.source)
+                .accessibilityHidden(next != nil)
                 .opacity(max(0, (p - 0.25) / 0.75))
                 .offset(y: (1 - p) * 26)
             back.opacity(p)
             if !landed, let from {
-                Flyer(trip: trip, from: from, to: to ?? from, root: Spots.frame(Self.page)?.origin ?? .zero, p: p)
+                Flyer(trip: trip, from: from, to: to ?? from, root: Spots.frame(page)?.origin ?? .zero, p: p)
+            }
+            if let n = next {
+                AnyView(FlightPage(trip: n, busy: busy, play: play, closed: { next = nil })).id(n.source)
             }
         }
-        .background(SpotProbe(id: Self.page).ignoresSafeArea())
+        .background(SpotProbe(id: page).ignoresSafeArea())
         .scaleEffect(1 - 0.07 * pull)
         .swipeBack(moved: { v in withAnimation(v == 0 ? .spring(response: 0.4, dampingFraction: 0.85) : nil) { pull = v } }, close)
         .onAppear(perform: open)
@@ -318,7 +331,7 @@ struct FlightPage: View {
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 // The page waits 26 points lower until it opens.
-                to = Spots.frame(Self.poster)?.offsetBy(dx: 0, dy: -26)
+                to = Spots.frame(poster)?.offsetBy(dx: 0, dy: -26)
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { p = 1 } completion: { if !leaving { landed = true } }
             }
         }
@@ -329,7 +342,7 @@ struct FlightPage: View {
         leaving = true
         Haptics.tick()
         from = Spots.frame(trip.source)                 // its shelf may have moved meanwhile
-        if let now = Spots.frame(Self.poster), landed { to = now }
+        if let now = Spots.frame(poster), landed { to = now }
         landed = from == nil                            // nowhere to fly to: just fade
         withAnimation(.spring(response: 0.44, dampingFraction: 0.88)) { p = 0 } completion: { closed() }
     }

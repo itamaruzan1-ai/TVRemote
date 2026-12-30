@@ -72,7 +72,7 @@ struct WatchTodayView: View {
         .allowsHitTesting(trip == nil)
         if let t = trip {
             FlightPage(trip: t, busy: flow.showing != nil,
-                       play: { flow.ask(t.match, episode: $0, always: $0 != nil) }, closed: { trip = nil })
+                       play: { flow.ask($0, episode: $1, always: $1 != nil) }, closed: { trip = nil })
                 .id(t.source)
         }
         if let i = intro {
@@ -114,6 +114,17 @@ struct WatchTodayView: View {
     private func tabButton(_ title: String, _ symbol: String, _ t: Tab) -> some View {
         Button {
             guard tab != t else {
+                // From a category or a service, back to the first page.
+                if t == .discover, filter != .all || hub != nil {
+                    Haptics.tick()
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                        filter = .all
+                        brand = nil
+                        hub = nil
+                        slim = false
+                    }
+                    return
+                }
                 if slim { Haptics.tick(); withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { slim = false } }
                 return
             }
@@ -782,6 +793,7 @@ private struct DiscoverView: View {
 
     private let columns = Pad.columns(12)
     private var home: Bool { filter == .all }
+    @State private var own: WatchFilter?            // what was chosen on this page itself
     /// The turning row: today's ten, or the ten leaders of the chosen category.
     private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
     private var grid: [Candidate] {
@@ -875,6 +887,7 @@ private struct DiscoverView: View {
         }
         .task { await taste.loadRails(kind) }
         .sheet(isPresented: $arranging, onDismiss: { Task { await taste.loadRails(kind) } }) { ArrangeDiscovery() }
+        .onChange(of: filter) { _, f in if f != own { choose(f) } }        // from the key below
         .onChange(of: hiddenFilters) { _, now in if now.split(separator: ",").contains(Substring(filter.rawValue)) { choose(.all) } }
     }
 
@@ -944,6 +957,7 @@ private struct DiscoverView: View {
     }
 
     private func choose(_ f: WatchFilter) {
+        own = f
         filter = f
         list = []
         page = 0

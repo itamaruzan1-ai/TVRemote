@@ -49,7 +49,7 @@ struct MovieSearchView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MediaMatch.self) { m in
-                TitlePage(match: m, busy: flow.showing != nil, pulledDown: { if !path.isEmpty { path.removeLast() } }) { flow.ask(m, episode: $0, always: $0 != nil) }
+                TitlePage(match: m, busy: flow.showing != nil, pulledDown: { if !path.isEmpty { path.removeLast() } }, another: { n, _ in path.append(n) }) { flow.ask(m, episode: $0, always: $0 != nil) }
             }
             .task(id: trimmed) { await live() }
         }
@@ -339,8 +339,16 @@ struct TitlePage: View {
     var posterVisible = true
     var pulling: (CGFloat) -> Void = { _ in }
     var pulledDown: () -> Void = {}          // back to where it was opened from
+    var another: ((MediaMatch, String) -> Void)?        // one of "more like this", and the place its poster is in
     let play: (Episode?) -> Void
 
+    private struct Star: Identifiable { let id: Int; let name: String; let face: URL }
+    @State private var cast: [Star] = []
+    @State private var alike: [MediaMatch] = []
+    @State private var known = false            // the details came
+    @State private var whole = false            // all of the synopsis
+    @State private var short: CGFloat = 0       // its height now, and in full
+    @State private var tall: CGFloat = 0
     @State private var seasons: [Int] = []
     @State private var atTop = true
     @State private var choosing = false         // the list of episodes is open
@@ -376,14 +384,14 @@ struct TitlePage: View {
                     if rating > 0 {
                         Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow)
                     }
-                    Text(([match.year, match.type == "series" ? "סדרה" : "סרט"].compactMap { $0 } + facts).joined(separator: " · "))
+                    Text(([match.year, facts.isEmpty ? (match.type == "series" ? "סדרה" : "סרט") : nil].compactMap { $0 } + facts).joined(separator: " · "))
                         .foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
                 if !genres.isEmpty { Text(genres).font(.subheadline).foregroundStyle(.secondary) }
                 actions
                 if let overview {
-                    Text(overview).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                    synopsis(overview)
                 } else if loaded {
                     Text("אין תקציר זמין.").foregroundStyle(.secondary)
                 } else {
@@ -391,7 +399,9 @@ struct TitlePage: View {
                         ForEach(0..<3, id: \.self) { i in Shimmer().frame(height: 14).padding(.trailing, i == 2 ? 120 : 0) }
                     }
                 }
-                if choosing, let id = match.tmdb {
+                if choosing, seasons.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 24).id("episodes")
+                } else if choosing, let id = match.tmdb {
                     EpisodesView(show: id, seasons: seasons, busy: busy, scrollTo: { target in
                         withAnimation(.easeInOut(duration: 0.4)) { proxy.scrollTo(target, anchor: .center) }
                     }) { e in
@@ -404,6 +414,10 @@ struct TitlePage: View {
                 }
                 .frame(maxWidth: Pad.on ? 860 : .infinity, alignment: .leading)     // long lines are hard to read
                 .padding(.horizontal, 20)
+                if !choosing {
+                    if cast.count > 2 { faces.padding(.top, 14).transition(.opacity) }
+                    if alike.count > 2, another != nil { more.padding(.top, 14).transition(.opacity) }
+                }
             }
             .padding(.bottom, 36)
         }
@@ -439,7 +453,7 @@ struct TitlePage: View {
                     .background(Capsule().fill(.white))
                 }
                 .disabled(busy)
-                if !seasons.isEmpty && Store.shared.useADB {
+                if hasEpisodes && Store.shared.useADB {
                     Button {
                         Haptics.tick()
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { choosing.toggle() }
@@ -483,17 +497,19 @@ struct TitlePage: View {
             .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
             .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
             .frame(maxWidth: .infinity)
-            .frame(height: Pad.on ? 440 : 254)
+            .frame(height: Pad.on ? 500 : 306)
             .clipped()
             .mask {
-                LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
+                // It melts slowly, with no line where it ends.
+                LinearGradient(stops: [.init(color: .black, location: 0.42), .init(color: .black.opacity(0.86), location: 0.56), .init(color: .black.opacity(0.55), location: 0.7),
+                                       .init(color: .black.opacity(0.24), location: 0.83), .init(color: .black.opacity(0.07), location: 0.93), .init(color: .clear, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .overlay(alignment: .bottomLeading) {
                 HStack(alignment: .bottom, spacing: 16) {
-                    Poster(url: match.poster, points: Pad.on ? 150 : 80)
-                        .frame(width: Pad.on ? 150 : 80, height: Pad.on ? 225 : 120)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Poster(url: match.poster, points: Pad.on ? 170 : 98)
+                        .frame(width: Pad.on ? 170 : 98, height: Pad.on ? 255 : 147)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .shadow(radius: 10)
                         .opacity(posterVisible ? 1 : 0)
                         .spot(posterSpot ?? "title.other")
@@ -520,8 +536,8 @@ struct TitlePage: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .frame(height: 44)
+                        .clearGlass(Capsule())
                 }
                 .buttonStyle(TileStyle())
                 .transition(.opacity)
@@ -531,10 +547,10 @@ struct TitlePage: View {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { favorites.toggle(match) }
             } label: {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(favorites.contains(match) ? .black : .white)
-                    .frame(width: 46, height: 46)
-                    .background(Circle().fill(favorites.contains(match) ? Color.yellow : Color.white.opacity(0.12)))
+                    .frame(width: 44, height: 44)
+                    .clearGlass(Circle(), lit: favorites.contains(match) ? .yellow : nil)
             }
             .buttonStyle(TileStyle())
             .accessibilityLabel("מועדפים")
@@ -552,13 +568,91 @@ struct TitlePage: View {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { taste.set(on ? nil : v, for: match) }
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(on ? .black : .white)
-                .frame(width: 46, height: 46)
-                .background(Circle().fill(on ? color : Color.white.opacity(0.12)))
+                .frame(width: 44, height: 44)
+                .clearGlass(Circle(), lit: on ? color : nil)
         }
         .buttonStyle(TileStyle())
         .accessibilityLabel(name)
+    }
+
+    /// A series has the key from the first moment, also while the net is slow.
+    private var hasEpisodes: Bool { match.type == "series" && match.tmdb != nil && !(known && seasons.isEmpty) }
+
+    /// Four lines, and the rest when it is asked for.
+    private func synopsis(_ s: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(s).lineSpacing(4).lineLimit(whole ? nil : 4).fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { short = $0 }
+                .background(alignment: .top) {
+                    Text(s).lineSpacing(4).fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+                }
+            if whole || tall > short + 4 {
+                Button {
+                    Haptics.tick()
+                    withAnimation(.easeInOut(duration: 0.28)) { whole.toggle() }
+                } label: {
+                    Text(whole ? "הצג פחות" : "הצג עוד").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.65)).frame(minHeight: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var faces: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("שחקנים").font(.title3.bold()).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(cast) { a in
+                        VStack(spacing: 7) {
+                            Poster(url: a.face).frame(width: Pad.size(72), height: Pad.size(72)).clipShape(Circle())
+                                .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
+                            Text(a.name).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
+                        }
+                        .frame(width: Pad.size(80))
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: Pad.size(72) + 42)
+        }
+    }
+
+    private var more: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("עוד בסגנון הזה").font(.title3.bold()).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(alike) { m in
+                        let place = "more.\(match.id).\(m.id)"
+                        Button { another?(m, place) } label: {
+                            Color(white: 0.13).frame(width: Pad.size(116), height: Pad.size(174))
+                                .overlay { Poster(url: m.poster, points: Pad.size(115)) }
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .spot(place)
+                        }
+                        .buttonStyle(TileStyle())
+                        .accessibilityLabel(m.title)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: Pad.size(174))
+        }
+    }
+
+    /// 159 → "2 שעות ו־39 דקות"
+    private static func long(_ minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        let hours = h == 0 ? nil : h == 1 ? "שעה" : h == 2 && m == 0 ? "שעתיים" : "\(h) שעות"
+        guard m > 0 else { return hours ?? "" }
+        guard let hours else { return m == 1 ? "דקה" : "\(m) דקות" }
+        return hours + (m == 1 ? " ודקה" : " ו־\(m) דקות")
     }
 
     /// A wide picture: the title's own, any other of it, one from its last episodes, or the trailer's.
@@ -610,7 +704,15 @@ struct TitlePage: View {
             // A light one first, and in a moment the sharp one in its place.
             if let u, let sharp = Poster.sized(u, 1280), sharp != u, await Pictures.shared.load(sharp) != nil { backdrop = sharp }
         }
-        let details = await TMDB.get(path + "?language=he-IL&append_to_response=images&include_image_language=he,en,null")
+        // A page without its details has no length, no episodes and no trailer. As long as it is open they are asked for again.
+        var details: [String: Any]?, pause = 1.5
+        for _ in 0..<9 {
+            details = await TMDB.get(path + "?language=he-IL&append_to_response=images,credits,recommendations&include_image_language=he,en,null")
+            guard details == nil, !Task.isCancelled else { break }
+            loaded = true
+            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+            pause = min(12, pause * 1.7)
+        }
         logo = TitleLogo.pick(details?["images"])
         TitleLogo.remember(logo, for: match)
         guard let d = details else { return }
@@ -618,9 +720,32 @@ struct TitlePage: View {
             if let o = d["overview"] as? String, !o.isEmpty { overview = o }
             rating = d["vote_average"] as? Double ?? 0
             genres = (d["genres"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }.joined(separator: " · ")
-            if let m = d["runtime"] as? Int, m > 0 { facts = ["\(m) דק׳"] }
+            if let m = d["runtime"] as? Int, m > 0 { facts = [Self.long(m)] }
             if kind == "tv" { seasons = Episodes.seasons(in: d) }
             if let n = d["number_of_seasons"] as? Int, n > 0 { facts = [n == 1 ? "עונה אחת" : "\(n) עונות"] }
+            known = true
+        }
+        if pause > 1.5, trailer == nil {            // the net was gone, so the trailer wasn't found either
+            Task {
+                let t = await Trailer.find(kind: kind, id: id)
+                withAnimation { if trailer == nil { trailer = t } }
+            }
+        }
+        let people = ((d["credits"] as? [String: Any])?["cast"] as? [[String: Any]] ?? []).compactMap { a -> Star? in
+            guard let id = a["id"] as? Int, let name = a["name"] as? String, let face = a["profile_path"] as? String,
+                  let u = URL(string: "https://image.tmdb.org/t/p/w185\(face)") else { return nil }
+            return Star(id: id, name: name, face: u)
+        }
+        func titles(_ v: Any?) -> [MediaMatch] { ((v as? [String: Any])?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind)?.match } }
+        var near = titles(d["recommendations"])
+        if near.count < 6 { near += titles(await TMDB.get(path + "/similar?language=he-IL")) }
+        var met = Set([match.id])
+        near = near.filter { met.insert($0.id).inserted }
+        met = []
+        withAnimation(.easeOut(duration: 0.3)) {
+            var ids = Set<Int>()
+            cast = Array(people.filter { ids.insert($0.id).inserted }.prefix(14))
+            alike = Array(near.prefix(14))
         }
         if overview == nil, let en = await TMDB.get(path + "?language=en-US"),
            let o = en["overview"] as? String, !o.isEmpty {

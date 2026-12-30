@@ -12,6 +12,20 @@ enum Theme {
 }
 
 extension View {
+    /// A drop of clear glass, or a full color when it is on.
+    @ViewBuilder
+    func clearGlass<S: Shape>(_ shape: S, lit: Color? = nil) -> some View {
+        if let lit {
+            background(shape.fill(lit))
+        } else if #available(iOS 26.0, *), Store.shared.liquidGlass {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(shape.fill(Color.white.opacity(0.12)))
+        }
+    }
+}
+
+extension View {
     /// Liquid Glass on iOS 26 and up; a flat fill on older systems or when it is turned off.
     /// The press effect stays ours, so keys react at once.
     @ViewBuilder

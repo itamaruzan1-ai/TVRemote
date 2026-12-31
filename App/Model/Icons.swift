@@ -185,6 +185,15 @@ final class PackageIcons: ObservableObject {
 @MainActor
 enum AutoIcons {
     static func fill(_ store: Store) {
+        // The purple square of before gives its place to the bucket alone. A picture the owner chose himself stays.
+        if !UserDefaults.standard.bool(forKey: "popcornIconBare") {
+            UserDefaults.standard.set(true, forKey: "popcornIconBare")
+            for i in store.shortcuts.indices where store.shortcuts[i].effectivePackage == MediaLauncher.popcorn {
+                guard let old = ImageStore.load(store.shortcuts[i].imageFile), let c = old.corner, c.alpha > 250,
+                      abs(c.red - 37) < 14, c.green < 14, abs(c.blue - 66) < 18 else { continue }
+                store.shortcuts[i].imageFile = nil
+            }
+        }
         for i in store.shortcuts.indices where store.shortcuts[i].imageFile == nil {
             if let own = IconService.own(store.shortcuts[i].effectivePackage) { store.shortcuts[i].imageFile = ImageStore.save(own) }
         }
@@ -201,4 +210,21 @@ enum AutoIcons {
             }
         }
     }
+}
+
+extension UIImage {
+    /// The color near its upper left corner, 0...255.
+    var corner: (red: Int, green: Int, blue: Int, alpha: Int)? {
+        guard let cg = cgImage?.cropping(to: CGRect(x: 3, y: 3, width: 1, height: 1)) else { return nil }
+        var p = [UInt8](repeating: 0, count: 4)
+        let drawn = p.withUnsafeMutableBytes { b -> Bool in
+            guard let c = CGContext(data: b.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        return drawn ? (Int(p[0]), Int(p[1]), Int(p[2]), Int(p[3])) : nil
+    }
+    /// A picture with nothing behind it.
+    var seeThrough: Bool { corner.map { $0.alpha < 10 } ?? false }
 }

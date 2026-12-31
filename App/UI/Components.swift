@@ -268,7 +268,7 @@ struct AppIconView: View {
                 let wide = img.size.width / max(1, img.size.height) > 1.3
                 if shape == .banner && !wide {
                     // Square icon on a banner: centre it on its own average colour.
-                    Rectangle().fill(Color(uiColor: img.averageColor ?? .darkGray))
+                    if !img.seeThrough { Rectangle().fill(Color(uiColor: img.averageColor ?? .darkGray)) }
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fit)
                         .frame(height: height * 0.78)
                         .clipShape(RoundedRectangle(cornerRadius: height * 0.16, style: .continuous))

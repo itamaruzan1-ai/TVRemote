@@ -343,7 +343,7 @@ struct TitlePage: View {
     var person: ((PersonPage.Visit) -> Void)?           // one of the actors
     let play: (Episode?) -> Void
 
-    private struct Star: Identifiable { let id: Int; let name: String; let face: URL }
+    private struct Star: Identifiable { let id: Int; let name: String; let face: URL; var part: String? }       // and whom they play
     @State private var cast: [Star] = []
     @State private var alike: [MediaMatch] = []
     @State private var known = false            // the details came
@@ -383,10 +383,10 @@ struct TitlePage: View {
                         Label(String(format: "%.1f", rating), systemImage: "star.fill").foregroundStyle(.yellow)
                     }
                     Text(([match.year, facts.isEmpty ? (match.type == "series" ? "סדרה" : "סרט") : nil].compactMap { $0 } + facts).joined(separator: " · "))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.75))
                 }
                 .font(.subheadline)
-                if !genres.isEmpty { Text(genres).font(.subheadline).foregroundStyle(.secondary) }
+                if !genres.isEmpty { Text(genres).font(.subheadline).foregroundStyle(.white.opacity(0.75)) }
                 actions
                 if let overview {
                     MoreText(text: overview)
@@ -596,7 +596,11 @@ struct TitlePage: View {
                                 Poster(url: a.face).frame(width: Pad.size(72), height: Pad.size(72)).clipShape(Circle())
                                     .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
                                     .spot(place)
-                                Text(name).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center)
+                                VStack(spacing: 2) {
+                                    Text(name).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
+                                    if let part = a.part { Text(part).font(.caption2).foregroundStyle(.white.opacity(0.5)).lineLimit(2).transition(.opacity) }
+                                }
+                                .multilineTextAlignment(.center)
                             }
                             .frame(width: Pad.size(80))
                             .contentShape(Rectangle())
@@ -608,7 +612,7 @@ struct TitlePage: View {
                 .padding(.horizontal, 20)
             }
             .scrollIndicators(.hidden)
-            .frame(height: Pad.size(72) + 42)
+            .frame(height: Pad.size(72) + 70)
         }
     }
 
@@ -633,6 +637,27 @@ struct TitlePage: View {
             }
             .scrollIndicators(.hidden)
             .frame(height: Pad.size(174))
+        }
+    }
+
+    /// "Scott Lang / Ant-Man (voice)" → "Scott Lang"
+    private static func part(_ s: String?) -> String? {
+        guard let s, let first = s.replacingOccurrences(of: #"\s*\([^)]*\)"#, with: "", options: .regularExpression).components(separatedBy: "/").first?.trimmingCharacters(in: .whitespaces),
+              !first.isEmpty, first.range(of: "^(self|himself|herself|עצמו|עצמה)\\b", options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        return first
+    }
+    /// The parts are written in English there. A few at a time, and what can't be put in Hebrew stays as it is.
+    private func partsInHebrew() async {
+        let left = cast.filter { $0.part.map { !HebrewText.isHebrew($0) } ?? false }
+        for start in stride(from: 0, to: left.count, by: 4) {
+            let new = await withTaskGroup(of: (Int, String?).self) { g in
+                for a in left[start..<min(start + 4, left.count)] { g.addTask { (a.id, await HebrewText.name(a.part ?? "")) } }
+                var out: [Int: String] = [:]
+                for await (id, s) in g { if let s, s.range(of: "[A-Za-z]", options: .regularExpression) == nil { out[id] = s } }
+                return out
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { for i in cast.indices { if let s = new[cast[i].id] { cast[i].part = s } } }
         }
     }
 
@@ -683,7 +708,13 @@ struct TitlePage: View {
         Task {
             // Asked on its own, so that nothing else can hold the picture back. Mostly it is known from the list the title was on.
             var u: URL?
-            if let known = Backdrops.shared.url(match.id) {
+            // A scene of the film and not its poster again. It is chosen once; the first time the page waits for it a moment.
+            if Scenes.known(match.id) == nil {
+                Task { await Scenes.choose(match, path) }
+                for _ in 0..<18 where !Scenes.settled.contains(match.id) { try? await Task.sleep(nanoseconds: 100_000_000) }
+            }
+            if let s = Scenes.known(match.id), !s.isEmpty, let scene = URL(string: "https://image.tmdb.org/t/p/w780\(s)"), await Pictures.shared.load(scene) != nil { u = scene }
+            if u == nil, let known = Backdrops.shared.url(match.id) {
                 if Pictures.shared.ready(known) != nil { u = known } else if await Pictures.shared.load(known) != nil { u = known }
             }
             if u == nil { u = await wide(path, kind: kind, id: id) }
@@ -724,7 +755,7 @@ struct TitlePage: View {
         let people = ((d["credits"] as? [String: Any])?["cast"] as? [[String: Any]] ?? []).compactMap { a -> Star? in
             guard let id = a["id"] as? Int, let name = a["name"] as? String, let face = a["profile_path"] as? String,
                   let u = URL(string: "https://image.tmdb.org/t/p/w185\(face)") else { return nil }
-            return Star(id: id, name: name, face: u)
+            return Star(id: id, name: name, face: u, part: Self.part(a["character"] as? String))
         }
         func titles(_ v: Any?) -> [MediaMatch] { ((v as? [String: Any])?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind)?.match } }
         var near = titles(d["recommendations"])
@@ -737,6 +768,7 @@ struct TitlePage: View {
             cast = Array(people.filter { ids.insert($0.id).inserted }.prefix(14))
             alike = Array(near.prefix(14))
         }
+        Task { await partsInHebrew() }
         if overview == nil, let en = await TMDB.get(path + "?language=en-US"),
            let o = en["overview"] as? String, !o.isEmpty {
             overview = o

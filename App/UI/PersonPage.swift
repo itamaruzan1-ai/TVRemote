@@ -139,6 +139,86 @@ struct Person {
     }
 }
 
+// MARK: - looking for someone by name
+
+extension Person {
+    struct Hit: Identifiable, Hashable { let id: Int; let name: String; let face: URL; let known: Double }
+
+    /// Up to eight. `sure`: the words are really a name, and not a film that somebody's name resembles.
+    @MainActor static func search(_ q: String) async -> (list: [Hit], sure: Bool) {
+        guard let text = q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return ([], false) }
+        let words = q.lowercased().split(separator: " ").map(String.init), hebrew = HebrewText.isHebrew(q)
+        let found = (await TMDB.get("/search/person?language=he-IL&query=\(text)"))?["results"] as? [[String: Any]] ?? []
+        guard !Task.isCancelled else { return ([], false) }
+        var hits = found.compactMap { hit($0) }
+        // Names that were seen here in Hebrew already.
+        let mine = UserDefaults.standard.dictionary(forKey: "peopleNames") as? [String: String] ?? [:]
+        func fits(_ name: String) -> Bool {
+            let n = name.lowercased().split(whereSeparator: { " -".contains($0) })
+            return words.allSatisfy { w in n.contains { $0.hasPrefix(w) } }
+        }
+        var ids: [Int] = []
+        if hebrew { ids = mine.filter { fits($0.value) }.compactMap { Int($0.key) } }
+        // TMDB knows few names in Hebrew. Wikidata knows most, and under which number they stand there.
+        if hebrew, words.count >= 2, !hits.contains(where: { $0.known > 1 }), ids.isEmpty { ids = await numbers(text) }
+        for id in ids.prefix(5) where !hits.contains(where: { $0.id == id }) {
+            if let d = await TMDB.get("/person/\(id)?language=he-IL"), let h = hit(d) { hits.insert(h, at: 0) }
+        }
+        guard !Task.isCancelled else { return ([], false) }
+        let sure = !ids.isEmpty || hits.contains { h in h.known > 0.8 && (fits(h.name) || (hebrew && words.count >= 2)) }
+        return (Array(hits.sorted { (ids.contains($0.id) ? 1 : 0, $0.known) > (ids.contains($1.id) ? 1 : 0, $1.known) }.prefix(8)), sure)
+    }
+
+    @MainActor private static func hit(_ d: [String: Any]) -> Hit? {
+        guard let id = d["id"] as? Int, let n = d["name"] as? String, d["adult"] as? Bool != true, let path = d["profile_path"] as? String,
+              let face = URL(string: "https://image.tmdb.org/t/p/w185\(path)") else { return nil }
+        return Hit(id: id, name: HebrewText.isHebrew(n) ? n : name(id) ?? n, face: face, known: d["popularity"] as? Double ?? 0)
+    }
+
+    private static func numbers(_ text: String) async -> [Int] {
+        let base = "https://www.wikidata.org/w/api.php?format=json&"
+        guard let s = await json(base + "action=wbsearchentities&language=he&uselang=he&type=item&limit=5&search=\(text)")?["search"] as? [[String: Any]] else { return [] }
+        let ids = s.compactMap { $0["id"] as? String }
+        guard !ids.isEmpty, let e = await json(base + "action=wbgetentities&props=claims&ids=\(ids.joined(separator: "%7C"))")?["entities"] as? [String: Any] else { return [] }
+        return ids.compactMap { id -> Int? in
+            // P4985: the number of a person in TMDB.
+            let claims = (e[id] as? [String: Any])?["claims"] as? [String: Any]
+            let value = (((claims?["P4985"] as? [[String: Any]])?.first?["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"] as? String
+            return value.flatMap { Int($0) }
+        }
+    }
+}
+
+/// Round faces in a row, each opening its person.
+struct PeopleRow: View {
+    let people: [Person.Hit]
+    let open: (PersonPage.Visit) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(people) { a in
+                    let place = "face.search.\(a.id)"
+                    Button { open(.init(id: a.id, name: a.name, face: a.face, source: place)) } label: {
+                        VStack(spacing: 7) {
+                            Poster(url: a.face).frame(width: Pad.size(72), height: Pad.size(72)).clipShape(Circle())
+                                .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.7))
+                                .spot(place)
+                            Text(a.name).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.9)).lineLimit(2).multilineTextAlignment(.center)
+                        }
+                        .frame(width: Pad.size(80))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TileStyle())
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: Pad.size(72) + 46)
+    }
+}
+
 /// The page of an actor, over the title it was opened from: the round picture flies here and back.
 struct PersonPage: View {
     struct Visit: Equatable {

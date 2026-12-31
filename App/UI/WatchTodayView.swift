@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// Someone comes from outside, from a widget or a notification: to a title, or to the search.
+@MainActor
+final class Arrival: ObservableObject {
+    static let shared = Arrival()
+    enum Place: Equatable { case title(MediaMatch), search }
+    @Published var place: Place?
+}
+
 /// "מה רואים היום?" – wander through the discovery page, or search without leaving it.
 struct WatchTodayView: View {
     enum Tab { case discover, search }
@@ -15,6 +23,8 @@ struct WatchTodayView: View {
     @Namespace private var bar
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var trip: FlightPage.Trip?
+    @State private var who: PersonPage.Visit?           // someone who was searched for by name
+    @ObservedObject private var arrival = Arrival.shared
     @State private var path = NavigationPath()
     @State private var editingTaste = false
     @State private var slim = false                     // on the way down the two keys below are only their signs
@@ -32,7 +42,11 @@ struct WatchTodayView: View {
                         .id(kind)
                         .transition(.opacity)
                 } else {
-                    SearchPage(open: open, play: { flow.ask($0) }) {
+                    SearchPage(open: open, person: { v in
+                        guard who == nil, trip == nil else { return }
+                        Haptics.tick()
+                        who = v
+                    }, play: { flow.ask($0) }) {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = .discover }
                     }
                     .swipeBack {
@@ -67,9 +81,13 @@ struct WatchTodayView: View {
             }
             .navigationDestination(for: String.self) { _ in MyListView(open: open) }
         }
-        .environment(\.flyingSpot, trip?.source)
-        .accessibilityHidden(trip != nil)
-        .allowsHitTesting(trip == nil)
+        .environment(\.flyingSpot, trip?.source ?? who?.source)
+        .accessibilityHidden(trip != nil || who != nil)
+        .allowsHitTesting(trip == nil && who == nil)
+        if let w = who {
+            PersonPage(visit: w, busy: flow.showing != nil, play: { flow.ask($0, episode: $1, always: $1 != nil) }, closed: { who = nil })
+                .id(w.source)
+        }
         if let t = trip {
             FlightPage(trip: t, busy: flow.showing != nil,
                        play: { flow.ask($0, episode: $1, always: $1 != nil) }, closed: { trip = nil })
@@ -87,6 +105,19 @@ struct WatchTodayView: View {
         }
         .interactiveDismissDisabled(trip != nil)        // from a title, a pull goes back to the list
         .playFlow(flow) { dismiss() }
+        .onChange(of: arrival.place, initial: true) { _, p in
+            guard let p else { return }
+            arrival.place = nil
+            editingTaste = false
+            who = nil
+            switch p {
+            case .title(let m): trip = .init(match: m, source: "arrival." + UUID().uuidString, corner: 12, points: Pad.size(115))
+            case .search:
+                trip = nil
+                path = NavigationPath()
+                tab = .search
+            }
+        }
         .sheet(isPresented: $editingTaste) { TasteView() }
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
@@ -351,6 +382,7 @@ private struct ArrangeDiscovery: View {
 /// Search inside the same page: posters that fly to their page like everywhere here.
 private struct SearchPage: View {
     let open: (MediaMatch, String) -> Void
+    let person: (PersonPage.Visit) -> Void
     let play: (MediaMatch) -> Void
     let close: () -> Void
 
@@ -358,6 +390,8 @@ private struct SearchPage: View {
     @ObservedObject private var favorites = Favorites.shared
     @State private var query = ""
     @State private var found: [MediaMatch] = []
+    @State private var people: [Person.Hit] = []
+    @State private var named = false            // the words are someone's name
     @State private var loading = false
     @State private var searched = ""
     @State private var silent = false           // the net doesn't answer
@@ -379,8 +413,10 @@ private struct SearchPage: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 120)
-                        } else if !found.isEmpty {
-                            grid("", found)
+                        } else if !found.isEmpty || !people.isEmpty {
+                            if named { faces }
+                            if !found.isEmpty { grid("", found) }
+                            if !named { faces }
                         } else if searched == trimmed && !loading {
                             Text("לא מצאתי \"\(trimmed)\"")
                                 .foregroundStyle(.secondary)
@@ -400,7 +436,7 @@ private struct SearchPage: View {
             .scrollDismissesKeyboard(.immediately)
             .sharpScrollEdges()
             HStack(spacing: 10) {
-                BottomSearchField(prompt: "שם הסרט או הסדרה", text: $query, focused: $focused, loading: loading) { focused = false }
+                BottomSearchField(prompt: "סרט, סדרה או שחקן", text: $query, focused: $focused, loading: loading) { focused = false }
                 if !focused {
                     Button {
                         Haptics.click()
@@ -419,7 +455,7 @@ private struct SearchPage: View {
         .task(id: trimmed) {
             let q = trimmed
             silent = false
-            guard q.count >= 2 else { found = []; loading = false; return }
+            guard q.count >= 2 else { found = []; people = []; loading = false; return }
             loading = true
             try? await Task.sleep(nanoseconds: 160_000_000)
             guard !Task.isCancelled else { return }
@@ -436,6 +472,25 @@ private struct SearchPage: View {
             if let r { found = r }
             searched = q
             loading = false
+        }
+        .task(id: trimmed) {
+            // The people come on their own; the films don't wait for them.
+            let q = trimmed
+            guard q.count >= 3 else { people = []; return }
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            guard !Task.isCancelled else { return }
+            let r = await Person.search(q)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { people = r.list; named = r.sure }
+        }
+    }
+
+    @ViewBuilder private var faces: some View {
+        if !people.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("אנשים").font(.title3.bold()).padding(.horizontal, 20)
+                PeopleRow(people: people) { focused = false; person($0) }
+            }
         }
     }
 

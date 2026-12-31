@@ -598,6 +598,14 @@ final class RecentTitles: ObservableObject {
         }
     }
 
+    /// From a backup: after what is here already.
+    func bring(_ list: [MediaMatch], gone old: [String: Date]) {
+        items = Array((items + list.filter { m in !items.contains { $0.id == m.id } }).prefix(20))
+        gone.merge(old) { max($0, $1) }
+        UserDefaults.standard.set(gone, forKey: "goneFromShelves")
+        save()
+    }
+
     func remove(at offsets: IndexSet) {
         items.remove(atOffsets: offsets)
         save()
@@ -616,7 +624,7 @@ final class RecentTitles: ObservableObject {
     // MARK: taken off a shelf
 
     /// "continue|movie:12" or "watched|*series", and when. What is watched after that comes back by itself; the place in the film is kept.
-    private var gone = UserDefaults.standard.dictionary(forKey: "goneFromShelves") as? [String: Date] ?? [:]
+    private(set) var gone = UserDefaults.standard.dictionary(forKey: "goneFromShelves") as? [String: Date] ?? [:]
 
     func isOff(_ shelf: String, _ m: MediaMatch, since: Date) -> Bool {
         max(gone["\(shelf)|\(m.id)"] ?? .distantPast, gone["\(shelf)|*\(m.type)"] ?? .distantPast) >= since

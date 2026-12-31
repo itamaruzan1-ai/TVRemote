@@ -320,6 +320,7 @@ final class Taste: ObservableObject {
     private var stamp = 0                 // grows with every like/dislike
 
     private let key = "tasteEntries"
+    private(set) var ledger = Ledger("tasteChanges")
     private let factsFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("title-facts.json")
 
@@ -338,8 +339,32 @@ final class Taste: ObservableObject {
     func set(_ vote: Vote?, for m: MediaMatch) {
         entries.removeAll { $0.id == m.id }
         if let vote { entries.append(Entry(match: m, vote: vote, date: Date())) }
+        ledger.note(m, on: vote != nil)
+        saveVotes()
+    }
+    private func saveVotes() {
         stamp += 1
         if let d = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(d, forKey: key) }
+        ledger.save("tasteChanges")
+    }
+
+    /// What was changed since then, for the other devices of the home. No vote: it was taken back.
+    func since(_ d: Date) -> [(match: MediaMatch, vote: Vote?, date: Date)] {
+        entries.filter { (ledger.lines[$0.id]?.came ?? $0.date) > d }.map { (match: $0.match, vote: Optional($0.vote), date: $0.date) }
+            + ledger.removed(since: d).map { (match: $0.match, vote: nil, date: $0.date) }
+    }
+    /// From another device. The later change counts.
+    func merge(_ list: [(match: MediaMatch, vote: Vote?, date: Date)]) {
+        var any = false
+        for c in list {
+            let old = entries.first { $0.id == c.match.id }
+            guard ledger.takes(c.match, on: c.vote != nil, date: c.date, known: old?.date) else { continue }
+            ledger.note(c.match, on: c.vote != nil, date: c.date)
+            entries.removeAll { $0.id == c.match.id }
+            if let v = c.vote { entries.append(Entry(match: c.match, vote: v, date: c.date)) }
+            any = true
+        }
+        if any { saveVotes() }
     }
 
     /// Titles that must not be offered again. A left swipe expires after two months.

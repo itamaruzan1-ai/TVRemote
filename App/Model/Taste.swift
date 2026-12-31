@@ -986,7 +986,7 @@ final class Taste: ObservableObject {
     /// The last page is kept on the phone, so the next start shows it at once and asks the net behind it.
     private struct Page: Codable { var date: Date, order: String, rails: [Rail], hotDate: Date, hot: [Candidate] }
     private var opened: Set<WatchKind> = []
-    private static func pageFile(_ k: WatchKind) -> URL { URL.cachesDirectory.appendingPathComponent("home-\(k.rawValue).json") }
+    nonisolated private static func pageFile(_ k: WatchKind) -> URL { URL.cachesDirectory.appendingPathComponent("home-\(k.rawValue).json") }
     private func openPage(_ kind: WatchKind) {
         guard opened.insert(kind).inserted, let d = try? Data(contentsOf: Self.pageFile(kind)), let p = try? JSONDecoder().decode(Page.self, from: d) else { return }
         let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))

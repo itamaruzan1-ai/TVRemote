@@ -709,8 +709,8 @@ struct TitlePage: View {
             // Asked on its own, so that nothing else can hold the picture back. Mostly it is known from the list the title was on.
             var u: URL?
             // The one that is known already stands there at once, small if need be. A scene of the film takes its place when it was chosen, once for each title.
-            func show(_ new: URL) { withAnimation(.easeOut(duration: backdrop == nil ? 0.25 : 0.7)) { backdrop = new; noBackdrop = false } }
-            func scene() -> URL? { Scenes.known(match.id).flatMap { $0.isEmpty ? nil : URL(string: "https://image.tmdb.org/t/p/w780\($0)") } }
+            @MainActor func show(_ new: URL) { withAnimation(.easeOut(duration: backdrop == nil ? 0.25 : 0.7)) { backdrop = new; noBackdrop = false } }
+            @MainActor func scene() -> URL? { Scenes.known(match.id).flatMap { $0.isEmpty ? nil : URL(string: "https://image.tmdb.org/t/p/w780\($0)") } }
             if let known = scene() ?? Backdrops.shared.url(match.id) {
                 if Pictures.shared.ready(known) == nil, let small = Poster.sized(known, 300) {
                     let quick = Task { if await Pictures.shared.load(small) != nil, backdrop == nil, !Task.isCancelled { show(small) } }

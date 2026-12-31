@@ -497,7 +497,7 @@ struct TitlePage: View {
         Color.clear
             .frame(height: Pad.on ? 500 : 306)
             .overlay {
-                Poster(url: backdrop ?? match.poster)
+                Poster(url: backdrop ?? match.poster, bare: true)
                     .blur(radius: backdrop == nil && !noBackdrop ? 26 : 0, opaque: true)
                     .overlay(Color.black.opacity(backdrop != nil ? 0 : noBackdrop ? 0.15 : 0.35))
             }
@@ -708,19 +708,21 @@ struct TitlePage: View {
         Task {
             // Asked on its own, so that nothing else can hold the picture back. Mostly it is known from the list the title was on.
             var u: URL?
-            // A scene of the film and not its poster again. It is chosen once; the first time the page waits for it a moment.
-            if Scenes.known(match.id) == nil {
-                Task { await Scenes.choose(match, path) }
-                for _ in 0..<18 where !Scenes.settled.contains(match.id) { try? await Task.sleep(nanoseconds: 100_000_000) }
-            }
-            if let s = Scenes.known(match.id), !s.isEmpty, let scene = URL(string: "https://image.tmdb.org/t/p/w780\(s)"), await Pictures.shared.load(scene) != nil { u = scene }
-            if u == nil, let known = Backdrops.shared.url(match.id) {
-                if Pictures.shared.ready(known) != nil { u = known } else if await Pictures.shared.load(known) != nil { u = known }
+            // The one that is known already stands there at once, small if need be. A scene of the film takes its place when it was chosen, once for each title.
+            func show(_ new: URL) { withAnimation(.easeOut(duration: backdrop == nil ? 0.25 : 0.7)) { backdrop = new; noBackdrop = false } }
+            func scene() -> URL? { Scenes.known(match.id).flatMap { $0.isEmpty ? nil : URL(string: "https://image.tmdb.org/t/p/w780\($0)") } }
+            if let known = scene() ?? Backdrops.shared.url(match.id) {
+                if Pictures.shared.ready(known) == nil, let small = Poster.sized(known, 300) {
+                    let quick = Task { if await Pictures.shared.load(small) != nil, backdrop == nil, !Task.isCancelled { show(small) } }
+                    if await Pictures.shared.load(known) != nil { u = known }
+                    quick.cancel()
+                } else { u = known }
             }
             if u == nil { u = await wide(path, kind: kind, id: id) }
-            withAnimation(.easeOut(duration: 0.25)) {
-                backdrop = u
-                noBackdrop = u == nil
+            if let u { show(u) } else { withAnimation(.easeOut(duration: 0.25)) { noBackdrop = backdrop == nil } }
+            if Scenes.known(match.id) == nil {
+                await Scenes.choose(match, path)
+                if let s = scene(), s != u, await Pictures.shared.load(s) != nil { u = s; show(s) }
             }
             // A light one first, and in a moment the sharp one in its place.
             if let u, let sharp = Poster.sized(u, 1280), sharp != u, await Pictures.shared.load(sharp) != nil { backdrop = sharp }

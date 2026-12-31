@@ -47,13 +47,13 @@ enum Scenes {
         guard asked.insert(m.id).inserted else { return }
         defer { settled.insert(m.id) }
         guard let poster = m.poster, let d = await TMDB.get(path + "/images?include_image_language=null") else { asked.remove(m.id); return }
-        let list = (d["backdrops"] as? [[String: Any]] ?? []).filter { ($0["width"] as? Int ?? 0) >= 1280 && $0["iso_639_1"] as? String == nil }.compactMap { $0["file_path"] as? String }.prefix(10)
+        let list = (d["backdrops"] as? [[String: Any]] ?? []).filter { ($0["width"] as? Int ?? 0) >= 1280 && $0["iso_639_1"] as? String == nil }.compactMap { $0["file_path"] as? String }.prefix(7)
         guard list.count >= 3 else { return save(m.id, "") }
         let paths = Array(list)
         let addresses = paths.compactMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") }
         guard addresses.count == paths.count, let front = Poster.sized(poster, 342) else { return }
         let answer: (ok: Bool, best: Int?) = await Task.detached(priority: .userInitiated) {
-            func fetch(_ u: URL) async -> CGImage? { (try? await URLSession.shared.data(from: u)).flatMap { SceneChoice.picture($0.0) } }
+            func fetch(_ u: URL) async -> CGImage? { (await Net.shared.get(URLRequest(url: u))).flatMap { SceneChoice.picture($0.data) } }
             guard let p = await fetch(front), let mine = SceneChoice.print(p) else { return (false, nil) }
             var found: [(place: Int, distance: Float, light: Double)] = []
             await withTaskGroup(of: (Int, CGImage?).self) { g in

@@ -23,7 +23,6 @@ struct WatchTodayView: View {
     @Namespace private var bar
     @AppStorage("watchKind") private var kind: WatchKind = .movie
     @State private var trip: FlightPage.Trip?
-    @State private var who: PersonPage.Visit?           // someone who was searched for by name
     @ObservedObject private var arrival = Arrival.shared
     @State private var path = NavigationPath()
     @State private var editingTaste = false
@@ -42,11 +41,7 @@ struct WatchTodayView: View {
                         .id(kind)
                         .transition(.opacity)
                 } else {
-                    SearchPage(open: open, person: { v in
-                        guard who == nil, trip == nil else { return }
-                        Haptics.tick()
-                        who = v
-                    }, play: { flow.ask($0) }) {
+                    SearchPage(open: open, play: { flow.ask($0) }) {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { tab = .discover }
                     }
                     .swipeBack {
@@ -81,13 +76,9 @@ struct WatchTodayView: View {
             }
             .navigationDestination(for: String.self) { _ in MyListView(open: open) }
         }
-        .environment(\.flyingSpot, trip?.source ?? who?.source)
-        .accessibilityHidden(trip != nil || who != nil)
-        .allowsHitTesting(trip == nil && who == nil)
-        if let w = who {
-            PersonPage(visit: w, busy: flow.showing != nil, play: { flow.ask($0, episode: $1, always: $1 != nil) }, closed: { who = nil })
-                .id(w.source)
-        }
+        .environment(\.flyingSpot, trip?.source)
+        .accessibilityHidden(trip != nil)
+        .allowsHitTesting(trip == nil)
         if let t = trip {
             FlightPage(trip: t, busy: flow.showing != nil,
                        play: { flow.ask($0, episode: $1, always: $1 != nil) }, closed: { trip = nil })
@@ -109,7 +100,6 @@ struct WatchTodayView: View {
             guard let p else { return }
             arrival.place = nil
             editingTaste = false
-            who = nil
             switch p {
             case .title(let m): trip = .init(match: m, source: "arrival." + UUID().uuidString, corner: 12, points: Pad.size(115))
             case .search:
@@ -382,7 +372,6 @@ private struct ArrangeDiscovery: View {
 /// Search inside the same page: posters that fly to their page like everywhere here.
 private struct SearchPage: View {
     let open: (MediaMatch, String) -> Void
-    let person: (PersonPage.Visit) -> Void
     let play: (MediaMatch) -> Void
     let close: () -> Void
 
@@ -390,8 +379,6 @@ private struct SearchPage: View {
     @ObservedObject private var favorites = Favorites.shared
     @State private var query = ""
     @State private var found: [MediaMatch] = []
-    @State private var people: [Person.Hit] = []
-    @State private var named = false            // the words are someone's name
     @State private var loading = false
     @State private var searched = ""
     @State private var silent = false           // the net doesn't answer
@@ -413,10 +400,8 @@ private struct SearchPage: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 120)
-                        } else if !found.isEmpty || !people.isEmpty {
-                            if named { faces }
-                            if !found.isEmpty { grid("", found) }
-                            if !named { faces }
+                        } else if !found.isEmpty {
+                            grid("", found)
                         } else if searched == trimmed && !loading {
                             Text("לא מצאתי \"\(trimmed)\"")
                                 .foregroundStyle(.secondary)
@@ -436,7 +421,7 @@ private struct SearchPage: View {
             .scrollDismissesKeyboard(.immediately)
             .sharpScrollEdges()
             HStack(spacing: 10) {
-                BottomSearchField(prompt: "סרט, סדרה או שחקן", text: $query, focused: $focused, loading: loading) { focused = false }
+                BottomSearchField(prompt: "שם הסרט או הסדרה", text: $query, focused: $focused, loading: loading) { focused = false }
                 if !focused {
                     Button {
                         Haptics.click()
@@ -455,7 +440,7 @@ private struct SearchPage: View {
         .task(id: trimmed) {
             let q = trimmed
             silent = false
-            guard q.count >= 2 else { found = []; people = []; loading = false; return }
+            guard q.count >= 2 else { found = []; loading = false; return }
             loading = true
             try? await Task.sleep(nanoseconds: 160_000_000)
             guard !Task.isCancelled else { return }
@@ -472,25 +457,6 @@ private struct SearchPage: View {
             if let r { found = r }
             searched = q
             loading = false
-        }
-        .task(id: trimmed) {
-            // The people come on their own; the films don't wait for them.
-            let q = trimmed
-            guard q.count >= 3 else { people = []; return }
-            try? await Task.sleep(nanoseconds: 320_000_000)
-            guard !Task.isCancelled else { return }
-            let r = await Person.search(q)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { people = r.list; named = r.sure }
-        }
-    }
-
-    @ViewBuilder private var faces: some View {
-        if !people.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("אנשים").font(.title3.bold()).padding(.horizontal, 20)
-                PeopleRow(people: people) { focused = false; person($0) }
-            }
         }
     }
 
@@ -518,6 +484,20 @@ private struct SearchPage: View {
     /// In search a movie and a series can carry the same name.
     private func caption(_ m: MediaMatch) -> String {
         [m.type == "series" ? "סדרה" : "סרט", m.year].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// In the menu of a poster: not for me. It leaves the home page for good, here and on the other devices, and less like it is suggested.
+/// It is found again, and can be brought back, under "הטעם שלי" or in the search.
+struct LessKey: View {
+    let match: MediaMatch
+    @ObservedObject private var taste = Taste.shared
+    var body: some View {
+        let gone = taste.vote(for: match) == .disliked
+        Button {
+            Haptics.tick()
+            withAnimation(.easeInOut(duration: 0.3)) { taste.set(gone ? nil : .disliked, for: match) }
+        } label: { Label(gone ? "להחזיר להמלצות" : "פחות מתחבר", systemImage: gone ? "arrow.uturn.backward" : "hand.thumbsdown") }
     }
 }
 
@@ -559,7 +539,7 @@ private struct PosterTile: View {
     }
 
     var body: some View {
-        let saved = taste.vote(for: match) == .want
+        let vote = taste.vote(for: match), saved = vote == .want
         Button(action: open) {
             VStack(alignment: .leading, spacing: 6) {
                 Color(white: 0.13)
@@ -574,6 +554,7 @@ private struct PosterTile: View {
                 }
             }
             .frame(width: width)
+            .opacity(vote == .disliked ? 0.35 : 1)          // where it stays, as in the search
         }
         .buttonStyle(TileStyle())
         .contextMenu {
@@ -582,6 +563,7 @@ private struct PosterTile: View {
                 Label(saved ? "הסרה מהרשימה" : "שמירה לרשימה", systemImage: "bookmark")
             }
             Button(action: open) { Label("תקציר וטריילר", systemImage: "info.circle") }
+            LessKey(match: match)
             if let drop { Button(role: .destructive) { withAnimation { drop() } } label: { Label("הסרה מכאן", systemImage: "trash") } }
         }
     }
@@ -883,9 +865,11 @@ private struct DiscoverView: View {
     private var home: Bool { filter == .all }
     @State private var own: WatchFilter?            // what was chosen on this page itself
     /// The turning row: today's ten, or the ten leaders of the chosen category.
-    private var leaders: [Candidate] { home ? hot : Array(list.prefix(10)) }
+    private var leaders: [Candidate] { home ? hot.filter(stays) : Array(list.prefix(10)) }
+    /// What was sent away isn't drawn again, also before the lists are asked for anew.
+    private func stays(_ c: Candidate) -> Bool { taste.vote(for: c.match) != .disliked }
     private var grid: [Candidate] {
-        if home { return list }
+        if home { return list.filter(stays) }
         let shelf = Set(boxShelf.map(\.id) + ownRails.flatMap { $0.items.map(\.id) })
         return list.dropFirst(10).filter { !shelf.contains($0.id) }
     }
@@ -980,6 +964,11 @@ private struct DiscoverView: View {
     }
 
     private func leadersOfToday() async {
+        let here = taste.hotAtHand(kind)
+        if hot.isEmpty, !here.isEmpty {
+            hot = here
+            if home { front = here.first?.id }
+        }
         var h = await taste.hot(kind), wait = 1.0
         while h.isEmpty, !Task.isCancelled {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
@@ -1119,7 +1108,8 @@ private struct DiscoverView: View {
     }
 
     private struct Row: Identifiable {
-        let id: String, shelf: String, title: String, logo: URL?, items: [MediaMatch]
+        let id: String, shelf: String, title: String, logo: URL?
+        var items: [MediaMatch]
         var places: [String: Int] = [:]
         var lines: [String: String] = [:]       // under a wide picture, or the date of what is coming
     }
@@ -1144,7 +1134,9 @@ private struct DiscoverView: View {
         let again = taste.again(kind)
         if again.count >= 4 { out.append(Row(id: "again" + kind.rawValue, shelf: "again", title: "לצפות שוב", logo: nil, items: again)) }
         func place(_ r: Row) -> Int { order.firstIndex(of: r.shelf) ?? 99 }
-        return out.filter { !off.contains($0.shelf) }.enumerated()
+        let no = Set(taste.entries.filter { $0.vote == .disliked }.map(\.id))
+        for i in out.indices { out[i].items.removeAll { no.contains($0.id) } }
+        return out.filter { !off.contains($0.shelf) && !$0.items.isEmpty }.enumerated()
             .sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
     }
 
@@ -1249,6 +1241,7 @@ private struct Showcase: View {
                 .spot("show" + c.id)
         }
         .buttonStyle(TileStyle())
+        .contextMenu { LessKey(match: c.match) }
         .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
         .background(alignment: .bottomLeading) {
             // A little of it is behind its own poster; the rest fits before the next one.

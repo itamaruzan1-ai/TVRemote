@@ -81,7 +81,7 @@ struct TitleLogo: View {
     private static func load(_ path: String) async -> UIImage? {
         if let i = drawn.object(forKey: path as NSString) { return i }
         guard let url = URL(string: "https://image.tmdb.org/t/p/original\(path)"),
-              let (d, _) = try? await URLSession.shared.data(from: url), let full = UIImage(data: d), full.size.width > 0 else { return nil }
+              let a = await Net.shared.get(URLRequest(url: url)), a.code == 200, let full = UIImage(data: a.data), full.size.width > 0 else { return nil }
         // As sharp as the largest place needs, not more.
         let k = min(1, 900 / max(full.size.width, full.size.height))
         let raw = k < 1 ? await full.byPreparingThumbnail(ofSize: CGSize(width: full.size.width * k, height: full.size.height * k)) ?? full : full

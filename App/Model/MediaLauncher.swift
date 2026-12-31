@@ -130,9 +130,8 @@ enum MediaLauncher {
         comps.queryItems = items
         var r = URLRequest(url: comps.url!, timeoutInterval: 10)
         if bearer { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        guard let (data, resp) = try? await URLSession.shared.data(for: r),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let a = await Net.shared.get(r), a.code == 200,
+              let j = try? JSONSerialization.jsonObject(with: a.data) as? [String: Any],
               let results = j["results"] as? [[String: Any]] else { return nil }
         return results.compactMap { o in
             let mt = o["media_type"] as? String

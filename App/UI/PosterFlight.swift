@@ -12,14 +12,7 @@ final class Pictures: @unchecked Sendable {
     private var coming: [URL: Task<UIImage?, Never>] = [:]
     private static let most = 230 << 20
 
-    /// A connection that died while the app was away is given up soon.
-    private let net: URLSession = {
-        let c = URLSessionConfiguration.default
-        c.urlCache = nil
-        c.timeoutIntervalForRequest = 12
-        c.httpMaximumConnectionsPerHost = 10
-        return URLSession(configuration: c)
-    }()
+    private let gate = PictureGate()
     /// A few that are always there, from the first moment: the icons of the services.
     private var kept: [String: UIImage] = [:]
     private let folder = URL.applicationSupportDirectory.appendingPathComponent("icons", isDirectory: true)
@@ -52,7 +45,8 @@ final class Pictures: @unchecked Sendable {
 
     @MainActor func keep(_ urls: [URL]) async {
         for u in urls where kept[Self.name(u)] == nil {
-            guard let (d, r) = try? await net.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, let i = UIImage(data: d) else { continue }
+            guard let a = await Net.shared.get(URLRequest(url: u)), a.code == 200, let i = UIImage(data: a.data) else { continue }
+            let d = a.data
             kept[Self.name(u)] = i
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? d.write(to: folder.appendingPathComponent(Self.name(u)))
@@ -91,13 +85,14 @@ final class Pictures: @unchecked Sendable {
     }
 
     @discardableResult
-    func load(_ url: URL) async -> UIImage? {
+    func load(_ url: URL, ahead: Bool = false) async -> UIImage? {
         if let i = ready(url) { return i }
+        if !ahead { gate.hurry(url) }
         // Whoever asks for the same one waits for the same one.
         let job = lock.withLock {
             if let c = coming[url] { return c }
             let t = Task.detached(priority: .userInitiated) { [self] in
-                let i = await fetch(url)
+                let i = await fetch(url, ahead)
                 if let i { put(i, url) }
                 lock.withLock { coming[url] = nil }
                 return i
@@ -107,11 +102,14 @@ final class Pictures: @unchecked Sendable {
         }
         return await job.value
     }
-    private func fetch(_ url: URL) async -> UIImage? {
+    private func fetch(_ url: URL, _ ahead: Bool) async -> UIImage? {
         let f = file(url)
         if let d = try? Data(contentsOf: f), let raw = UIImage(data: d) { return await raw.byPreparingForDisplay() ?? raw }
-        guard let (d, r) = try? await net.data(from: url), (r as? HTTPURLResponse)?.statusCode ?? 200 == 200, let raw = UIImage(data: d) else { return nil }
-        try? d.write(to: f, options: .atomic)
+        await gate.enter(url, ahead: ahead)
+        let a = await Net.shared.get(URLRequest(url: url))
+        gate.leave()
+        guard let a, a.code == 200, let raw = UIImage(data: a.data) else { return nil }
+        try? a.data.write(to: f, options: .atomic)
         return await raw.byPreparingForDisplay() ?? raw
     }
 
@@ -122,8 +120,8 @@ final class Pictures: @unchecked Sendable {
         Task.detached(priority: .utility) { [self] in
             await withTaskGroup(of: Void.self) { g in
                 var rest = urls[...]
-                for _ in 0..<4 { if let u = rest.popFirst() { g.addTask { await self.load(u) } } }
-                while await g.next() != nil { if let u = rest.popFirst() { g.addTask { await self.load(u) } } }
+                for _ in 0..<4 { if let u = rest.popFirst() { g.addTask { await self.load(u, ahead: true) } } }
+                while await g.next() != nil { if let u = rest.popFirst() { g.addTask { await self.load(u, ahead: true) } } }
             }
         }
     }

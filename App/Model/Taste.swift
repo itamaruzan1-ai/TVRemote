@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// A movie or series from a TMDB list, with what is needed to rank it.
-struct Candidate: Identifiable, Hashable {
+struct Candidate: Identifiable, Hashable, Codable {
     var id: String { match.id }
     let match: MediaMatch
     let genres: [Int]
@@ -304,11 +304,11 @@ final class Taste: ObservableObject {
         var date: Date
     }
 
-    struct Rail: Identifiable {
+    struct Rail: Identifiable, Codable {
         let id: String
         let title: String
         var logo: URL?
-        let items: [Candidate]
+        var items: [Candidate]
         var badge: String?       // a channel: its number, where the logo doesn't come
         var shelf = ""          // its place in Shelves
         var ranked = false      // the first ten carry their numbers
@@ -340,7 +340,19 @@ final class Taste: ObservableObject {
         entries.removeAll { $0.id == m.id }
         if let vote { entries.append(Entry(match: m, vote: vote, date: Date())) }
         ledger.note(m, on: vote != nil)
+        if vote == .disliked { takeAway(m.id) }
         saveVotes()
+    }
+    /// Off every shelf at once, without gathering them anew.
+    private func takeAway(_ id: String) {
+        for i in rails.indices where rails[i].items.contains(where: { $0.id == id }) { rails[i].items.removeAll { $0.id == id } }
+        for k in WatchKind.allCases {
+            if var r = railsKept[k] {
+                for i in r.rails.indices { r.rails[i].items.removeAll { $0.id == id } }
+                railsKept[k] = r
+            }
+            hotKept[k]?.items.removeAll { $0.id == id }
+        }
     }
     private func saveVotes() {
         stamp += 1
@@ -968,6 +980,32 @@ final class Taste: ObservableObject {
     @Published private(set) var loadingPersonal = false
     private var stampNow: String { "\(stamp + Watched.shared.changes)|" + Shelves.stamp + "|" + TopCharts.key }
     private var railsKept: [WatchKind: (date: Date, stamp: String, rails: [Rail])] = [:]
+
+    // MARK: the page as it was
+
+    /// The last page is kept on the phone, so the next start shows it at once and asks the net behind it.
+    private struct Page: Codable { var date: Date, order: String, rails: [Rail], hotDate: Date, hot: [Candidate] }
+    private var opened: Set<WatchKind> = []
+    private static func pageFile(_ k: WatchKind) -> URL { URL.cachesDirectory.appendingPathComponent("home-\(k.rawValue).json") }
+    private func openPage(_ kind: WatchKind) {
+        guard opened.insert(kind).inserted, let d = try? Data(contentsOf: Self.pageFile(kind)), let p = try? JSONDecoder().decode(Page.self, from: d) else { return }
+        let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
+        let shelves = p.rails.map { r in var r = r; r.items.removeAll { no.contains($0.id) }; return r }
+        for c in shelves.flatMap(\.items) + p.hot { Backdrops.shared.note(c.id, c.backdrop) }
+        if railsKept[kind] == nil, !shelves.isEmpty {
+            // Of the last hours and in the same order: nothing has to be asked at all.
+            railsKept[kind] = (p.date, p.order == Shelves.stamp && Date().timeIntervalSince(p.date) < 3 * 3600 ? stampNow : "", shelves)
+            shown[kind] = Set(shelves.flatMap { $0.items.map(\.id) })
+        }
+        if hotKept[kind] == nil, !p.hot.isEmpty { hotKept[kind] = (p.hotDate, p.hot.filter { !no.contains($0.id) }) }
+    }
+    private func keepPage(_ kind: WatchKind) {
+        guard let r = railsKept[kind], !r.rails.isEmpty else { return }
+        let h = hotKept[kind], page = Page(date: r.date, order: Shelves.stamp, rails: r.rails, hotDate: h?.date ?? .distantPast, hot: h?.items ?? [])
+        Task.detached(priority: .background) { if let d = try? JSONEncoder().encode(page) { try? d.write(to: Self.pageFile(kind), options: .atomic) } }
+    }
+    /// The leaders that are here already, however old.
+    func hotAtHand(_ kind: WatchKind) -> [Candidate] { openPage(kind); return hotKept[kind]?.items ?? [] }
     private var railsRun = 0
     /// What the page already shows, so that "more to discover" really is more.
     private var shown: [WatchKind: Set<String>] = [:]
@@ -984,6 +1022,7 @@ final class Taste: ObservableObject {
         railsRun += 1
         let run = railsRun
         loadingPersonal = false
+        openPage(kind)
         if let k = railsKept[kind] {
             rails = Self.arranged(k.rails)          // a new order shows at once; the lists catch up
             if k.stamp == stampNow, Date().timeIntervalSince(k.date) < 6 * 3600 { return }
@@ -1051,37 +1090,55 @@ final class Taste: ObservableObject {
         let all = plans.compactMap { $0 }.filter { !off.contains(shelf($0.id)) }.enumerated()
             .sorted { (place($0.element.id), $0.offset) < (place($1.element.id), $1.offset) }.map(\.element)
 
-        var got: [String: [Candidate]] = [:], charts: [String: [Candidate]] = [:], hots: [String: [Candidate]] = [:]
+        var got: [String: [Candidate]] = [:], charts: [String: [Candidate]] = [:], hots: [String: [Candidate]] = [:], cut = false, asked = 0
         await withTaskGroup(of: (String, Int, [Candidate]).self) { group in
             for plan in all {
                 let (id, query) = (plan.id, plan.query)
                 if id == "top10" {
+                    asked += 1
                     group.addTask { (id, 1, await Self.netflixIsrael(kind)) }
                     continue
                 }
                 if id == "buzz" {
+                    asked += 1
                     group.addTask { (id, 1, await Self.lookedUp()) }
                     continue
                 }
                 if id == "soon" && kind == .movie {
+                    asked += 1
                     group.addTask { (id, 1, await Self.soonAtHome()) }
                     continue
                 }
                 if id == "he" {
+                    asked += 1
                     group.addTask { (id, 1, await Self.israeli(kind, page: 1)) }
                     continue
                 }
+                asked += 2
                 for page in 1...2 { group.addTask { (id, page, await Self.discover(k, query, page: page)) } }
                 if id != "netflix", Self.ownNetworks[id] != nil { 
                     let offer = query.components(separatedBy: "&sort_by").first ?? query
+                    asked += 1
                     group.addTask {
                         let ten = await Self.official(id, kind)
                         return ten.count >= 5 ? (id, 0, ten) : (id, 3, await Self.hotNow(id, offer, kind))
                     }
                 }
             }
-            var pages: [String: [Int: [Candidate]]] = [:]
-            for await (id, page, items) in group { pages[id, default: [:]][page] = items }
+            // One slow answer doesn't hold the whole page.
+            group.addTask { try? await Task.sleep(nanoseconds: 7_000_000_000); return ("late", -1, []) }
+            var pages: [String: [Int: [Candidate]]] = [:], left = 0
+            for await (id, page, items) in group {
+                if id == "late" {
+                    guard pages.values.filter({ !($0[1] ?? []).isEmpty }).count >= 6 else { continue }
+                    cut = true
+                    group.cancelAll()
+                    break
+                }
+                pages[id, default: [:]][page] = items
+                left += 1
+                if left == asked { group.cancelAll(); break }
+            }
             charts = pages.compactMapValues { $0[0] }
             hots = pages.compactMapValues { $0[3] }
             for (id, byPage) in pages { got[id] = (byPage[1] ?? []) + (byPage[2] ?? []) }
@@ -1122,7 +1179,8 @@ final class Taste: ObservableObject {
             return Rail(id: kind.rawValue + id, title: title, logo: logo, items: Array(left), shelf: shelf(id))
         }
         let common = all.compactMap { rail($0.id, $0.title, $0.logo, got[$0.id] ?? []) }
-        guard run == railsRun, !common.isEmpty else { return }
+        guard run == railsRun else { return }
+        if common.isEmpty { return again(kind, run) }          // no net yet
         shown[kind] = used
         let learned = lessons.filter { $0.0.type == kind.rawValue && $0.0.tmdb != nil }
         let personal = learned.contains { $0.1 > 0.2 } && !(off.contains("you") && off.contains("like"))
@@ -1141,11 +1199,23 @@ final class Taste: ObservableObject {
             }
         }
         let out = Self.arranged(own + common)
-        railsKept[kind] = (Date(), now, out)
+        if cut, let old = railsKept[kind], old.rails.count > out.count { return again(kind, run) }       // the page that is here has more
+        railsKept[kind] = (cut ? .distantPast : Date(), now, out)
+        keepPage(kind)
+        if cut { again(kind, run) }
         guard run == railsRun else { return }
         shown[kind] = used
         rails = out
         loadingPersonal = false
+    }
+
+    /// What didn't come in time is asked for again, quietly.
+    private func again(_ kind: WatchKind, _ run: Int) {
+        loadingPersonal = false
+        Task {
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if run == railsRun { await loadRails(kind) }
+        }
     }
 
     private var hotKept: [WatchKind: (date: Date, items: [Candidate])] = [:]
@@ -1186,8 +1256,9 @@ final class Taste: ObservableObject {
             let seen = Set(all.map(\.id))
             all += await Self.list("/trending/\(kind.tmdb)/day?page=2", kind: kind.tmdb).filter { !seen.contains($0.id) }
         }
-        let list = Array(all.prefix(10))
-        if !list.isEmpty { hotKept[kind] = (Date(), list) }
+        let no = Set(entries.filter { $0.vote == .disliked }.map(\.id))
+        let list = Array(all.filter { !no.contains($0.id) }.prefix(10))
+        if !list.isEmpty { hotKept[kind] = (Date(), list); keepPage(kind) }
         return list
     }
 

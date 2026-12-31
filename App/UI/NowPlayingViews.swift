@@ -311,6 +311,8 @@ struct Poster: View {
     /// How wide it is shown. The picture is fetched sharp enough for that on this screen, whatever size the address names.
     var points: CGFloat = 0
 
+    var bare = false                // nothing but a dark place until the picture is here
+
     @State private var loaded: (url: URL, image: UIImage)?
 
     private static let sizes = [185, 342, 500, 780]
@@ -338,16 +340,20 @@ struct Poster: View {
         if let n = needed {
             for s in Self.sizes where s > n { if let i = Pictures.shared.ready(sized(s)) { return i } }
         }
-        return loaded?.image            // the previous one stays until the new one is here
+        if let l = loaded { return l.image }            // the previous one stays until the new one is here
+        // The same one, less sharp, is better than an empty place.
+        guard let url, url.absoluteString.contains("image.tmdb.org/t/p/w") else { return nil }
+        for s in [780, 500, 342, 300, 185] { if let i = Pictures.shared.ready(sized(s)) { return i } }
+        return nil
     }
 
     var body: some View {
         ZStack {
             if let ready {
-                Image(uiImage: ready).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
+                Image(uiImage: ready).resizable().aspectRatio(contentMode: .fill).contentTransition(.opacity).transition(.opacity)
             } else {
                 Color(white: 0.15)
-                Image(systemName: "film").foregroundStyle(.white.opacity(0.3))
+                if !bare { Image(systemName: "film").foregroundStyle(.white.opacity(0.3)) }
             }
         }
         .task(id: sharp) {

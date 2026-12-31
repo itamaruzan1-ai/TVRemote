@@ -21,6 +21,14 @@ struct Candidate: Identifiable, Hashable {
     static func == (a: Candidate, b: Candidate) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
 
+    /// Suggested here at all? Not what nobody gave a name that can be read here (it stands in Chinese or Japanese letters), and not what is
+    /// watched only in China. The search still finds them.
+    var close: Bool {
+        if isIsraeli || HebrewText.isHebrew(match.title) { return true }
+        if match.title.range(of: #"[\p{L}&&[^\p{Hebrew}\p{Latin}]]"#, options: .regularExpression) != nil { return false }
+        return !["zh", "cn"].contains(language) || votes >= 500
+    }
+
     init?(_ d: [String: Any], kind: String? = nil) {
         let k = kind ?? (d["media_type"] as? String) ?? ""
         guard k == "movie" || k == "tv", let tmdb = d["id"] as? Int,
@@ -398,7 +406,7 @@ final class Taste: ObservableObject {
 
     nonisolated private static func list(_ path: String, kind: String? = nil) async -> [Candidate] {
         let j = await TMDB.get(path + (path.contains("?") ? "&" : "?") + "language=he-IL")
-        return (j?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind) }
+        return (j?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind) }.filter(\.close)
     }
 
     nonisolated static func discover(_ kind: String, _ query: String, page: Int = 1) async -> [Candidate] {
@@ -1148,7 +1156,12 @@ final class Taste: ObservableObject {
     /// What the world watches today, in order.
     func hot(_ kind: WatchKind) async -> [Candidate] {
         if let k = hotKept[kind], Date().timeIntervalSince(k.date) < 3 * 3600 { return k.items }
-        let list = Array(await Self.list("/trending/\(kind.tmdb)/day", kind: kind.tmdb).prefix(10))
+        var all = await Self.list("/trending/\(kind.tmdb)/day", kind: kind.tmdb)
+        if !all.isEmpty, all.count < 10 {
+            let seen = Set(all.map(\.id))
+            all += await Self.list("/trending/\(kind.tmdb)/day?page=2", kind: kind.tmdb).filter { !seen.contains($0.id) }
+        }
+        let list = Array(all.prefix(10))
         if !list.isEmpty { hotKept[kind] = (Date(), list) }
         return list
     }

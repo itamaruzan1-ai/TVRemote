@@ -757,7 +757,7 @@ struct TitlePage: View {
                   let u = URL(string: "https://image.tmdb.org/t/p/w185\(face)") else { return nil }
             return Star(id: id, name: name, face: u, part: Self.part(a["character"] as? String))
         }
-        func titles(_ v: Any?) -> [MediaMatch] { ((v as? [String: Any])?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind)?.match } }
+        func titles(_ v: Any?) -> [MediaMatch] { ((v as? [String: Any])?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind) }.filter(\.close).map(\.match) }
         var near = titles(d["recommendations"])
         if near.count < 6 { near += titles(await TMDB.get(path + "/similar?language=he-IL")) }
         var met = Set([match.id])

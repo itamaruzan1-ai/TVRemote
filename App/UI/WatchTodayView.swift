@@ -360,6 +360,7 @@ private struct SearchPage: View {
     @State private var found: [MediaMatch] = []
     @State private var loading = false
     @State private var searched = ""
+    @State private var silent = false           // the net doesn't answer
     @FocusState private var focused: Bool
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -370,7 +371,15 @@ private struct SearchPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if trimmed.count >= 2 {
-                        if !found.isEmpty {
+                        if silent {
+                            VStack(spacing: 10) {
+                                Image(systemName: "wifi.exclamationmark").font(.system(size: 34, weight: .light))
+                                Text("אין חיבור לאינטרנט. מנסה שוב…")
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 120)
+                        } else if !found.isEmpty {
                             grid("", found)
                         } else if searched == trimmed && !loading {
                             Text("לא מצאתי \"\(trimmed)\"")
@@ -409,12 +418,21 @@ private struct SearchPage: View {
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { focused = true } }
         .task(id: trimmed) {
             let q = trimmed
+            silent = false
             guard q.count >= 2 else { found = []; loading = false; return }
             loading = true
             try? await Task.sleep(nanoseconds: 160_000_000)
             guard !Task.isCancelled else { return }
-            let r = await MediaLauncher.liveSearch(q)
+            var r = await MediaLauncher.liveSearch(q)
+            // No answer is not "nothing found": it is asked again until the net is back.
+            while r == nil, !Task.isCancelled {
+                silent = true
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard !Task.isCancelled else { return }
+                r = await MediaLauncher.liveSearch(q)
+            }
             guard !Task.isCancelled else { return }
+            silent = false
             if let r { found = r }
             searched = q
             loading = false
@@ -1133,7 +1151,7 @@ private struct Showcase: View {
         }
         // The one that stands in front is the one that will be opened.
         .task(id: now?.id) { if let id = now?.id, let u = Backdrops.shared.url(id) { await Pictures.shared.load(u) } }
-        .sensoryFeedback(.selection, trigger: front) { old, new in old != nil && new != nil }
+        .onChange(of: front) { old, new in if old != nil, new != nil { Haptics.tick() } }
         .task(id: items.map(\.id)) { await Novelty.shared.look(items.map(\.match)) }
     }
 

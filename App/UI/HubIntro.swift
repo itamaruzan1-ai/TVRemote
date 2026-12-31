@@ -231,7 +231,7 @@ private struct DrawnHubIntro: View {
         .onTapGesture { finish() }
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
-        .sensoryFeedback(.impact(weight: .light), trigger: beat)
+        .onChange(of: beat) { _, _ in Haptics.tap() }
         .task(id: still) {
             guard !finished else { return }
             image = HubMarks.shared.images[hub.id]

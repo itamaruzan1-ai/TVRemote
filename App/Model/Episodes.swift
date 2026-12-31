@@ -83,9 +83,12 @@ enum Episodes {
         }
     }
 
+    /// Without "פרק 1" in it, alone or before the name itself: the number is always written beside it anyway.
     private static func realName(_ s: String?) -> String? {
-        guard let s, !s.isEmpty, s.range(of: #"^(פרק|Episode)\s*\d+$"#, options: .regularExpression) == nil else { return nil }
-        return s
+        guard let s else { return nil }
+        let own = s.replacingOccurrences(of: #"^\s*(עונה\s*\d+\s*[-–—:,.|·]?\s*)?(פרק|Episode)\s*\d+\s*([-–—:,.|·]+\s*|$)"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+        return own.isEmpty ? nil : own
     }
 
     // MARK: the last one watched

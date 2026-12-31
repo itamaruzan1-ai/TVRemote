@@ -81,6 +81,8 @@ enum Haptics {
     static func strong() { if on { heavy.impactOccurred() } }
     static func pop(_ strength: Double) { if on { soft.impactOccurred(intensity: strength) } }
     static func click() { if on { rigid.impactOccurred(intensity: 0.7) } }
+    static func liked() { if on { heavy.impactOccurred() } }
+    static func saved() { if on { light.impactOccurred() } }
 }
 
 /// A press-aware button: fires on release, can auto-repeat while held,

@@ -567,7 +567,7 @@ struct TitlePage: View {
     private func vote(_ symbol: String, _ v: Taste.Vote, _ color: Color, _ name: String) -> some View {
         let on = taste.vote(for: match) == v
         return Button {
-            Haptics.tick()
+            if on { Haptics.tick() } else if v == .liked { Haptics.liked() } else if v == .want { Haptics.saved() } else { Haptics.click() }
             withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { taste.set(on ? nil : v, for: match) }
         } label: {
             Image(systemName: symbol)

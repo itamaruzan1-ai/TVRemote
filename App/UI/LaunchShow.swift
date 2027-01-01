@@ -552,7 +552,7 @@ private enum KernelArt {
     /// The usual size, and the one for kernels that come close; both around the point they are drawn at.
     static let small = CGRect(x: -20, y: -20, width: 40, height: 40)
     static let large = CGRect(x: -80, y: -80, width: 160, height: 160)
-    static let count = 4
+    static let count = 16
 
     static let largeImages: [UIImage] = (1...count).map { UIImage(named: "kernel\($0).png") ?? UIImage() }
     static let images: [UIImage] = largeImages.map { big in

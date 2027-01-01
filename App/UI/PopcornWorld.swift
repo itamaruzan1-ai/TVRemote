@@ -146,7 +146,7 @@ final class PopcornWorld {
         // Fast enough to clear the handle by the time it is back at the edge.
         let vx = side * (wide * 0.56 - abs(x - (left + right) / 2)) / (2 * up / g) * Double.random(in: 1.02...1.4)
         kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
-                              angle: Double.random(in: 0...(2 * .pi)), spin: side * Double.random(in: 3...9), kind: Int.random(in: 0..<4), front: false))
+                              angle: Double.random(in: 0...(2 * .pi)), spin: side * Double.random(in: 3...9), kind: Int.random(in: 0..<16), front: false))
         popped += 1
     }
 
@@ -169,7 +169,7 @@ final class PopcornWorld {
         let vx = front ? side * Double.random(in: 85...160) : pot ? side * far / air : spread / air
         let x = front ? middle + side * Double.random(in: -45...15) : middle + Double.random(in: -45...45)
         kernels.append(Kernel(x: x, y: y, px: x, py: y, vx: vx, vy: -up, radius: 11.5 * scale, scale: scale,
-                              angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 4, front: front))
+                              angle: Double.random(in: 0...(2 * .pi)), spin: Double.random(in: -8...8), kind: kernels.count % 16, front: front))
         popped += 1
     }
 

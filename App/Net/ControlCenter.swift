@@ -18,7 +18,8 @@ enum ControlBridge {
             NowPlaying.shared.setPlaying(a == .play, remote: r)
             NowPlayingCenter.shared.update(NowPlaying.shared.item)
         case .rewind, .forward:
-            r.press(a == .rewind ? .rewind : .fastForward)
+            let song = NowPlaying.shared.item?.isMusic == true
+            r.press(a == .rewind ? (song ? .previous : .rewind) : (song ? .next : .fastForward))
             await NowPlaying.shared.refreshSoon(remote: r)
         case .volUp: r.press(.volUp)
         case .volDown: r.press(.volDown)
@@ -183,7 +184,7 @@ final class NowPlayingCenter {
             info[MPMediaItemPropertyPlaybackDuration] = position.duration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position.current
         }
-        MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled = position != nil
+        MPRemoteCommandCenter.shared().changePlaybackPositionCommand.isEnabled = position != nil && !item.isMusic
         if let a = artwork, artworkKey == item.key { info[MPMediaItemPropertyArtwork] = a }
         center.nowPlayingInfo = info
         center.playbackState = playing ? .playing : .paused

@@ -456,7 +456,7 @@ struct RemoteView: View {
 
     private func friendlyName(_ pkg: String) -> String {
         if let s = store.shortcut(forPackage: pkg) { return s.name }
-        let known = [MediaLauncher.popcorn: "פופקורן", "com.nuvio.tv": "Nuvio", "com.nuvio.app": "Nuvio",
+        let known = [MediaLauncher.popcorn: "פופקורן", "com.ozan.lyricstv": "מתנגן", "com.nuvio.tv": "Nuvio", "com.nuvio.app": "Nuvio",
                      "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
                      "com.google.android.tvlauncher": "מסך הבית", "com.google.android.apps.tv.launcherx": "מסך הבית",
                      "com.android.tv.settings": "הגדרות", "com.teamsmart.videomanager.tv": "SmartTube"]

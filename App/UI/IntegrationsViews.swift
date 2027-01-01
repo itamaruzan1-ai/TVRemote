@@ -14,7 +14,7 @@ struct NowPlayingSettings: View {
             Section {
                 Toggle("הצג \"מתנגן עכשיו\"", isOn: $store.nowPlaying)
             } footer: {
-                Text("מציג למעלה את מה שמתנגן ב-Nuvio. ⓘ מופיע כשיש תקציר.")
+                Text("מציג למעלה את מה שמתנגן בטלוויזיה, גם שירים מ„מתנגן”. ⓘ מופיע כשיש תקציר. Netflix לא אומרת מה מתנגן בה, אז שם לוחצים על הכרטיס ובוחרים.")
             }
 
             Section {

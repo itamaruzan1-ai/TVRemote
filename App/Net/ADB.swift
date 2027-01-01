@@ -342,6 +342,21 @@ final class ADB: ObservableObject {
         return out.contains("Starting") && !out.contains("Error")
     }
 
+    /// Everything on the TV that can be opened, also what came with it.
+    func openable(host h: String) async -> [String]? {
+        let q = "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category."
+        guard let out = await shell("\(q)LEANBACK_LAUNCHER 2>/dev/null; \(q)LAUNCHER 2>/dev/null; pm list packages -3", host: h, timeout: 15) else { return nil }
+        var seen = Set<String>(), list: [String] = [], rest: [String] = []
+        for raw in out.split(separator: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if l.hasPrefix("package:") { rest.append(String(l.dropFirst(8))); continue }
+            guard let slash = l.firstIndex(of: "/"), !l.contains(" ") else { continue }
+            let p = String(l[..<slash])
+            if p.contains("."), seen.insert(p).inserted { list.append(p) }
+        }
+        return list.isEmpty ? rest : list          // an old system that doesn't know the question
+    }
+
     func installedPackages(host h: String) async -> [String] {
         guard let out = await shell("pm list packages -3", host: h) else { return [] }
         return out.split(separator: "\n")
@@ -421,6 +436,7 @@ final class ADB: ObservableObject {
         var playing = false
         var ended = false
         var position: Double?
+        var silent: MediaInfo?
         for raw in out.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("package=") {
@@ -446,7 +462,17 @@ final class ADB: ObservableObject {
                 var t = String(line[r.upperBound...])
                 if let comma = t.range(of: ", ") { t = String(t[..<comma.lowerBound]) }
                 t = t.trimmingCharacters(in: .whitespaces)
+                if t.isEmpty || t == "null", !ended, silent == nil, let p = currentPkg, p == pkg, let name = PlayingApps.nameless[p] {
+                    silent = MediaInfo(title: name, playing: playing, package: p, position: position, nameless: true)
+                }
                 guard !t.isEmpty, t != "null", !ended else { continue }
+                if let p = currentPkg, PlayingApps.music[p] != nil {
+                    let whole = String(line[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    let song = MediaInfo(title: whole, playing: playing, package: p, position: position, song: true)
+                    if p == pkg { return (true, song) }
+                    if fallback == nil { fallback = song }
+                    continue
+                }
                 let ep = parseEpisodeTag(line)
                 var info = MediaInfo(title: t, season: ep?.0, episode: ep?.1, playing: playing,
                                      package: currentPkg, position: position)
@@ -459,7 +485,7 @@ final class ADB: ObservableObject {
                 if fallback == nil { fallback = info }
             }
         }
-        return (true, pkg == nil ? fallback : nil)
+        return (true, pkg == nil ? fallback : silent)
     }
 }
 
@@ -560,6 +586,16 @@ struct MediaInfo {
     var position: Double?        // seconds
     var tmdb: Int?               // Popcorn says exactly which title it is
     var year: Int?
+    var song = false             // from an app that plays music: the title is "song, artist, album"
+    var nameless = false         // Netflix and its like say that something plays, never what
+}
+
+/// Apps whose session means something by itself.
+enum PlayingApps {
+    static let music = ["com.ozan.lyricstv": "מתנגן", "com.spotify.tv.android": "Spotify", "com.google.android.youtube.tvmusic": "YouTube Music"]
+    /// These tell the TV that they play, without a title.
+    static let nameless = ["com.netflix.ninja": "Netflix", "com.disney.disneyplus": "Disney+", "com.amazon.amazonvideo.livingroom": "Prime Video",
+                           "com.wbd.stream": "HBO Max", "com.hbo.hbonow": "HBO Max", "com.apple.atve.androidtv.appletv": "Apple TV"]
 }
 
 /// Finds "S13:E16" (what Nuvio sends), "S03E05", "עונה 3 פרק 5", "Season 3 Episode 5" or "3x05" in a text.

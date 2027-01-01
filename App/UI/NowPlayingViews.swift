@@ -16,6 +16,8 @@ struct NowPlayingBar: View {
     let item: NowPlayingItem
     @ObservedObject private var np = NowPlaying.shared
     @State private var showDetail = false
+    @State private var naming = false
+    @ObservedObject private var icons = PackageIcons.shared
     @State private var scrub: Scrub?
     @State private var spot = UUID()
 
@@ -28,7 +30,7 @@ struct NowPlayingBar: View {
                 }
                 .animation(.easeOut(duration: 0.15), value: scrub == nil)
             if let p = np.playback {
-                PlaybackStrip(playback: p, scrub: $scrub).transition(.opacity)
+                if item.isMusic { SongStrip(playback: p).transition(.opacity) } else { PlaybackStrip(playback: p, scrub: $scrub).transition(.opacity) }
             }
         }
         .glassKey(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -38,13 +40,25 @@ struct NowPlayingBar: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $naming) { WhatPlays() }
     }
 
+    @ViewBuilder private var picture: some View {
+        if item.posterURL == nil, let app = item.app, let i = icons.image(for: app) {
+            Image(uiImage: i).resizable().aspectRatio(contentMode: .fit).padding(item.isMusic ? 0 : 2)
+        } else if item.posterURL == nil, item.isMusic {
+            Color(white: 0.15).overlay { Image(systemName: "music.note").foregroundStyle(.white.opacity(0.4)) }
+        } else {
+            Poster(url: item.posterURL)
+        }
+    }
+    private var flat: Bool { item.isMusic || (item.posterURL == nil && item.app != nil) }
+
     private var strip: some View {
-        Button { showDetail = true } label: {
+        Button { if item.hasInfo { showDetail = true } else { naming = true } } label: {
             HStack(spacing: 12) {
-                Poster(url: item.posterURL)
-                    .frame(width: 48, height: 72)
+                picture
+                    .frame(width: flat ? 56 : 48, height: flat ? 56 : 72)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LandingSpot.set($0, by: spot) }
                     .onDisappear { LandingSpot.clear(by: spot) }
@@ -70,6 +84,11 @@ struct NowPlayingBar: View {
                         .font(.system(size: 18))
                         .foregroundStyle(.white.opacity(0.6))
                         .transition(.opacity)
+                } else if item.nameless || item.picked {
+                    Image(systemName: item.picked ? "pencil" : "magnifyingglass")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .transition(.opacity)
                 }
             }
             .padding(8)
@@ -80,7 +99,89 @@ struct NowPlayingBar: View {
             .animation(.easeInOut(duration: 0.3), value: item)
         }
         .buttonStyle(TileStyle())
-        .allowsHitTesting(item.hasInfo)
+        .allowsHitTesting(item.hasInfo || item.nameless || item.picked)
+    }
+}
+
+/// A song: where it is and how long it is. It is moved on the phone that plays it, so there is nothing to hold here.
+private struct SongStrip: View {
+    let playback: PlaybackPosition
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let at = playback.current
+            VStack(spacing: 5) {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule().fill(.white).frame(width: max(4, g.size.width * min(1, at / max(1, playback.duration))))
+                    }
+                }
+                .frame(height: 4)
+                HStack { Text(clock(at)); Spacer(); Text(clock(playback.duration)) }
+                    .font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.65))
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
+        .environment(\.layoutDirection, .leftToRight)          // as on every music player
+        .accessibilityElement(children: .combine)
+    }
+    private func clock(_ t: Double) -> String { String(format: "%d:%02d", Int(t) / 60, Int(t) % 60) }
+}
+
+/// Netflix doesn't tell the TV what it plays. Here the owner does.
+struct WhatPlays: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var found: [MediaMatch] = []
+    @State private var busy = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if busy, found.isEmpty { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+                ForEach(found) { m in
+                    Button {
+                        Haptics.click()
+                        Task { await NowPlaying.shared.name(m) }
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Poster(url: m.poster, points: 44).frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(m.title).font(.headline).foregroundStyle(.white)
+                                Text([m.type == "series" ? "סדרה" : "סרט", m.year].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                TextField("שם הסרט או הסדרה", text: $text)
+                    .focused($typing).submitLabel(.search).autocorrectionDisabled()
+                    .padding(.horizontal, 14).frame(height: 44)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.16)))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .navigationTitle("מה מתנגן?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("ביטול") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear { typing = true }
+        .task(id: text) {
+            let q = text.trimmingCharacters(in: .whitespaces)
+            guard q.count > 1 else { found = []; return }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            busy = true
+            let r = await MediaLauncher.search(q)
+            guard !Task.isCancelled else { return }
+            found = Array(r.filter { $0.tmdb != nil }.prefix(15))
+            busy = false
+        }
     }
 }
 

@@ -15,7 +15,7 @@ final class WidgetFeed {
 
     /// Called often, with whatever is known.
     func playing(_ item: NowPlayingItem?) {
-        guard let item else {
+        guard let item, !item.isMusic else {            // the widget is for films
             // Just opened: the TV wasn't asked yet, so what the widget says may still be right.
             guard seen || Date().timeIntervalSince(born) > 40 else { return }
             if let l = last { last = nil; Task { await leftOff(l.item, l.progress) } }

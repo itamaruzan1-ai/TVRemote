@@ -180,7 +180,7 @@ struct PowerCard: View {
             .buttonStyle(.plain)
             if choosing {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    if np.playback != nil { choice(np.item?.isTV == true ? "סוף הפרק" : "סוף הסרט", .end) }
+                    if np.playback != nil, np.item?.isMusic != true { choice(np.item?.isTV == true ? "סוף הפרק" : "סוף הסרט", .end) }
                     ForEach([15, 30, 45, 60, 90], id: \.self) { choice("\($0) דק׳", .minutes($0)) }
                 }
                 if sleep.at != nil {

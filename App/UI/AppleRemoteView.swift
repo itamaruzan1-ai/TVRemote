@@ -59,9 +59,9 @@ struct AppleRemoteView: View {
                                 .frame(width: 170 * k, height: 46 * k)
                         }
                         Spacer(minLength: 8)
-                        EpisodeKey(k: k, back: true, tap: { remote.press(.rewind) },
+                        EpisodeKey(k: k, back: true, tap: { remote.press(np.item?.isMusic == true ? .previous : .rewind) },
                                    hold: { Task { await np.previousEpisode(remote: remote) } })
-                        EpisodeKey(k: k, back: false, tap: { remote.press(.fastForward) },
+                        EpisodeKey(k: k, back: false, tap: { remote.press(np.item?.isMusic == true ? .next : .fastForward) },
                                    hold: { Task { await np.nextEpisode(remote: remote) } })
                     }
                     .padding(.horizontal, 14)

@@ -28,6 +28,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    link("פתיחת אפליקציה", "arrow.up.forward.app.fill", .purple) { OpenAppPage() }
                     link("ניקוי ותחזוקה", "sparkles", .teal) { MaintenanceView() }
                     link("אפליקציות ואחסון", "internaldrive.fill", .green) { AppsManagerView() }
                     link("חיבור ADB", "cable.connector", .brown) { ADBSettings() }

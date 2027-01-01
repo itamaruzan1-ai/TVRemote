@@ -18,6 +18,10 @@ struct NowPlayingItem: Equatable {
     var isTV = false
     var season: Int?
     var episode: Int?
+    var app: String?            // the app it plays in, where the app is all that is known, or for music
+    var isMusic = false
+    var nameless = false        // something plays, and the app doesn't say what
+    var picked = false          // the owner said what it is
 
     /// Is there something to read? For a series only a synopsis of the episode itself counts.
     var hasInfo: Bool { overview != nil && (!isTV || episode != nil) }
@@ -99,6 +103,7 @@ final class NowPlaying: ObservableObject {
         misses = 0
         quickMisses = 0
         lastKey = nil
+        shown = nil
         item = nil
         playback = nil
         isPlaying = false
@@ -134,6 +139,8 @@ final class NowPlaying: ObservableObject {
             return
         }
         quickMisses = 0
+        // The next song, or the next film: not in fifteen seconds, now.
+        if let s = shown, s != info.title { await refresh(remote: remote); return }
         let playing = settled(info.playing)
         if isPlaying != playing { isPlaying = playing }
         if let at = seekedAt, Date().timeIntervalSince(at) < 2.5 { return }      // the jump is on its way
@@ -145,6 +152,8 @@ final class NowPlaying: ObservableObject {
         p.date = Date()
         playback = p
     }
+
+    private var shown: String?           // what the TV said the last time, word for word
 
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
         guard let info, let pkg = info.package, let pos = info.position else { playback = nil; return }
@@ -237,8 +246,32 @@ final class NowPlaying: ObservableObject {
             info = await ADB.shared.mediaInfo(package: remote.currentApp, host: host)
             isPlaying = settled(info?.playing ?? false)
             await updatePlayback(info, host: host)
+            shown = info?.title
         } else {
             playback = nil
+        }
+
+        // Music, and the apps that only say that they play.
+        if let info, info.song || info.nameless {
+            let key = (info.song ? "song:" : "app:\(info.package ?? ""):") + info.title
+            // Browsing in Netflix looks like a pause. It counts from the moment that something really played.
+            if info.nameless, !info.playing, key != lastKey { clear(); return }
+            misses = 0
+            guard key != lastKey else { return }
+            lastKey = key
+            if info.song {
+                let parts = info.title.components(separatedBy: ", ")
+                item = NowPlayingItem(title: parts[0], subtitle: parts.count > 1 ? parts[1] : nil, key: key, app: info.package, isMusic: true)
+                Task {
+                    guard let s = await Songs.find(info.title), lastKey == key else { return }
+                    item?.title = s.title
+                    item?.subtitle = s.artist
+                    item?.posterURL = s.cover
+                }
+            } else {
+                item = NowPlayingItem(title: info.title, subtitle: "לחיצה לבחירת הסרט או הסדרה", key: key, app: info.package, nameless: true)
+            }
+            return
         }
 
         // 1) Trakt – Nuvio scrobbles there.
@@ -272,6 +305,19 @@ final class NowPlaying: ObservableObject {
         // Nothing is playing. Once may be the gap between episodes; leaving the app is final.
         misses += 1
         if misses >= 2 || AppLauncher.isHome(remote.currentApp) { clear() }
+    }
+
+    /// The owner says what plays in an app that keeps it to itself.
+    func name(_ m: MediaMatch) async {
+        guard let now = item, now.nameless || now.picked else { return }
+        let series = m.type == "series"
+        var new = await enrich(Watching(kind: series ? "episode" : "movie", title: m.title, year: m.year.flatMap { Int($0.prefix(4)) }, tmdb: m.tmdb, key: now.key))
+        guard item?.key == now.key else { return }
+        new.app = now.app
+        new.picked = true
+        item = new
+        translateOverview()
+        NowPlayingCenter.shared.update(new)
     }
 
     private var launched: (match: MediaMatch, date: Date)?
@@ -355,6 +401,7 @@ final class NowPlaying: ObservableObject {
 
     /// Nuvio has no key for it, so press its own button – always the one right of play/pause.
     func nextEpisode(remote: RemoteSession) async {
+        if item?.isMusic == true { remote.press(.next); await flashBanner("השיר הבא", back: false); return }
         guard let (s, e) = await currentEpisode(remote, back: false) else { return }
         nextBanner = .init(text: "עובר לפרק הבא…", back: false)
         var following: Episode?
@@ -389,6 +436,7 @@ final class NowPlaying: ObservableObject {
 
     /// Nuvio has no such button, so the episode is started by itself, as from the list of episodes.
     func previousEpisode(remote: RemoteSession) async {
+        if item?.isMusic == true { remote.press(.previous); await flashBanner("השיר הקודם", back: true); return }
         guard let (s, e) = await currentEpisode(remote, back: true) else { return }
         guard store.useADB, let id = item?.tmdbID else {
             await flashBanner("לא הצלחתי לזהות את הסדרה", back: true)
@@ -615,6 +663,31 @@ final class NowPlaying: ObservableObject {
             t = String(t[..<r.lowerBound])
         }
         return t.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// The cover of a song, and where its name ends: the TV writes song, artist and album in one line.
+enum Songs {
+    struct Song { var title: String; var artist: String; var cover: URL? }
+
+    static func find(_ line: String) async -> Song? {
+        func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let whole = plain(line)
+        for country in ["IL", "US"] {
+            var c = URLComponents(string: "https://itunes.apple.com/search")!
+            c.queryItems = [.init(name: "term", value: line.replacingOccurrences(of: ",", with: " ")), .init(name: "entity", value: "song"),
+                            .init(name: "limit", value: "15"), .init(name: "country", value: country)]
+            guard let u = c.url, let (d, _) = try? await URLSession.shared.data(for: URLRequest(url: u, timeoutInterval: 10)),
+                  let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let list = j["results"] as? [[String: Any]] else { continue }
+            let songs = list.compactMap { s -> Song? in
+                guard let t = s["trackName"] as? String, let a = s["artistName"] as? String else { return nil }
+                let art = (s["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100", with: "600x600")
+                return Song(title: t, artist: a, cover: art.flatMap { URL(string: $0) })
+            }
+            // It has to be this very song, by this very artist.
+            if let s = songs.first(where: { whole.hasPrefix(plain($0.title) + plain($0.artist)) }) { return s }
+        }
+        return nil
     }
 }
 

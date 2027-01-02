@@ -9,9 +9,15 @@ struct Trailer: Identifiable, Equatable {
     static func find(kind: String, id: Int) async -> Trailer? {
         guard let j = await TMDB.get("/\(kind)/\(id)/videos?language=he-IL&include_video_language=he,en,null"),
               let all = j["results"] as? [[String: Any]] else { return nil }
+        /// Marked as Hebrew, or its name says so: then the words are in the picture already.
+        func inHebrew(_ v: [String: Any]) -> Bool {
+            if (v["iso_639_1"] as? String) == "he" { return true }
+            let name = v["name"] as? String ?? ""
+            return name.contains("טריילר") || name.contains("מתורגם") || name.contains("תרגום")
+        }
         func score(_ v: [String: Any]) -> Int {
             var s = 0
-            if (v["iso_639_1"] as? String) == "he" { s += 100 }
+            if inHebrew(v) { s += 100 }
             switch v["type"] as? String {
             case "Trailer": s += 40
             case "Teaser": s += 20
@@ -22,7 +28,7 @@ struct Trailer: Identifiable, Equatable {
         }
         let playable = all.filter { ($0["site"] as? String) == "YouTube" && score($0) >= 20 }
         guard let best = playable.max(by: { score($0) < score($1) }), let key = best["key"] as? String else { return nil }
-        return Trailer(id: key, hebrew: (best["iso_639_1"] as? String) == "he")
+        return Trailer(id: key, hebrew: inHebrew(best))
     }
 }
 
@@ -36,7 +42,7 @@ struct TrailerSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             Text(title).font(.headline).lineLimit(1).padding(.top, 22)
-            YouTubePlayer(key: trailer.id)
+            YouTubePlayer(key: trailer.id, words: !trailer.hebrew)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             HStack(spacing: 10) {
@@ -62,6 +68,7 @@ struct TrailerSheet: View {
 
 private struct YouTubePlayer: UIViewRepresentable {
     let key: String
+    let words: Bool
 
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration()
@@ -71,7 +78,7 @@ private struct YouTubePlayer: UIViewRepresentable {
         w.isOpaque = false
         w.backgroundColor = .black
         w.scrollView.isScrollEnabled = false
-        let url = "https://www.youtube.com/embed/\(key)?playsinline=1&autoplay=1&rel=0&hl=he&cc_lang_pref=he&cc_load_policy=1"
+        let url = "https://www.youtube.com/embed/\(key)?playsinline=1&autoplay=1&rel=0&hl=he" + (words ? "&cc_lang_pref=he&cc_load_policy=1" : "")
         if let u = URL(string: url) {
             var r = URLRequest(url: u)
             // YouTube refuses to play in apps that don't say who they are (error 153).

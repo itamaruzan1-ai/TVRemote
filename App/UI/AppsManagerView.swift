@@ -56,7 +56,7 @@ struct AppsManagerView: View {
         .navigationTitle("אפליקציות ואחסון")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await mgr.load() }
-        .task { if mgr.apps.isEmpty { await mgr.load() } }
+        .task { if mgr.apps.isEmpty { await mgr.load() } else { await mgr.loadVersions() } }
         .alert(item: $pending) { p in
             Alert(title: Text(p.title),
                   message: Text(p.message),
@@ -151,6 +151,10 @@ struct AppsManagerView: View {
                 Text(mgr.names[a.package] ?? a.package).lineLimit(1)
                 Text(a.package).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     .environment(\.layoutDirection, .leftToRight)
+                if let v = mgr.versions[a.package] {
+                    // The number reads from left to right, also beside Hebrew.
+                    Text("גרסה \u{2066}\(v)\u{2069}").font(.caption2.weight(.semibold)).foregroundStyle(.primary.opacity(0.8)).lineLimit(1)
+                }
                 if a.total > 0 {
                     Text("אפליקציה \(a.appBytes.bytesText) · נתונים \(a.dataBytes.bytesText) · מטמון \(a.cacheBytes.bytesText)")
                         .font(.caption2).foregroundStyle(.secondary)

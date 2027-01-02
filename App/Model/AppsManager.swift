@@ -51,6 +51,7 @@ final class AppsManager: ObservableObject {
     @Published private(set) var removedSystem: [String] = UserDefaults.standard.stringArray(forKey: "removedSystemApps") ?? []
     @Published private(set) var loading = false
     @Published var names: [String: String] = [:]
+    @Published private(set) var versions: [String: String] = [:]
     @Published var message: String?
 
     private var host: String? { Store.shared.defaultDevice?.host }
@@ -167,7 +168,26 @@ final class AppsManager: ObservableObject {
             if let n = Self.bloat[a.package], !n.isEmpty { self.names[a.package] = n }
         }
         Task { await self.lookupNames() }
+        await loadVersions()
         await loadFolders()
+    }
+
+    /// "Package [com.x] (1a2b):" and below it "versionName=1.73". An updated system app stands there a second time with its
+    /// old version, so the first one counts.
+    func loadVersions() async {
+        guard let host, let out = await ADB.shared.shell("dumpsys package packages | grep -E '^ *Package \\[|versionName='", host: host, timeout: 25) else { return }
+        var found: [String: String] = [:], now: String?
+        for raw in out.split(separator: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("Package ["), let end = l.firstIndex(of: "]") {
+                now = String(l[l.index(l.startIndex, offsetBy: 9)..<end])
+            } else if l.hasPrefix("versionName="), let p = now {
+                let v = String(l.dropFirst(12))
+                if found[p] == nil, !v.isEmpty, v != "null" { found[p] = v }
+                now = nil
+            }
+        }
+        if !found.isEmpty { versions = found }
     }
 
     private func lookupNames() async {

@@ -148,7 +148,8 @@ final class NowPlayingCenter {
         WidgetFeed.shared.playing(item)
         let center = MPNowPlayingInfoCenter.default()
         watchPause()
-        guard Store.shared.nowPlayingCenter, let item, !pausedTooLong, !NowPlaying.shared.inPopcorn else {
+        // A song comes from the phone, and the music app there shows it by itself.
+        guard Store.shared.nowPlayingCenter, let item, !item.isMusic, !pausedTooLong, !NowPlaying.shared.inPopcorn else {
             if registered {
                 center.nowPlayingInfo = nil
                 center.playbackState = .stopped

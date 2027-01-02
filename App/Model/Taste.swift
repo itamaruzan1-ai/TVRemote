@@ -24,17 +24,18 @@ struct Candidate: Identifiable, Hashable, Codable {
     /// Suggested here at all? Not what nobody gave a name that can be read here (it stands in Chinese or Japanese letters), and not what is
     /// watched only in China. The search still finds them.
     var close: Bool {
-        if unwanted { return false }
         if isIsraeli || HebrewText.isHebrew(match.title) { return true }
         if match.title.range(of: #"[\p{L}&&[^\p{Hebrew}\p{Latin}]]"#, options: .regularExpression) != nil { return false }
         return !["zh", "cn"].contains(language) || votes >= 500
     }
 
-    /// A series from the far east, which the owner doesn't want to be offered. Animation stays, and so does what he looks for by name.
+    /// A series from the far east, which the owner doesn't want to be offered, unless the whole world watched it (Squid Game). What he looks for by name is always found.
     var unwanted: Bool {
-        match.type == "series" && !isIsraeli && !genres.contains(16) && ["ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms"].contains(language)
-            && UserDefaults.standard.object(forKey: "noFarEast") as? Bool ?? true
+        guard !isIsraeli, UserDefaults.standard.object(forKey: "noFarEast") as? Bool ?? true else { return false }
+        return isAnime || match.type == "series" && !genres.contains(16) && votes < 3000 && ["ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms"].contains(language)
     }
+    /// Drawn in Japan. It has a page of its own among the genres, and the dubbed ones.
+    var isAnime: Bool { language == "ja" && genres.contains(16) }
 
     init?(_ d: [String: Any], kind: String? = nil) {
         let k = kind ?? (d["media_type"] as? String) ?? ""
@@ -450,8 +451,12 @@ final class Taste: ObservableObject {
 
     nonisolated private static func list(_ path: String, kind: String? = nil) async -> [Candidate] {
         let j = await TMDB.get(path + (path.contains("?") ? "&" : "?") + "language=he-IL")
-        return (j?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind) }.filter(\.close)
+        return (j?["results"] as? [[String: Any]] ?? []).compactMap { Candidate($0, kind: kind) }.filter { c in
+            c.close && (!c.unwanted || c.isAnime && drawn.contains { path.contains($0) })
+        }
     }
+    /// The pages of anime and of the dubbed ones, where it belongs.
+    nonisolated private static let drawn = ["with_keywords=210024", "with_genres=16&with_companies", "with_genres=16&with_networks"]
 
     nonisolated static func discover(_ kind: String, _ query: String, page: Int = 1) async -> [Candidate] {
         let q = query.replacingOccurrences(of: "|", with: "%7C")

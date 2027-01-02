@@ -43,6 +43,21 @@ struct RemoteView: View {
         }
     }
 
+    /// Whatever is open over the remote goes. Without a TV the page where one is chosen comes.
+    private func bare() {
+        showKeyboard = false
+        showShortcuts = false
+        showGallery = false
+        showMovieSearch = false
+        showWatchToday = false
+        showPower = false
+        fromWidget = nil
+        pairTarget = nil
+        launcher.pending = nil
+        editing = false
+        showSettings = store.devices.isEmpty
+    }
+
     private func feedWidgets() async {
         guard phase == .active else { return }
         try? await Task.sleep(nanoseconds: 6_000_000_000)       // the remote comes first
@@ -171,6 +186,7 @@ struct RemoteView: View {
         .sheet(isPresented: $showWatchToday) { WatchTodayView() }
         .sheet(item: $fromWidget) { TitleSheet(match: $0, order: order) }
         .onOpenURL { opened($0) }
+        .onReceive(NotificationCenter.default.publisher(for: .showRemote)) { _ in bare() }
         .task(id: phase) { await feedWidgets() }
         .sheet(item: $pairTarget) { dev in PairingView(device: dev) }
         .onAppear {

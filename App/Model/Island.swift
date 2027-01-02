@@ -84,6 +84,16 @@ final class Island {
         }
     }
 
+    /// The network may be away for a moment, mostly while the app is behind. Once more, and again, as long as it is the same title.
+    private static func patiently(_ key: String?, _ now: () -> String?, _ load: () async -> UIImage?) async -> UIImage? {
+        for wait in [0, 4, 15, 45] as [UInt64] {
+            if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
+            guard key == now() else { return nil }
+            if let i = await load() { return key == now() ? i : nil }
+        }
+        return nil
+    }
+
     /// Two sizes: a tiny one that travels inside the update, and a sharp one through the shared folder where that works.
     private func loadPoster(_ item: NowPlayingItem) {
         guard posterKey != item.posterURL?.absoluteString else { return }
@@ -93,7 +103,7 @@ final class Island {
         guard let url = item.posterURL else { return }
         let key = posterKey
         Task {
-            guard let i = await Pictures.shared.load(url), key == posterKey else { return }
+            guard let i = await Self.patiently(key, { self.posterKey }, { await Pictures.shared.load(url) }) else { return }
             poster = await Task.detached { Self.packed(i, limit: 2300) }.value
             guard key == posterKey else { return }
             let name = "island-\(abs(url.absoluteString.hashValue)).jpg"
@@ -118,7 +128,7 @@ final class Island {
         guard let key, let id = item.tmdbID else { return }
         let m = MediaMatch(title: item.title, year: nil, type: item.isTV ? "series" : "movie", tmdb: id, imdb: nil, poster: nil, overview: nil)
         Task {
-            guard let i = await TitleLogo.image(for: m), i.size.width > 0, i.size.height > 0, key == logoKey else { return }
+            guard let i = await Self.patiently(key, { self.logoKey }, { await TitleLogo.image(for: m) }), i.size.width > 0, i.size.height > 0 else { return }
             // At most 190 by 48 points, in the island's three pixels per point.
             let k = min(190 / i.size.width, 48 / i.size.height)
             let size = CGSize(width: (i.size.width * k).rounded(.up), height: (i.size.height * k).rounded(.up))
@@ -137,17 +147,16 @@ final class Island {
         }
     }
 
-    /// The largest picture that fits in the few bytes an update may carry. HEIC needs about half of what JPEG does.
+    /// The largest picture that fits in the few bytes an update may carry. JPEG, although HEIC needs half of it: the island
+    /// can't always open HEIC, and then it is black.
     nonisolated private static func packed(_ i: UIImage, limit: Int) -> Data? {
         for width in [174, 150, 130, 112, 96, 80, 66, 54] as [CGFloat] {
             guard let cg = sized(i, width).cgImage else { continue }
             for q in [0.55, 0.42, 0.3] {
-                for type in ["public.heic", "public.jpeg"] {
-                    let d = NSMutableData()
-                    guard let to = CGImageDestinationCreateWithData(d, type as CFString, 1, nil) else { continue }
-                    CGImageDestinationAddImage(to, cg, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
-                    if CGImageDestinationFinalize(to), d.length <= limit { return d as Data }
-                }
+                let d = NSMutableData()
+                guard let to = CGImageDestinationCreateWithData(d, "public.jpeg" as CFString, 1, nil) else { continue }
+                CGImageDestinationAddImage(to, cg, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
+                if CGImageDestinationFinalize(to), d.length <= limit { return d as Data }
             }
         }
         return nil

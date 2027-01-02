@@ -38,6 +38,12 @@ struct RootView: View {
                 BackgroundKeyboard.shared.setup()
                 BackgroundKeyboard.shared.setKeepAlive(store.keyboardNotify)
             }
+            // The key in Control Center. In a fresh start the remote is what is seen anyway.
+            .onChange(of: RemoteRequests.shared.pending, initial: true) { _, asked in
+                guard asked != nil else { return }
+                RemoteRequests.shared.pending = nil
+                NotificationCenter.default.post(name: .showRemote, object: nil)
+            }
             .onChange(of: store.shortcuts) { _, _ in
                 RemoteShortcuts.updateAppShortcutParameters()
             }

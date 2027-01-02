@@ -38,6 +38,7 @@ enum ControlBridge {
 
 extension Notification.Name {
     static let openMovieSearch = Notification.Name("openMovieSearch")
+    static let showRemote = Notification.Name("showRemote")
 }
 
 /// One place that decides the audio session: silent audio keeps the app alive in the

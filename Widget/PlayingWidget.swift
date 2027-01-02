@@ -10,6 +10,7 @@ struct TVRemoteWidgets: WidgetBundle {
         PlayingLiveActivity()
         PlayingWidget()
         TonightWidget()
+        RemoteControl()
     }
 }
 
@@ -101,8 +102,16 @@ private struct PosterView: View {
     let state: PlayingAttributes.ContentState
 
     private var image: UIImage? {
-        if let n = state.posterFile, let u = PlayingAttributes.file(n), let i = UIImage(contentsOfFile: u.path) { return i }
-        return state.poster.flatMap(UIImage.init(data:))
+        if let n = state.posterFile, let u = PlayingAttributes.file(n), let i = UIImage(contentsOfFile: u.path), Self.seen(i) { return i }
+        return state.poster.flatMap(UIImage.init(data:)).flatMap { Self.seen($0) ? $0 : nil }
+    }
+    /// A picture that can't be opened here is not missing, it is all black. Then the small TV is better.
+    private static func seen(_ i: UIImage) -> Bool {
+        guard let c = i.cgImage else { return false }
+        var px = [UInt8](repeating: 0, count: 8 * 8 * 4)
+        guard let to = CGContext(data: &px, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
+        to.draw(c, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+        return stride(from: 0, to: px.count, by: 4).contains { px[$0] > 8 || px[$0 + 1] > 8 || px[$0 + 2] > 8 }
     }
 
     /// iOS leaves a grey box where a picture has more pixels than its place on the screen,

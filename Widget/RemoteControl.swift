@@ -5,7 +5,7 @@ import WidgetKit
 /// The key in Control Center: one touch, and the remote itself is there.
 struct RemoteControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "com.gabriel.tvremote.open") {
+        StaticControlConfiguration(kind: "com.gabriel.tvremote.remote") {
             ControlWidgetButton(action: OpenRemote(destination: .remote)) {
                 Label("שלט", systemImage: RemoteSymbols.coconut)
             }
@@ -16,5 +16,5 @@ struct RemoteControl: ControlWidget {
 }
 
 private enum RemoteSymbols {
-    static let coconut = "appletvremote.gen4.fill"
+    static let coconut = "av.remote.fill"
 }

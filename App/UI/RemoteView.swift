@@ -60,6 +60,19 @@ struct RemoteView: View {
 
     private func feedWidgets() async {
         guard phase == .active else { return }
+        async let eyes: Void = watchPlace()
+        await feed()
+        await eyes
+    }
+    /// While the remote is looked at it knows where the TV is.
+    private func watchPlace() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if !Task.isCancelled { await remote.look() }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+        }
+    }
+    private func feed() async {
         try? await Task.sleep(nanoseconds: 6_000_000_000)       // the remote comes first
         if !Task.isCancelled { await WidgetFeed.shared.refreshPicks() }
     }
@@ -162,7 +175,7 @@ struct RemoteView: View {
                             confirm: "מעבר",
                             onConfirm: { launcher.pending = nil; remote.open(app) },
                             onCancel: { launcher.pending = nil }) {
-                    SwitchIcons(from: remote.currentApp.flatMap { store.shortcut(forPackage: $0) }, to: app)
+                    SwitchIcons(from: remote.currentApp.flatMap { store.shortcut(forPackage: $0) }, package: remote.currentApp, to: app)
                 }
             }
         }
@@ -471,6 +484,7 @@ struct RemoteView: View {
     }
 
     private func friendlyName(_ pkg: String) -> String {
+        if AppLauncher.isHome(pkg) { return "בית" }
         if let s = store.shortcut(forPackage: pkg) { return s.name }
         let known = [MediaLauncher.popcorn: "פופקורן", "com.ozan.lyricstv": "מתנגן", "com.nuvio.tv": "Nuvio", "com.nuvio.app": "Nuvio",
                      "com.google.android.youtube.tv": "YouTube", "com.netflix.ninja": "Netflix",
@@ -523,7 +537,9 @@ struct CurrentAppIcon: View {
     let package: String
 
     var body: some View {
-        if let s = store.shortcut(forPackage: package), s.imageFile != nil {
+        if AppLauncher.isHome(package) {
+            Image(systemName: "house.fill").font(.system(size: 11)).foregroundStyle(.white.opacity(0.75))
+        } else if let s = store.shortcut(forPackage: package), s.imageFile != nil {
             AppIconView(shortcut: s, height: 16)
         } else if let img = icons.image(for: package) {
             Image(uiImage: img)

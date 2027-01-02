@@ -239,6 +239,7 @@ struct PowerCard: View {
 /// The app you leave → the app you open.
 struct SwitchIcons: View {
     let from: AppShortcut?
+    var package: String?
     let to: AppShortcut
     @State private var go = false
 
@@ -246,9 +247,13 @@ struct SwitchIcons: View {
         HStack(spacing: 18) {
             Group {
                 if let from { AppIconView(shortcut: from, height: 58) } else {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.12))
-                        .frame(width: 58, height: 58)
-                        .overlay(Image(systemName: "app.fill").foregroundStyle(.white.opacity(0.5)))
+                    if let i = package.flatMap({ PackageIcons.shared.image(for: $0) }) {
+                        Image(uiImage: i).resizable().frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    } else {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.12))
+                            .frame(width: 58, height: 58)
+                            .overlay(Image(systemName: AppLauncher.isHome(package) ? "house.fill" : "app.fill").foregroundStyle(.white.opacity(0.5)))
+                    }
                 }
             }
             .opacity(0.55)

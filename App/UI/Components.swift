@@ -55,15 +55,21 @@ final class AppLauncher: ObservableObject {
 
     nonisolated static func isHome(_ pkg: String?) -> Bool {
         guard let pkg else { return true }
-        return ["launcher", "setupwraith", "backdrop", "dream"].contains { pkg.contains($0) }
+        return pkg == UserDefaults.standard.string(forKey: "homePackage") || ["launcher", "setupwraith", "backdrop", "dream", "monet"].contains { pkg.lowercased().contains($0) }
+    }
+    /// The TV itself said which app is its home.
+    nonisolated static func learn(home: String) {
+        if UserDefaults.standard.string(forKey: "homePackage") != home { UserDefaults.standard.set(home, forKey: "homePackage") }
     }
 
     func request(_ s: AppShortcut) {
         let remote = RemoteSession.shared
-        if AppLauncher.isHome(remote.currentApp) || remote.currentApp == s.effectivePackage {
-            remote.open(s)
-        } else {
-            pending = s
+        func free() -> Bool { AppLauncher.isHome(remote.currentApp) || remote.currentApp == s.effectivePackage }
+        if free() { return remote.open(s) }
+        // Before it asks whether to leave an app, it makes sure that the TV is still there.
+        Task {
+            await remote.look()
+            if free() { remote.open(s) } else { pending = s }
         }
     }
 }

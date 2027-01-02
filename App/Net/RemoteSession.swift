@@ -501,6 +501,26 @@ final class LiveTyping {
     }
 }
 
+extension RemoteSession {
+    /// Where the TV really is. By itself it tells of a change only now and then, mostly when something can be typed there.
+    /// So it is asked, where that is possible: what has the focus, and which app is its home.
+    @MainActor
+    func look() async {
+        guard Store.shared.useADB, looksConnected, isOn, let host = device?.host ?? Store.shared.defaultDevice?.host else { return }
+        let ask = "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3; echo HOME; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1"
+        guard let out = await ADB.shared.shell(ask, host: host, timeout: 3) else { return }
+        let parts = out.components(separatedBy: "HOME")
+        func package(_ line: String) -> String? {
+            line.range(of: #"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+(?=/)"#, options: .regularExpression).map { String(line[$0]) }
+        }
+        if parts.count > 1, let home = package(parts[1]), home != "android" { AppLauncher.learn(home: home) }
+        // A menu or a message over the app has no name of its own; then the app under it counts.
+        let lines = parts[0].split(separator: "\n").map(String.init)
+        let front = lines.filter { $0.contains("mCurrentFocus") }.compactMap(package).first ?? lines.filter { $0.contains("mFocusedApp") }.compactMap(package).first
+        if let front, front != currentApp { currentApp = front }
+    }
+}
+
 #if DEBUG
 extension RemoteSession {
     func demo() {

@@ -1316,7 +1316,7 @@ final class Taste: ObservableObject {
         let begun = Watched.shared.entries.values
             .filter { $0.match.type == kind.rawValue && $0.minutes >= 3 && $0.last > since && !RecentTitles.shared.isOff("continue", $0.match, since: $0.last) && (kind == .series || ($0.seen["m"] ?? 0) < 0.88) }
             .sorted { $0.last > $1.last }.map(\.match)
-        let done = Set(entries.filter { $0.vote == .disliked || $0.vote == .skip || (kind == .movie && ($0.vote == .seen || $0.vote == .liked)) }.map(\.id)
+        let done = Set(entries.filter { $0.vote == .disliked || $0.vote == .skip || (kind == .movie && ($0.vote == .seen || ($0.vote == .liked && progress($0.match) == nil))) }.map(\.id)
                        + Watched.shared.entries.filter { kind == .movie && $0.value.finished > 0 && ($0.value.seen["m"] ?? 0) >= 0.88 }.map(\.key))
         var once = Set<String>()
         return (begun + RecentTitles.shared.items.filter { $0.type == kind.rawValue })

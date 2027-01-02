@@ -153,6 +153,8 @@ final class NowPlaying: ObservableObject {
         playback = p
     }
 
+    /// Popcorn on this very phone already has it in the island.
+    private(set) var inPopcorn = false
     private var shown: String?           // what the TV said the last time, word for word
 
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
@@ -247,7 +249,9 @@ final class NowPlaying: ObservableObject {
             isPlaying = settled(info?.playing ?? false)
             await updatePlayback(info, host: host)
             shown = info?.title
+            inPopcorn = info?.island != nil && info?.island == HomeNumber.mine
         } else {
+            inPopcorn = false
             playback = nil
         }
 

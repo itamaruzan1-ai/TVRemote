@@ -148,7 +148,7 @@ final class NowPlayingCenter {
         WidgetFeed.shared.playing(item)
         let center = MPNowPlayingInfoCenter.default()
         watchPause()
-        guard Store.shared.nowPlayingCenter, let item, !pausedTooLong else {
+        guard Store.shared.nowPlayingCenter, let item, !pausedTooLong, !NowPlaying.shared.inPopcorn else {
             if registered {
                 center.nowPlayingInfo = nil
                 center.playbackState = .stopped

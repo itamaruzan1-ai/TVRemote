@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 import AuthenticationServices
 
@@ -30,6 +31,14 @@ struct NowPlayingSettings: View {
                             Text("כמה נשאר").tag(true)
                         }
                         Toggle("האי נפתח שתי דקות לפני סוף פרק", isOn: $store.islandNudge)
+                        if !ActivityAuthorizationInfo().areActivitiesEnabled {
+                            Button("האי כבוי בהגדרות האייפון. לחיצה פותחת אותן") {
+                                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                            }
+                            .foregroundStyle(.orange)
+                        } else if let t = Island.shared.trouble {
+                            Text("האייפון סירב לפתוח את האי: \(t)").font(.footnote).foregroundStyle(.orange)
+                        }
                     }
                 }
             } footer: {

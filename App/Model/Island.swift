@@ -1,4 +1,5 @@
 import ActivityKit
+import Darwin
 import ImageIO
 import UIKit
 
@@ -11,7 +12,11 @@ final class Island {
 
     private var activity: Activity<PlayingAttributes>?
     private var last: State?
-    private var broken = false          // the phone refused: go back to the card until the next start
+    private var refusals = 0            // the phone refused: the card for a while, and after three times until the next start
+    private var refusedAt = Date.distantPast
+    private var broken: Bool { refusals >= 3 || Date().timeIntervalSince(refusedAt) < 60 }
+    /// Why there is no island, for the settings.
+    private(set) var trouble: String?
     private var posterKey: String?
     private var poster: Data?
     private var posterFile: String?
@@ -23,6 +28,8 @@ final class Island {
     var wanted: Bool { Store.shared.islandEndTime && !broken && ActivityAuthorizationInfo().areActivitiesEnabled }
 
     func show(_ item: NowPlayingItem, _ playback: PlaybackPosition?, playing: Bool) {
+        // Swiped away, or ended by iOS: what is sent there is seen by nobody.
+        if let a = activity, a.activityState == .dismissed || a.activityState == .ended { activity = nil; last = nil }
         if activity == nil { activity = Activity<PlayingAttributes>.activities.first { $0.activityState == .active } }
         loadPoster(item)
         loadLogo(item)
@@ -58,10 +65,18 @@ final class Island {
         // iOS lets it start only while the app is on the screen; otherwise it starts when you come back.
         guard UIApplication.shared.applicationState == .active else { return }
         do {
-            activity = try Activity.request(attributes: PlayingAttributes(), content: content)
+            do { activity = try Activity.request(attributes: PlayingAttributes(), content: content) } catch {
+                // Too much for one message? Then first without the picture.
+                s.poster = nil
+                activity = try Activity.request(attributes: PlayingAttributes(), content: ActivityContent(state: s, staleDate: content.staleDate))
+            }
             last = s
+            refusals = 0
+            trouble = nil
         } catch {
-            broken = true
+            refusals += 1
+            refusedAt = Date()
+            trouble = "\(error)"
             DispatchQueue.main.async { NowPlayingCenter.shared.update(item) }
         }
     }
@@ -168,5 +183,23 @@ final class Island {
         f.opaque = true
         let size = CGSize(width: width, height: width * 1.5)
         return UIGraphicsImageRenderer(size: size, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+}
+
+/// The last number of this phone's address in the home network, the same in every app on it. By it the remote and Popcorn know
+/// through the TV that they are on one phone, and only one of them shows the island.
+enum HomeNumber {
+    static var mine: Int? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        var next = list
+        while let i = next?.pointee {
+            next = i.ifa_next
+            guard let a = i.ifa_addr, a.pointee.sa_family == UInt8(AF_INET), String(cString: i.ifa_name) == "en0" else { continue }
+            let ip = a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            return Int(ip & 255)
+        }
+        return nil
     }
 }

@@ -479,9 +479,11 @@ final class ADB: ObservableObject {
                 if currentPkg == MediaLauncher.popcorn {
                     // By its number, never by its name: "Angry Birds" alone would find the newest of the three.
                     if let n = line.range(of: "tmdb:(movie|series):\\d+", options: .regularExpression) { info.tmdb = Int(line[n].split(separator: ":")[2]) }
+                    if let n = line.range(of: "island=\\d+", options: .regularExpression) { info.island = Int(line[n].dropFirst(7)) }
                     if ep == nil, let y = line.range(of: ", (19|20)\\d\\d(?!\\d)", options: [.regularExpression, .backwards]) { info.year = Int(line[y].dropFirst(2)) }
                 }
-                if let pkg, currentPkg == pkg { return (true, info) }
+                // Popcorn's session lives only as long as its player is open, so it counts also when the TV hasn't told yet that the app changed.
+                if let pkg, currentPkg == pkg || currentPkg == MediaLauncher.popcorn { return (true, info) }
                 if fallback == nil { fallback = info }
             }
         }
@@ -587,6 +589,7 @@ struct MediaInfo {
     var tmdb: Int?               // Popcorn says exactly which title it is
     var year: Int?
     var song = false             // from an app that plays music: the title is "song, artist, album"
+    var island: Int?             // Popcorn on a phone shows it in its island: the phone's number at home
     var nameless = false         // Netflix and its like say that something plays, never what
 }
 

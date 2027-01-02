@@ -155,6 +155,7 @@ final class NowPlaying: ObservableObject {
 
     /// Popcorn on this very phone already has it in the island.
     private(set) var inPopcorn = false
+    private var source: String?          // the app that plays it
     private var shown: String?           // what the TV said the last time, word for word
 
     private func updatePlayback(_ info: MediaInfo?, host: String) async {
@@ -249,9 +250,11 @@ final class NowPlaying: ObservableObject {
             isPlaying = settled(info?.playing ?? false)
             await updatePlayback(info, host: host)
             shown = info?.title
+            source = info?.package
             inPopcorn = info?.island != nil && info?.island == HomeNumber.mine
         } else {
             inPopcorn = false
+            source = nil
             playback = nil
         }
 
@@ -372,7 +375,7 @@ final class NowPlaying: ObservableObject {
     private func currentEpisode(_ remote: RemoteSession, back: Bool) async -> (Int, Int)? {
         guard nextBanner == nil else { return nil }
         if let now = item, now.isTV, let s = now.season, let e = now.episode,
-           remote.currentApp?.contains("nuvio") == true || remote.currentApp == MediaLauncher.popcorn { return (s, e) }
+           remote.currentApp?.contains("nuvio") == true || playsInPopcorn(remote) { return (s, e) }
         await flashBanner("זמין כשמתנגן פרק בפופקורן או ב-Nuvio", back: back)
         return nil
     }
@@ -403,6 +406,9 @@ final class NowPlaying: ObservableObject {
         return false
     }
 
+    /// By what really plays: which app is open the TV tells only now and then.
+    private func playsInPopcorn(_ remote: RemoteSession) -> Bool { source == MediaLauncher.popcorn || remote.currentApp == MediaLauncher.popcorn }
+
     /// Nuvio has no key for it, so press its own button – always the one right of play/pause.
     func nextEpisode(remote: RemoteSession) async {
         if item?.isMusic == true { remote.press(.next); await flashBanner("השיר הבא", back: false); return }
@@ -421,8 +427,11 @@ final class NowPlaying: ObservableObject {
                 return
             }
         }
-        if remote.currentApp == MediaLauncher.popcorn {
-            if let following { _ = await start(following, remote) }
+        if playsInPopcorn(remote) {
+            // It has a key for it, and knows its next one. Only if nothing comes of it the episode is sent there.
+            let before = lastKey
+            remote.press(.next)
+            if !(await waitForChange(remote, from: before, tries: 5)), lastKey == before, let following { _ = await start(following, remote) }
             nextBanner = nil
             return
         }

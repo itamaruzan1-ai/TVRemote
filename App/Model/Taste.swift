@@ -24,9 +24,16 @@ struct Candidate: Identifiable, Hashable, Codable {
     /// Suggested here at all? Not what nobody gave a name that can be read here (it stands in Chinese or Japanese letters), and not what is
     /// watched only in China. The search still finds them.
     var close: Bool {
+        if unwanted { return false }
         if isIsraeli || HebrewText.isHebrew(match.title) { return true }
         if match.title.range(of: #"[\p{L}&&[^\p{Hebrew}\p{Latin}]]"#, options: .regularExpression) != nil { return false }
         return !["zh", "cn"].contains(language) || votes >= 500
+    }
+
+    /// A series from the far east, which the owner doesn't want to be offered. Animation stays, and so does what he looks for by name.
+    var unwanted: Bool {
+        match.type == "series" && !isIsraeli && !genres.contains(16) && ["ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms"].contains(language)
+            && UserDefaults.standard.object(forKey: "noFarEast") as? Bool ?? true
     }
 
     init?(_ d: [String: Any], kind: String? = nil) {
@@ -1010,7 +1017,14 @@ final class Taste: ObservableObject {
     /// What the page already shows, so that "more to discover" really is more.
     private var shown: [WatchKind: Set<String>] = [:]
 
-    private static func arranged(_ list: [Rail]) -> [Rail] {
+    private static func arranged(_ all: [Rail]) -> [Rail] {
+        // Also what was kept from before.
+        let list = all.compactMap { r -> Rail? in
+            guard r.items.contains(where: \.unwanted) else { return r }
+            var n = r
+            n.items.removeAll(where: \.unwanted)
+            return n.items.count >= 3 ? n : nil
+        }
         let order = Shelves.order, off = Shelves.hidden
         return list.filter { !off.contains($0.shelf) }.enumerated().sorted {
             (order.firstIndex(of: $0.element.shelf) ?? 99, $0.offset) < (order.firstIndex(of: $1.element.shelf) ?? 99, $1.offset)
